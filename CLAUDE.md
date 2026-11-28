@@ -60,7 +60,7 @@ The `justfile` at the root holds the common tasks; `just` lists them by group. T
 ```sh
 just test-fast              # inner loop: EditorCore tests, failures only (~5 s)
 just test-ui                # UI audits + screenshots in throwaway simulators
-just check                  # everything before a merge or ship (scripts/test-all.sh, ~15 min)
+just check                  # everything before a merge or ship, in parallel with hang detection (~15 min)
 just test-sanitizers        # EditorCore under Thread, Address and UB Sanitizers (~1 min)
 just test-checkers          # UI tests with the Main Thread Checker and Thread Performance Checker
 just test-mac-ui            # Mac app UI, interruption and performance tests (takes over the mouse)
@@ -85,7 +85,7 @@ xcodebuild -scheme LightEditor -destination 'generic/platform=iOS' build
 
 Performance numbers only count from real devices. The Simulator is fine for UI and logic, never for RAW 9 or render timing.
 
-`docs/TESTING.md` says which test to run for which change. In short: `just test-fast` (`scripts/test-fast.sh`) is the inner loop (about 5 s, prints only failures); `just test-ui` audits every main screen in fresh simulators for clipped text, small touch targets and off-screen layout, and saves screenshots to `build/ui-screenshots/` to look at after a UI change; `just check` runs everything before a merge. Render and recipe goldens fail on purpose when output or the stored format changes; re-record them only when the change is intended.
+`docs/TESTING.md` says which test to run for which change. In short: `just test-fast` (`scripts/test-fast.sh`) is the inner loop (about 5 s, prints only failures); `just test-ui` audits every main screen in fresh simulators for clipped text, small touch targets and off-screen layout, and saves screenshots to `build/ui-screenshots/` to look at after a UI change; `just check` runs everything before a merge, side by side; a stage that stops making progress is stopped and reported as HUNG within minutes. Render and recipe goldens fail on purpose when output or the stored format changes; re-record them only when the change is intended.
 
 ## Testing
 

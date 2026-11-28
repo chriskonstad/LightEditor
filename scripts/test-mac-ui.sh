@@ -5,7 +5,9 @@
 # and the Thread Performance Checker loaded, and any report fails the run.
 #
 #   scripts/test-mac-ui.sh                 everything
-#   scripts/test-mac-ui.sh --no-perf       skip MacPerformanceTests (about 2 minutes)
+#   scripts/test-mac-ui.sh --perf          also MacPerformanceTests (launch, open, slider frames); they
+#                                          only print numbers and need a quiet machine, so
+#                                          scripts/test-all.sh leaves them out
 #   scripts/test-mac-ui.sh --record        accept this run's audit findings into MacUITests/audit-baseline.txt
 #   scripts/test-mac-ui.sh --no-build      reuse the last build
 #   scripts/test-mac-ui.sh --only MacOpenFromPhotosTests   one class (or Class/method)
@@ -18,10 +20,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
 
-perf=1 record=0 build=1 only=""
+perf=0 record=0 build=1 only=""
 while (( $# )); do
     case $1 in
         --no-perf) perf=0 ;;
+        --perf) perf=1 ;;
         --record) record=1 ;;
         --no-build) build=0 ;;
         --only) shift; only=$1 ;;
@@ -86,7 +89,7 @@ echo "  both checkers report"
 # extra app instances behind, and with those around the launch measurement hung.
 filter=(-skip-testing:LightEditorMacUITests/MacPerformanceTests)
 [[ -n $only ]] && { filter=(-only-testing:"LightEditorMacUITests/$only"); perf=0; }
-timeouts=(-test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 420)
+timeouts=(-test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 300)
 strays() { pkill -f "$derived/Build/Products/Debug/LightEditor.app/Contents/MacOS/LightEditor" 2>/dev/null || true; }
 since=$(date "+%Y-%m-%d %H:%M:%S")
 echo "Testing the Mac app (it takes over the mouse and keyboard)…"
@@ -100,13 +103,34 @@ perf_rc=0
 if (( perf )); then
     xcodebuild test-without-building -scheme LightEditorMacUITests -destination 'platform=macOS' -derivedDataPath $derived \
         -only-testing:LightEditorMacUITests/MacPerformanceTests $timeouts \
-        -resultBundlePath $out/mac-perf.xcresult -collect-test-diagnostics never > $out/perf.log 2>&1
-    perf_rc=$?
+        -resultBundlePath $out/mac-perf.xcresult -collect-test-diagnostics never 2>&1 | tee $out/perf.log | grep --line-buffered -E "^Test Case|^\s+t = " 
+    perf_rc=${pipestatus[1]}
     strays
 fi
+# A test that stops answering is usually the app's main thread stuck: after a minute with
+# no test output, sample the app (once per silence) so the report shows where.
+app_pattern="$derived/Build/Products/Debug/LightEditor.app/Contents/MacOS/LightEditor"
+: > $out/test.log
+(
+    last=-1 quiet=0 sampled=-1
+    while true; do
+        sleep 10
+        size=$(stat -f %z $out/test.log 2>/dev/null || echo 0)
+        if (( size != last )); then last=$size quiet=0; else quiet=$(( quiet + 10 )); fi
+        if (( quiet >= 60 && sampled != size )); then
+            sampled=$size
+            for p in $(pgrep -f "$app_pattern"); do
+                sample $p 3 -file $out/stuck-$p-$size.txt >/dev/null 2>&1 && echo "  sampled the quiet app: build/mac-ui/stuck-$p-$size.txt"
+            done
+        fi
+    done
+) &
+sampler=$!
 xcodebuild test-without-building -scheme LightEditorMacUITests -destination 'platform=macOS' -derivedDataPath $derived \
-    $filter $timeouts -resultBundlePath $out/mac-ui.xcresult -collect-test-diagnostics never > $out/test.log 2>&1
-rc=$?
+    $filter $timeouts -resultBundlePath $out/mac-ui.xcresult -collect-test-diagnostics never 2>&1 | tee $out/test.log | grep --line-buffered -E "^Test Case|^\s+t = " 
+# Test steps go to stdout too, so a hang detector watching this script sees progress.
+rc=${pipestatus[1]}
+kill $sampler 2>/dev/null
 (( perf_rc == 0 )) || rc=$perf_rc
 strays
 set -e

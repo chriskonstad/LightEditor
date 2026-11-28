@@ -268,7 +268,9 @@ func chroma(_ p: SIMD4<Float>) -> Double {
             try await Task.sleep(for: .seconds(10))
             return 1
         }
-        try await Task.sleep(for: .milliseconds(20))
+        // Wait for the job to register, not a fixed time: under load (the sanitizer runs
+        // beside the UI tests) 20 ms wasn't enough, and the cancel found nothing.
+        for _ in 0..<400 where center.jobs.first == nil { try await Task.sleep(for: .milliseconds(5)) }
         center.jobs.first?.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
         #expect(center.jobs.first?.state == .cancelled)

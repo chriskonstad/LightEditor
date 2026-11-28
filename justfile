@@ -97,8 +97,9 @@ test-ios:
 # --- quality gates ---
 
 # Every gate that must pass before a merge or a TestFlight upload (scripts/test-all.sh):
-# unit, real-RAW, AI-model and performance-budget tests, the app builds and the UI
-# audits, ~15 min. `just check --no-ui` skips the UI audits.
+# unit, real-RAW, AI-model, sanitizer and performance-budget tests, the iOS device build and
+# the UI tests, side by side under a hang detector, ~15 min. `--full` adds the largest-text
+# and landscape audits; `--no-ui` skips the UI tests.
 [group('quality')]
 check *flags:
     scripts/test-all.sh "$@"

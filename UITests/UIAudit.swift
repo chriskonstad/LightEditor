@@ -33,7 +33,17 @@ enum UITestConfig {
     static var strict: Bool { environment["UITEST_STRICT"] != "0" }
 
     /// Known findings that don't fail the run (see `AuditBaseline`).
-    static var baselineFile: URL { repoRoot.appending(path: "UITests/audit-baseline.txt") }
+    static var baselineFile: URL {
+        environment["UITEST_BASELINE"].map { URL(fileURLWithPath: $0) } ?? repoRoot.appending(path: "UITests/audit-baseline.txt")
+    }
+
+    /// Photo files the journeys copy (Fixtures/ unless the script passes a copy). The
+    /// scripts keep everything a simulator reads or writes out of the repo: it usually
+    /// lives in ~/Desktop, which macOS guards, and a simulator touching it waits on a
+    /// privacy prompt nobody sees (the library came up empty, the run stalled).
+    static var fixturesFolder: URL {
+        environment["UITEST_FIXTURES"].map { URL(fileURLWithPath: $0) } ?? repoRoot.appending(path: "Fixtures")
+    }
 
     /// Set by scripts/test-checkers.sh: launch the app with the Main Thread Checker
     /// and the Thread Performance Checker loaded, reporting to the system log, which

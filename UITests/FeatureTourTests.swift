@@ -167,7 +167,7 @@ final class FeatureTourTests: XCTestCase {
     func testLogoWatermark() throws {
         let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")
         try FileManager.default.copyItem(at: URL(fileURLWithPath: UITestConfig.libraryPath), to: library)
-        let logo = UITestConfig.repoRoot.appending(path: "UITests/Fixtures/watermark-logo.svg").path
+        let logo = UITestConfig.fixturesFolder.appending(path: "watermark-logo.svg").path
         app = UITestConfig.makeApp()
         app.launchArguments = [
             "-FixtureLibrary", library.path, "-ResetState", "YES", "-ApplePersistenceIgnoreState", "YES",

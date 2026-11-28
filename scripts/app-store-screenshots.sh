@@ -31,7 +31,9 @@ done
 
 out=$root/build/screenshots
 photos=(Fixtures/DSCF2030.raf Fixtures/DSC04921.ARW)
-work=$root/build/screenshots-work
+# Simulators read and write here, not in the repo: it's usually in ~/Desktop, which macOS
+# guards with a prompt a simulator waits on silently.
+work=/private/tmp/LightEditorUITests-shots
 rm -rf $work && mkdir -p $work
 
 if (( ios )); then

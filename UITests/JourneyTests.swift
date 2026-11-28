@@ -22,7 +22,7 @@ final class JourneyTests: XCTestCase {
         library = FileManager.default.temporaryDirectory.appending(path: "journey-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
         for name in [Self.cat, Self.sunset] {
-            try FileManager.default.copyItem(at: UITestConfig.repoRoot.appending(path: "Fixtures/\(name)"), to: library.appending(path: name))
+            try FileManager.default.copyItem(at: UITestConfig.fixturesFolder.appending(path: name), to: library.appending(path: name))
         }
         app = UITestConfig.makeApp()
         app.launchArguments = ["-FixtureLibrary", library.path, "-ResetState", "YES", "-ApplePersistenceIgnoreState", "YES"]

@@ -9,11 +9,11 @@ How LightEditor is tested, which command to run for which change, and how to rea
 | `scripts/test-fast.sh` | EditorCore unit tests, goldens and property tests. Prints only failures. | ~5 s warm, 1–2 min cold |
 | `scripts/test-fast.sh --filter <regex>` | One suite or test, e.g. `--filter RenderGolden` | seconds |
 | `scripts/test.sh --raw` | Unit tests plus the real-RAW tests on `Fixtures/`: decode, Vision masks, camera looks, RAW goldens, XCTest performance runs | ~1.5 min |
-| `scripts/test-ui.sh` | UI audits and screenshots on iPhone SE and iPad mini simulators | ~8–12 min |
+| `scripts/test-ui.sh` | UI audits, journeys, behavior and interruption tests on iPhone SE and iPad mini, sharded across simulators, with the thread checkers | ~6 min (`--quick`), ~12 min |
 | `scripts/test-sanitizers.sh` | EditorCore tests under the Thread Sanitizer, then Address and Undefined Behavior Sanitizers (`--models` adds the AI-model tests) | ~1 min |
 | `scripts/test-checkers.sh` | Behavior, interruption and tour UI tests with the Main Thread Checker and Thread Performance Checker in the app | ~6 min |
-| `scripts/test-mac-ui.sh` | The Mac app's UI tests: editing, each tab's audit, the watermark, interruptions and performance, with the checkers | ~5 min |
-| `scripts/test-all.sh` | All of the above with the AI-model tests, performance budgets and the app builds, with a summary | ~25 min |
+| `scripts/test-mac-ui.sh` | The Mac app's UI tests: editing, each tab's audit, the watermark, interruptions and opening from Photos, with the checkers (`--perf` adds the performance tests) | ~3 min |
+| `scripts/test-all.sh` | All of the above side by side, with the AI-model tests, performance budgets and the iOS device build, under a hang detector, with a summary (`--full` adds the largest-text and landscape audits) | ~15 min |
 
 A unit run that prints nothing for 5 minutes (`TEST_STALL_SECONDS`) is stopped as hung and lists the tests that started but never finished. Tests that set process-wide state (`RawDecoder.remote`, peer links) nest under the serialized `RemoteSuites`; put any new one there too, or it can deadlock other suites behind `RenderGate.fullSize`.
 
@@ -29,6 +29,16 @@ A unit run that prints nothing for 5 minutes (`TEST_STALL_SECONDS`) is stopped a
 | Threads, locks, `@unchecked Sendable`, async code | `scripts/test-sanitizers.sh`; for the app's main thread, `scripts/test-checkers.sh` |
 | Mac-specific UI, menus, keyboard shortcuts | `scripts/test-mac-ui.sh` |
 | `project.yml`, entitlements, the app target | `scripts/build.sh` |
+
+### The parallel check and the hang detector
+
+`scripts/test-all.sh` runs the performance budgets alone (they time the GPU), then everything else at once: unit, RAW and model tests, both sanitizer builds (each in its own `--scratch-path`), the iOS device build and the iOS UI shards. The Mac UI tests start once the unit and sanitizer stages are done, since they take over the mouse and were timing out under the full load. On this 14-core Mac the whole check takes about 15 minutes, and the iOS UI stage is most of that: about 25 simulator-minutes of tests, and running everything side by side makes each test 2–5× slower than it runs alone. Five minutes isn't reachable without dropping tests.
+
+Every stage runs under `scripts/lib/watchdog.sh`: a stage counts as stuck when for its stall time its log hasn't grown and its whole process tree has used no CPU (a deadlock sits at 0% CPU; a quiet build doesn't). It's then stopped with every process it started, and reported as HUNG with its last output, within minutes, not at a 90-minute timeout. With `WATCH_SAMPLE` set, the stuck app is sampled first (`<log>.sample-<pid>.txt`); `scripts/test-mac-ui.sh` samples the app after a minute without test output. A UI query that never returns usually means the app's main thread is stuck, and the sample shows where.
+
+`scripts/test-ui.sh` splits the tests into shards (each audit configuration, the journeys, behavior and interruptions) and runs them through a pool of `UI_SIMS_PER_DEVICE` (3) simulators per device, booted while the app builds. A shard with no progress for `UI_STALL_SECONDS` (120; the slowest single query seen under full load took 27 s) or past `UI_SHARD_LIMIT` (900) is stopped. A failed or hung shard is retried once, alone, after the rest, and the summary says so (the first try's log is `shard-N.first-try.log`), so a retried pass is visible rather than hidden. The hang the retries absorb so far was sampled (2026-11-28): the app's `Kernels.compiled` waited on a synchronous XPC reply from the simulator's Metal compiler service, which stopped answering while six simulators launched the app at once, so the editor never finished decoding. Run alone, the same shard passes. Compiling the kernels ahead of time into a metallib would avoid the runtime compile (and shorten a cold launch on devices); that's an open question in `docs/DESIGN.md`, not done.
+
+Simulators read and write only under `/private/tmp/LightEditorUITests-*`: the repo usually lives in `~/Desktop`, which macOS guards with a privacy prompt that a simulator waits on silently (the library came up empty and the run stalled). The test runner gets its paths as `TEST_RUNNER_UITEST_*` variables, and results are copied back to `build/`.
 
 ## EditorCore unit tests
 
@@ -120,8 +130,8 @@ Only re-record the baseline when a finding is accepted on purpose (say so in the
 
 - `MacEditorTests`: editing with the mouse, ⌘Z and ⇧⌘Z, every tab with a screenshot and Apple's accessibility audit (known findings in `MacUITests/audit-baseline.txt`; `--record` rewrites it), and typing and dragging a watermark.
 - `MacInterruptionTests`: hiding the app and coming back, and quitting (the draft brings the edit back).
-- `MacOpenFromPhotosTests`: hands the app a photo file (as Photos' Edit With does) and a share-extension link, and checks the matching library photo opens.
-- `MacPerformanceTests`: launch (`XCTApplicationLaunchMetric`), opening a 61 MP ARW until the editor is ready, and display frames while dragging a slider (`XCTOSSignpostMetric` on the app's `DisplayFrame` signpost). The script prints each average from the result bundle; `--no-perf` skips them.
+- `MacOpenFromPhotosTests`: hands the app a photo file (as Photos' Edit With does) and a share-extension link, through the Debug `-OpenURL` argument, and checks the matching library photo opens. Not with `XCUIApplication.open`, which under load could start a second copy without the test's arguments, on the real library.
+- `MacPerformanceTests`: launch (`XCTApplicationLaunchMetric`), opening a 61 MP ARW until the editor is ready, and display frames while dragging a slider (`XCTOSSignpostMetric` on the app's `DisplayFrame` signpost). The script prints each average from the result bundle; they run only with `--perf`, first and on their own, since stray app instances made the launch measurement hang.
 
 Both iOS scripts check `xcodebuild`'s own exit status before testing; a failed build used to fall through to testing the previous build.
 

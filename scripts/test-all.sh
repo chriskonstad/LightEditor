@@ -9,7 +9,9 @@
 #      - iOS UI tests, sharded across simulators, with the thread checkers loaded
 #      - the Mac UI tests (they take over the mouse and keyboard)
 #
-#   scripts/test-all.sh            all of it
+#   scripts/test-all.sh            the everyday check: iOS UI is the quick tier (default-size
+#                                  audit, journeys, behavior, interruptions); aims at ~5 min
+#   scripts/test-all.sh --full     also the largest-text and iPad landscape audits
 #   scripts/test-all.sh --no-ui    skip the UI tests (no simulators, no Mac UI)
 #   scripts/test-all.sh --ui-all   UI tests on every device size, not just the quick pair
 #
@@ -20,67 +22,83 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 source scripts/lib/watchdog.sh
-ui=1 ui_args=()
+ui=1 ui_args=(--quick)
 for arg in "$@"; do
     case $arg in
         --no-ui) ui=0 ;;
         --ui-all) ui_args+=(--all) ;;
+        --full) ui_args=(${ui_args:#--quick}) ;;
         -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
         *) echo "Unknown option $arg" >&2; exit 2 ;;
     esac
 done
 mkdir -p build/test-all
-rm -f build/test-all/*.log
+rm -f build/test-all/*.log(N) build/test-all/*.status(N)
 started=$(date +%s)
-typeset -A pids starts limits
 names=()
 
-# stage <name> <stall s> <limit s> <command…>: starts it in the background.
+# stage <name> <stall s> <limit s> <command…>: starts it in the background; its exit
+# status and run time land in build/test-all/<name>.status.
 stage() {
     local name=$1 stall=$2 limit=$3
     shift 3
     names+=$name
-    starts[$name]=$(date +%s)
-    watch_run build/test-all/${name// /-}.log $stall $limit "$@" &
-    pids[$name]=$!
+    local base=build/test-all/${name// /-}
+    {
+        local t0=$SECONDS
+        watch_run $base.log $stall $limit "$@"
+        echo "$? $(( SECONDS - t0 ))" > $base.status
+    } &
+    last_pid=$!
 }
 
 results=() failed=0
-finish() {
-    local name=$1
-    wait ${pids[$name]}
-    local rc=$? log=build/test-all/${name// /-}.log
-    local dt=$(( $(date +%s) - starts[$name] ))
+report() {
+    local name=$1 base=build/test-all/${1// /-}
+    local rc=1 dt=0
+    [[ -f $base.status ]] && read rc dt < $base.status
     if (( rc == 0 )); then
         results+=("PASS  $(printf '%4d' $dt) s  $name")
     else
         local state=FAIL
-        grep -q "^HUNG" $log && state=HUNG
-        results+=("$state  $(printf '%4d' $dt) s  $name   ($log)")
+        grep -q "^HUNG" $base.log 2>/dev/null && state=HUNG
+        results+=("$state  $(printf '%4d' $dt) s  $name   ($base.log)")
         failed=1
         echo "── $state: $name"
-        tail -25 $log | sed 's/^/    /'
+        tail -25 $base.log 2>/dev/null | sed 's/^/    /'
     fi
 }
 
 echo "▶ performance budgets (alone)"
 stage "performance budgets" 120 300 env EDITORCORE_RAW_FIXTURES=$PWD/Fixtures EDITORCORE_PERF_BUDGETS=1 scripts/test-fast.sh --filter PerformanceBudget
-finish "performance budgets"
+wait
+report "performance budgets"
 
 echo "▶ everything else, in parallel"
-stage "unit, RAW and models" 150 600 env EDITORCORE_RAW_FIXTURES=$PWD/Fixtures TEST_STALL_SECONDS=120 scripts/test-fast.sh --models
+# The unit tests' own stall detector only watches output, and the AI-model tests go quiet
+# for minutes under this load; the CPU-aware watchdog around the stage catches real hangs.
+early=()
+stage "unit, RAW and models" 150 600 env EDITORCORE_RAW_FIXTURES=$PWD/Fixtures TEST_STALL_SECONDS=420 scripts/test-fast.sh --models
+early+=$last_pid
 stage "thread sanitizer" 180 600 scripts/test-sanitizers.sh --only thread
+early+=$last_pid
 stage "address and UB sanitizers" 180 600 scripts/test-sanitizers.sh --only address
+early+=$last_pid
 stage "iOS device build" 300 900 scripts/build.sh --ios-device
+early+=$last_pid
 if (( ui )); then
     stage "iOS UI tests" 300 1200 scripts/test-ui.sh $ui_args
     if automationmodetool 2>&1 | grep -q "requires user authentication"; then
         results+=("SKIP          Mac UI tests   (allow UI automation once: sudo automationmodetool enable-automationmode-without-authentication)")
     else
+        # Bounded: the Mac UI tests start once the unit tests, sanitizers and build are done.
+        # Beside all of them they ran 4-5 times slower and timed out.
+        for pid in $early; do wait $pid; done
         stage "Mac UI tests" 300 900 scripts/test-mac-ui.sh
     fi
 fi
-for name in ${names[2,-1]}; do finish "$name"; done
+wait
+for name in ${names[2,-1]}; do report "$name"; done
 
 echo
 printf '%s\n' $results

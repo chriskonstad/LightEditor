@@ -34,9 +34,13 @@ if [[ ! -e Models ]]; then
     [[ -d $main/Models ]] && ln -s "$main/Models" Models
 fi
 
-library=$root/build/ui-tour-library
-rm -rf $library && mkdir -p $library
+# What the simulator reads and writes stays in /private/tmp: the repo is usually in
+# ~/Desktop, which macOS guards with a prompt a simulator waits on silently.
+tmp=/private/tmp/LightEditorUITests-tour
+rm -rf $tmp && mkdir -p $tmp/library $tmp/fixtures $tmp/output
+library=$tmp/library
 cp -c Fixtures/DSC04921.ARW Fixtures/DSCF2763.jpg $library/
+cp -c Fixtures/DSC04921.ARW Fixtures/DSCF2030.raf UITests/Fixtures/watermark-logo.svg $tmp/fixtures/
 
 runtime=$(xcrun simctl list runtimes -j | python3 -c "
 import json, sys
@@ -77,7 +81,8 @@ sleep 1
 echo "Touring on $device…"
 set +e
 TEST_RUNNER_UITEST_LIBRARY=$library \
-TEST_RUNNER_UITEST_OUTPUT=$out \
+TEST_RUNNER_UITEST_FIXTURES=$tmp/fixtures \
+TEST_RUNNER_UITEST_OUTPUT=$tmp/output \
 xcodebuild test-without-building -scheme LightEditorUITests -derivedDataPath $derived \
     -destination "id=$udid" -only-testing:LightEditorUITests/FeatureTourTests \
     -collect-test-diagnostics never -resultBundlePath $out/tour.xcresult -quiet > $out/last.log 2>&1
@@ -85,6 +90,7 @@ rc=$?
 set -e
 kill -INT $recorder 2>/dev/null; wait $recorder 2>/dev/null || true
 recorder=""
+cp -R $tmp/output/. $out/ 2>/dev/null || true
 
 # Each failed assertion's message, from the result bundle.
 xcrun xcresulttool get test-results tests --path $out/tour.xcresult 2>/dev/null | python3 -c "

@@ -28,8 +28,13 @@ done
 derived=build/UITests
 out=$root/build/checkers
 rm -rf $out && mkdir -p $out
-library=$out/library
-mkdir -p $library && cp -c Fixtures/DSC04921.ARW Fixtures/DSCF2763.jpg $library/
+# What simulators read and write stays in /private/tmp (the repo is usually in
+# ~/Desktop, which macOS guards with a prompt a simulator waits on silently).
+tmp=/private/tmp/LightEditorUITests-checkers
+rm -rf $tmp && mkdir -p $tmp/library $tmp/fixtures $tmp/output
+library=$tmp/library
+cp -c Fixtures/DSC04921.ARW Fixtures/DSCF2763.jpg $library/
+cp -c Fixtures/DSC04921.ARW Fixtures/DSCF2030.raf UITests/Fixtures/watermark-logo.svg $tmp/fixtures/
 
 if [[ ! -e Models ]]; then
     main=$(cd "$(git rev-parse --git-common-dir)/.." && pwd)
@@ -88,7 +93,8 @@ echo "Testing on $device with the checkers…"
 since=$(date "+%Y-%m-%d %H:%M:%S")
 set +e
 TEST_RUNNER_UITEST_LIBRARY=$library \
-TEST_RUNNER_UITEST_OUTPUT=$out \
+TEST_RUNNER_UITEST_FIXTURES=$tmp/fixtures \
+TEST_RUNNER_UITEST_OUTPUT=$tmp/output \
 TEST_RUNNER_UITEST_CHECKERS=1 \
 xcodebuild test-without-building -scheme LightEditorUITests -derivedDataPath $derived -destination "id=$udid" \
     -only-testing:LightEditorUITests/EditorBehaviorTests -only-testing:LightEditorUITests/InterruptionTests \

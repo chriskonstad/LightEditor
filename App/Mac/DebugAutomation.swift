@@ -22,6 +22,7 @@ import SwiftUI
 /// - `-WatermarkLogo <file>` imports a logo (an SVG goes through `SVGToPDF`, as
 ///   in the Finish tab) and makes it the photo's watermark;
 /// - `-DebugCheckerViolation YES` makes one UI call off the main thread, to test the checkers;
+/// - `-OpenURL <link or file>` opens a share link or a photo file as if handed to the app;
 /// - on iOS, the Darwin notification `memoryWarningNotification` simulates a memory warning;
 /// - `-DemoMaskOverlay YES` walks through the mask overlay's auto-hide (add a radial
 ///   mask, raise its exposure, then move it), four seconds per step, for snapshots.
@@ -85,6 +86,13 @@ enum DebugAutomation {
     static func start(app: AppModel) {
         let defaults = UserDefaults.standard
         if defaults.bool(forKey: "DebugCheckerViolation") { checkerViolation() }
+        // `-OpenURL <url or file path>`: what the share extension's link or Photos' Edit With
+        // hands the app, delivered in the same launch. Handing a URL to a running app from a
+        // UI test could start a second copy without the test's arguments, on the real library.
+        if let target = defaults.string(forKey: "OpenURL") {
+            let url = target.hasPrefix("/") ? URL(fileURLWithPath: target) : URL(string: target)
+            if let url { app.open(url) }
+        }
         #if os(iOS)
         listenForSimulatedMemoryWarnings()
         #endif

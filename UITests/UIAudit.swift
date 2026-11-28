@@ -24,7 +24,9 @@ enum UITestConfig {
     /// The device type, without the "LightEditor UITest" prefix of the script's simulators.
     static var deviceName: String {
         let name = environment["SIMULATOR_DEVICE_NAME"] ?? "device"
-        return name.replacingOccurrences(of: "LightEditor UITest ", with: "")
+        // scripts/test-ui.sh names each shard's simulator "LightEditor UITest <device> · N".
+        let device = name.replacingOccurrences(of: "LightEditor UITest ", with: "")
+        return device.components(separatedBy: " · ").first ?? device
     }
 
     /// Set UITEST_STRICT=0 to report audit failures without failing the test.

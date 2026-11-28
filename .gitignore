@@ -2,6 +2,8 @@
 build/
 DerivedData/
 .build/
+.build-thread/
+.build-address/
 .swiftpm/
 *.xcodeproj
 xcuserdata/

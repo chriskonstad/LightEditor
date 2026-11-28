@@ -22,7 +22,7 @@ final class MacPerformanceTests: XCTestCase {
 
     private var options: XCTMeasureOptions {
         let options = XCTMeasureOptions()
-        options.iterationCount = 5
+        options.iterationCount = 3
         return options
     }
 

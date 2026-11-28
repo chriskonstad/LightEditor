@@ -10,7 +10,7 @@
 #                                                 re-record goldens after an intended change
 #
 # The full log is in build/test-fast.log. See docs/TESTING.md for which test covers what.
-# A run whose log stops growing for TEST_STALL_SECONDS (default 300) is a hang: it's
+# A run whose log stops growing for TEST_STALL_SECONDS (default 120) is a hang: it's
 # stopped, and the tests that started but never finished are listed.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -23,7 +23,7 @@ for arg in "$@"; do
     if [[ $arg == --models ]]; then skip=(); else args+=("$arg"); fi
 done
 
-stall=${TEST_STALL_SECONDS:-300}
+stall=${TEST_STALL_SECONDS:-120}
 swift test --package-path Packages/EditorCore $skip $args > $log 2>&1 &
 runner=$!
 stalled=0 last_size=-1 quiet=0

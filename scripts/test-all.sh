@@ -1,70 +1,90 @@
 #!/bin/zsh
-# The pre-merge check: everything, with a summary at the end. About 10–15 minutes.
+# The pre-merge check: everything, side by side, with a summary at the end.
 #
-#   1. EditorCore unit tests, the real-RAW tests on Fixtures/ (decode, Vision, camera
-#      looks, RAW goldens) and the performance budgets
-#   2. the same tests under the Thread, Address and Undefined Behavior Sanitizers
-#   3. app builds for macOS, the iOS simulator and iOS devices (scripts/build.sh)
-#   4. UI tests: screen audits and screenshots in fresh simulators (scripts/test-ui.sh),
-#      the behavior, interruption and tour tests under the Main Thread Checker and the
-#      Thread Performance Checker (scripts/test-checkers.sh), and the Mac UI tests
+#   1. performance budgets, alone first, since they time the GPU and need a quiet machine
+#   2. then all at once:
+#      - EditorCore unit tests, the real-RAW tests on Fixtures/ and the AI-model tests
+#      - the same tests under the Thread Sanitizer, and under Address + UB Sanitizers
+#      - the iOS device build (the simulator and Mac builds happen in the UI stages)
+#      - iOS UI tests, sharded across simulators, with the thread checkers loaded
+#      - the Mac UI tests (they take over the mouse and keyboard)
 #
 #   scripts/test-all.sh            all of it
-#   scripts/test-all.sh --no-ui    skip the UI tests (no simulators)
+#   scripts/test-all.sh --no-ui    skip the UI tests (no simulators, no Mac UI)
 #   scripts/test-all.sh --ui-all   UI tests on every device size, not just the quick pair
 #
-# Logs are in build/test-all/. See docs/TESTING.md.
+# Every stage runs under a hang detector (scripts/lib/watchdog.sh): one whose log stops
+# growing for its stall time, or that runs past its limit, is stopped and reported as
+# HUNG with its last output, so a deadlock fails in minutes. Logs are in build/test-all/.
+# See docs/TESTING.md.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+source scripts/lib/watchdog.sh
 ui=1 ui_args=()
 for arg in "$@"; do
     case $arg in
         --no-ui) ui=0 ;;
         --ui-all) ui_args+=(--all) ;;
-        -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
         *) echo "Unknown option $arg" >&2; exit 2 ;;
     esac
 done
 mkdir -p build/test-all
+rm -f build/test-all/*.log
 started=$(date +%s)
-results=()
-failed=0
+typeset -A pids starts limits
+names=()
 
+# stage <name> <stall s> <limit s> <command…>: starts it in the background.
 stage() {
-    local name=$1; shift
-    local log=build/test-all/${name// /-}.log
-    local t0=$(date +%s)
-    echo "▶ $name"
-    "$@" > $log 2>&1
-    local rc=$?
-    local dt=$(( $(date +%s) - t0 ))
+    local name=$1 stall=$2 limit=$3
+    shift 3
+    names+=$name
+    starts[$name]=$(date +%s)
+    watch_run build/test-all/${name// /-}.log $stall $limit "$@" &
+    pids[$name]=$!
+}
+
+results=() failed=0
+finish() {
+    local name=$1
+    wait ${pids[$name]}
+    local rc=$? log=build/test-all/${name// /-}.log
+    local dt=$(( $(date +%s) - starts[$name] ))
     if (( rc == 0 )); then
         results+=("PASS  $(printf '%4d' $dt) s  $name")
     else
-        results+=("FAIL  $(printf '%4d' $dt) s  $name   ($log)")
+        local state=FAIL
+        grep -q "^HUNG" $log && state=HUNG
+        results+=("$state  $(printf '%4d' $dt) s  $name   ($log)")
         failed=1
-        tail -40 $log | sed 's/^/    /'
+        echo "── $state: $name"
+        tail -25 $log | sed 's/^/    /'
     fi
 }
 
-stage "unit and RAW" env EDITORCORE_RAW_FIXTURES=$PWD/Fixtures scripts/test-fast.sh --models
-# Alone, after the rest: in the parallel run above the AI-model and RAW tests share the
-# GPU, which slowed a 5 ms preview frame to 500 ms and failed its budget.
-stage "performance budgets" env EDITORCORE_RAW_FIXTURES=$PWD/Fixtures EDITORCORE_PERF_BUDGETS=1 scripts/test-fast.sh --filter PerformanceBudget
-stage "sanitizers" scripts/test-sanitizers.sh
-stage "builds" scripts/build.sh
-(( ui )) && stage "UI audits" scripts/test-ui.sh $ui_args
-(( ui )) && stage "thread checkers" scripts/test-checkers.sh --no-build
+echo "▶ performance budgets (alone)"
+stage "performance budgets" 120 300 env EDITORCORE_RAW_FIXTURES=$PWD/Fixtures EDITORCORE_PERF_BUDGETS=1 scripts/test-fast.sh --filter PerformanceBudget
+finish "performance budgets"
+
+echo "▶ everything else, in parallel"
+stage "unit, RAW and models" 150 600 env EDITORCORE_RAW_FIXTURES=$PWD/Fixtures TEST_STALL_SECONDS=120 scripts/test-fast.sh --models
+stage "thread sanitizer" 180 600 scripts/test-sanitizers.sh --only thread
+stage "address and UB sanitizers" 180 600 scripts/test-sanitizers.sh --only address
+stage "iOS device build" 300 900 scripts/build.sh --ios-device
 if (( ui )); then
+    stage "iOS UI tests" 300 1200 scripts/test-ui.sh $ui_args
     if automationmodetool 2>&1 | grep -q "requires user authentication"; then
         results+=("SKIP          Mac UI tests   (allow UI automation once: sudo automationmodetool enable-automationmode-without-authentication)")
     else
-        stage "Mac UI tests" scripts/test-mac-ui.sh
+        stage "Mac UI tests" 300 900 scripts/test-mac-ui.sh
     fi
 fi
+for name in ${names[2,-1]}; do finish "$name"; done
 
 echo
 printf '%s\n' $results
 grep -h "^BUDGET " build/test-all/performance*.log 2>/dev/null | sed 's/^/      /'
+grep -h "PERF " build/test-all/Mac-UI-tests.log 2>/dev/null | sed 's/^ */      /'
 echo "Total $(( $(date +%s) - started )) s"
 exit $failed

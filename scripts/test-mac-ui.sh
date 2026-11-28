@@ -82,19 +82,33 @@ if ! grep -q "MainThreadChecker" <<< "$found" || ! grep -q "Hang Risk" <<< "$fou
 fi
 echo "  both checkers report"
 
-filter=()
-(( perf )) || filter=(-skip-testing:LightEditorMacUITests/MacPerformanceTests)
-[[ -n $only ]] && filter=(-only-testing:"LightEditorMacUITests/$only")
+# The performance tests run first, on their own: the open-from-Photos tests can leave
+# extra app instances behind, and with those around the launch measurement hung.
+filter=(-skip-testing:LightEditorMacUITests/MacPerformanceTests)
+[[ -n $only ]] && { filter=(-only-testing:"LightEditorMacUITests/$only"); perf=0; }
+timeouts=(-test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 420)
+strays() { pkill -f "$derived/Build/Products/Debug/LightEditor.app/Contents/MacOS/LightEditor" 2>/dev/null || true; }
 since=$(date "+%Y-%m-%d %H:%M:%S")
 echo "Testing the Mac app (it takes over the mouse and keyboard)…"
 set +e
 # The runner's sandbox can't read the repo, so the audit baseline goes in by value.
 baseline=$(cat MacUITests/audit-baseline.txt 2>/dev/null || true)
-MAC_UITEST_CHECKERS=1 MAC_UITEST_RECORD=$record MAC_UITEST_BASELINE=$baseline \
-TEST_RUNNER_MAC_UITEST_CHECKERS=1 TEST_RUNNER_MAC_UITEST_RECORD=$record TEST_RUNNER_MAC_UITEST_BASELINE=$baseline \
+export MAC_UITEST_CHECKERS=1 MAC_UITEST_RECORD=$record MAC_UITEST_BASELINE=$baseline
+export TEST_RUNNER_MAC_UITEST_CHECKERS=1 TEST_RUNNER_MAC_UITEST_RECORD=$record TEST_RUNNER_MAC_UITEST_BASELINE=$baseline
+strays
+perf_rc=0
+if (( perf )); then
+    xcodebuild test-without-building -scheme LightEditorMacUITests -destination 'platform=macOS' -derivedDataPath $derived \
+        -only-testing:LightEditorMacUITests/MacPerformanceTests $timeouts \
+        -resultBundlePath $out/mac-perf.xcresult -collect-test-diagnostics never > $out/perf.log 2>&1
+    perf_rc=$?
+    strays
+fi
 xcodebuild test-without-building -scheme LightEditorMacUITests -destination 'platform=macOS' -derivedDataPath $derived \
-    $filter -resultBundlePath $out/mac-ui.xcresult -collect-test-diagnostics never > $out/test.log 2>&1
+    $filter $timeouts -resultBundlePath $out/mac-ui.xcresult -collect-test-diagnostics never > $out/test.log 2>&1
 rc=$?
+(( perf_rc == 0 )) || rc=$perf_rc
+strays
 set -e
 rm -rf /private/tmp/LightEditorUITests
 
@@ -131,7 +145,7 @@ fi
 
 if (( perf )); then
     # The measured averages, from the result bundle.
-    xcrun xcresulttool get test-results metrics --path $out/mac-ui.xcresult 2>/dev/null | python3 -c "
+    xcrun xcresulttool get test-results metrics --path $out/mac-perf.xcresult 2>/dev/null | python3 -c "
 import json, sys
 data = json.load(sys.stdin)
 for test in data:

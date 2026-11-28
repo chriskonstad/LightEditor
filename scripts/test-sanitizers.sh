@@ -4,22 +4,41 @@
 # access). Swift 6's checks catch most races at compile time, but not inside
 # `@unchecked Sendable` types, locks and callbacks, which this catches at run time.
 #
-#   scripts/test-sanitizers.sh            both, without the AI-model tests (~1 min)
+#   scripts/test-sanitizers.sh            both, side by side, without the AI-model tests (~1 min)
 #   scripts/test-sanitizers.sh --models   with the LaMa, diffusion and depth tests too (+2 min)
+#   scripts/test-sanitizers.sh --only thread     one of them (thread, or address for address+UB)
+#
+# Each builds into its own folder (.build-thread, .build-address), so they can run beside
+# each other and beside the plain test run without fighting over one build.
 #
 # Fails on any sanitizer report, even if every test passes.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 skip=(--skip "InpaintTests|DiffusionInpaintTests|DepthModelTests")
-[[ ${1:-} == --models ]] && skip=()
+kinds=("thread" "address undefined")
+while (( $# )); do
+    case $1 in
+        --models) skip=() ;;
+        --only) shift; [[ $1 == thread ]] && kinds=("thread") || kinds=("address undefined") ;;
+    esac
+    shift
+done
 mkdir -p build/sanitizers
 failed=0
-for sanitizers in "thread" "address undefined"; do
+run() {
+    local sanitizers=$1 name=${1// /+} flags=()
+    for s in ${=sanitizers}; do flags+=(--sanitize=$s); done
+    swift test --package-path Packages/EditorCore --scratch-path Packages/EditorCore/.build-${name%%+*} $flags $skip \
+        > build/sanitizers/$name.log 2>&1
+}
+pids=()
+for sanitizers in $kinds; do run "$sanitizers" & pids+=$!; done
+for i in {1..${#kinds}}; do
+    sanitizers=${kinds[$i]}
     name=${sanitizers// /+}
     log=build/sanitizers/$name.log
-    flags=(); for s in ${=sanitizers}; do flags+=(--sanitize=$s); done
     echo "▶ $sanitizers"
-    swift test --package-path Packages/EditorCore $flags $skip > $log 2>&1
+    wait ${pids[$i]}
     rc=$?
     reports=$(grep -c -E "WARNING: ThreadSanitizer|ERROR: AddressSanitizer|runtime error:" $log)
     summary=$(grep -E "Test run with .* (passed|failed)" $log | tail -1 | sed 's/^.*Test run/Test run/')

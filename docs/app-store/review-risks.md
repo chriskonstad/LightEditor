@@ -29,7 +29,7 @@ Release Mac builds sign with the team (Debug stays ad-hoc so anyone can build it
 2. `scripts/test.sh`, then `scripts/testflight.sh` and `scripts/testflight.sh --mac`. After a new capability or entitlement, the first export of each needs the Apple ID (see the 1.0.2 and 1.0.4 notes below).
 3. `scripts/submit-app-store.py ios <build>` and `scripts/submit-app-store.py macos <build>`: each creates that platform's version, sets its "What's New" from `listing.md`, attaches the build and submits it for review. Approved versions release automatically.
 4. `scripts/tag-release.sh <version> <commit>`: tags the commit the builds came from as `v<version>` and creates a GitHub release with the same notes.
-5. `scripts/freeze-stored-edits.sh v<version>`: freezes what this release stores in people's photos, so later versions are tested against it. Commit the new `StoredEdits/<version>/`.
+5. `just freeze-edits v<version>` (`scripts/freeze-stored-edits.sh`): freezes what this release stores in people's photos, so later versions are tested against it. Commit the new `StoredEdits/<version>/`.
 
 `.claude/skills/release/SKILL.md` walks through all of it, including the export failures to expect.
 

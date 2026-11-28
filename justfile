@@ -241,3 +241,9 @@ submit platform build *version:
 [group('release')]
 tag-release *args:
     scripts/tag-release.sh "$@"
+
+# After tagging a release: freeze what it stores in people's photos, so StoredEditsTests
+# checks every later change against it (e.g. `just freeze-edits v1.0.7`; commit the result).
+[group('release')]
+freeze-edits tag:
+    scripts/freeze-stored-edits.sh "{{tag}}"

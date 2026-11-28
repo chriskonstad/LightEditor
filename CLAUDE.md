@@ -72,6 +72,7 @@ just build-mac              # or build-ios, build-sim
 just run-mac-fixtures       # the Mac app against Fixtures/, never the real Photos library
 just sim-import [folder] [device]   # import RAWs into a simulator's Photos library
 just link-models            # in a git worktree: symlink Models/ from the main checkout
+just freeze-edits v<version>  # after tagging a release: freeze its stored edits for StoredEditsTests
 ```
 
 Without `just` (`brew install just`), the raw commands are:

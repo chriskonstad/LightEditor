@@ -96,7 +96,7 @@ it needs no separate yes.
 ## 7. Freeze its stored edits
 
 ```sh
-scripts/freeze-stored-edits.sh v<version>
+just freeze-edits v<version>     # scripts/freeze-stored-edits.sh
 ```
 
 Builds the tagged release's own EditorCore and freezes the edit it writes into Photos (every

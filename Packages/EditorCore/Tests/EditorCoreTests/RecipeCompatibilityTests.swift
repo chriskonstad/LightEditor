@@ -39,6 +39,10 @@ import Testing
             rect: NormalizedRect(x: 0.05, y: 0.1, width: 0.9, height: 0.8), angle: 1.5, aspect: AspectRatio(3, 2),
             auto: AutoStraighten(method: .horizon, detected: 1.25, tweak: 0.25)
         )), at: stamp())
+        recipe.set(.perspectiveCorners, .quad(PerspectiveQuad(
+            topLeft: NormalizedPoint(x: 0.05, y: 0.1), topRight: NormalizedPoint(x: 0.9, y: 0.05),
+            bottomRight: NormalizedPoint(x: 0.95, y: 0.9), bottomLeft: NormalizedPoint(x: 0.1, y: 0.95)
+        )), at: stamp())
 
         let point = NormalizedPoint(x: 0.25, y: 0.75)
         let stroke = BrushStroke(points: [point, NormalizedPoint(x: 0.5, y: 0.5)], radius: 0.05, feather: 0.25, flow: 0.5, erase: true)
@@ -48,6 +52,7 @@ import Testing
             .brush(strokes: [stroke]),
             .luminance(low: 0.25, high: 0.75, feather: 0.125),
             .color(l: 0.5, a: 0.125, b: -0.0625, range: 0.25),
+            .depth(near: 0.2, far: 0.6, feather: 0.15),
         ] + AIMaskKind.allCases.map { .ai(kind: $0) } + [.object(seeds: [point])]
         let components = shapes.enumerated().map { index, shape in
             MaskComponent(
@@ -90,7 +95,8 @@ import Testing
         recipe.set(.borderCanvas, .aspect(AspectRatio(4, 5)), at: stamp())
         // Text and a logo both, so the golden holds every field (a logo wins when drawn).
         recipe.set(.watermark, .watermark(Watermark(
-            text: "© Golden", logo: WatermarkLogo(hash: "5e1f", name: "Studio", format: "pdf"), position: .bottomLeft, color: .black
+            text: "© Golden", logo: WatermarkLogo(hash: "5e1f", name: "Studio", format: "pdf"), position: .bottomLeft, color: .black,
+            center: NormalizedPoint(x: 0.7, y: 0.85), rotation: -12.5
         )), at: stamp())
         recipe.setScalar(.watermarkSize, 3, at: stamp())
         recipe.setScalar(.watermarkOpacity, 75, at: stamp())
@@ -139,6 +145,49 @@ import Testing
             (EDITORCORE_RECORD=1). Encoded now: \(String(decoding: encoded, as: UTF8.self))
             """
         )
+    }
+
+    /// The goldens hold one of every kind of value the recipe can store. The switches have
+    /// no `default`, so a new `ParamValue` or `MaskShape` case doesn't compile until it's
+    /// named here, and then fails until the kitchen sink holds one and its golden is recorded.
+    @Test func goldensHoldEveryKindOfValue() {
+        func kind(_ value: ParamValue) -> String {
+            switch value {
+            case .scalar: "scalar"
+            case .point: "point"
+            case .curve: "curve"
+            case .lut: "lut"
+            case .crop: "crop"
+            case .mask: "mask"
+            case .retouch: "retouch"
+            case .color: "color"
+            case .aspect: "aspect"
+            case .watermark: "watermark"
+            case .quad: "quad"
+            }
+        }
+        func kind(_ shape: MaskShape) -> String {
+            switch shape {
+            case .linear: "linear"
+            case .radial: "radial"
+            case .brush: "brush"
+            case .luminance: "luminance"
+            case .color: "color"
+            case .ai(let kind): "ai.\(kind.rawValue)"
+            case .object: "object"
+            case .depth: "depth"
+            }
+        }
+        let allValues = ["scalar", "point", "curve", "lut", "crop", "mask", "retouch", "color", "aspect", "watermark", "quad"]
+        let allShapes = ["linear", "radial", "brush", "luminance", "color", "object", "depth"] + AIMaskKind.allCases.map { "ai.\($0.rawValue)" }
+        let values = [Self.kitchenSink, Self.withOutputSettings].flatMap(\.params.values)
+        #expect(Set(values.map(kind)) == Set(allValues), "the goldens are missing \(Set(allValues).subtracting(values.map(kind)).sorted())")
+        let shapes = values.compactMap { if case .mask(let layer) = $0 { layer.components.map(\.shape) } else { nil } }.flatMap { $0 }
+        #expect(Set(shapes.map(kind)) == Set(allShapes), "the goldens are missing \(Set(allShapes).subtracting(shapes.map(kind)).sorted())")
+        let kinds = values.compactMap { if case .retouch(let spot) = $0 { spot.kind } else { nil } }
+        #expect(Set(kinds) == Set(RetouchSpot.Kind.allCases))
+        let watermark = values.compactMap { if case .watermark(let mark) = $0 { mark } else { nil } }.first
+        #expect(watermark?.center != nil && watermark?.rotation != 0 && watermark?.logo != nil, "the golden watermark leaves fields at their defaults")
     }
 
     /// Every stored version still decodes into the current model.

@@ -93,7 +93,21 @@ scripts/tag-release.sh <version> <commit> "iOS build <n>, Mac build <n>"
 the GitHub release with the same notes. The maintainer asked for this on every release, so
 it needs no separate yes.
 
-## 7. Finish up
+## 7. Freeze its stored edits
+
+```sh
+scripts/freeze-stored-edits.sh v<version>
+```
+
+Builds the tagged release's own EditorCore and freezes the edit it writes into Photos (every
+parameter, mask, retouch and output setting, plus its defaults) into
+`Packages/EditorCore/Tests/EditorCoreTests/Fixtures/StoredEdits/<version>/`, so every later
+version is tested against it (`StoredEditsTests`). A release whose recipe code didn't change
+writes nothing. If it says no generator builds, the recipe API changed: update
+`scripts/stored-edits/StoredEditGenerator.swift`, keeping the old one as
+`StoredEditGenerator-<previous tag>.swift`.
+
+## 8. Finish up
 
 - Add a line to the release checklist at the end of `docs/app-store/review-risks.md`
   saying what was submitted, with both build numbers and the date.

@@ -1146,7 +1146,7 @@ final class EditorModel: Identifiable {
             }
             let data = try await Exporter.render(
                 // The image saved to Photos shows the look, without border or watermark.
-                source: session.original, recipe: recipe.look, luts: luts, options: recipe.photosCopy().exportOptions(), priority: priority,
+                source: session.original, recipe: recipe.look, luts: luts, options: library.savedImageOptions(for: recipe, format: .heic), priority: priority,
                 queued: { reporter.progress(nil, detail: "\(filename) · waiting for earlier saves") }
             ) {
                 reporter.progress($0 * 0.9, detail: filename)

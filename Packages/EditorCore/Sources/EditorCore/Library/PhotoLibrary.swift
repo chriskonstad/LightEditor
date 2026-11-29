@@ -166,6 +166,10 @@ public protocol PhotoLibrary: AnyObject, Sendable {
     /// The size in bytes of the image saved with the asset's edit, when it's on this
     /// device; nil when there's no edit or it isn't known.
     func savedImageBytes(for asset: PhotoAsset) async -> Int?
+    /// How to render the image saved with an edit. Photos shows it in place of the
+    /// original, so by default it follows the photo's saved image size (`PhotosCopy`);
+    /// a folder in Files only needs a preview for its grid.
+    func savedImageOptions(for recipe: Recipe, format: ExportFormat) -> ExportOptions
 }
 
 extension PhotoLibrary {
@@ -176,6 +180,10 @@ extension PhotoLibrary {
     }
 
     public func savedImageBytes(for asset: PhotoAsset) async -> Int? { nil }
+
+    public func savedImageOptions(for recipe: Recipe, format: ExportFormat) -> ExportOptions {
+        recipe.photosCopy().exportOptions(format: format)
+    }
 }
 
 /// Imports camera files, pairing RAW+JPEG shots that share a base name.

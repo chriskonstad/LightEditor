@@ -158,7 +158,7 @@ public final class RemoteHost: @unchecked Sendable {
             let session = try await session(id)
             let data = try await Exporter.render(
                 // The image saved to Photos shows the look, without border or watermark.
-                source: session.original, recipe: recipe.look, luts: merged(files), options: recipe.photosCopy().exportOptions(), priority: .soon,
+                source: session.original, recipe: recipe.look, luts: merged(files), options: library.savedImageOptions(for: recipe, format: .heic), priority: .soon,
                 queued: { progress(nil, "Waiting for earlier saves") },
                 progress: { progress($0 * 0.9, nil) }
             )

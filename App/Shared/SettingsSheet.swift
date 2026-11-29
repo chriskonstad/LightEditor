@@ -4,7 +4,6 @@ import SwiftUI
 /// Where the project lives, for the About links.
 enum AppInfo {
     static let repository = URL(string: "https://github.com/chriskonstad/LightEditor")!
-    static let issues = URL(string: "https://github.com/chriskonstad/LightEditor/issues")!
     static let privacyPolicy = URL(string: "https://github.com/chriskonstad/LightEditor/blob/main/docs/app-store/privacy-policy.md")!
 
     static var version: String {
@@ -62,6 +61,7 @@ struct SettingsSheet: View {
     /// In the Mac's Settings window, which closes on its own, so there's no Done button.
     var inWindow = false
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(FeedbackCenter.shakeDefaultsKey) private var shakeToReport = true
 
     var body: some View {
         NavigationStack {
@@ -78,9 +78,29 @@ struct SettingsSheet: View {
                         Label("Source Code on GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
                     }
                     .accessibilityIdentifier("settings.github")
-                    Link(destination: AppInfo.issues) {
-                        Label("Report a Problem", systemImage: "exclamationmark.bubble")
+                }
+                Section {
+                    Button("Report a Problem…", systemImage: "exclamationmark.bubble") {
+                        // On iPhone and iPad a screenshot would only show Settings.
+                        #if os(macOS)
+                        FeedbackCenter.shared.present()
+                        #else
+                        FeedbackCenter.shared.present(screenshot: false)
+                        #endif
                     }
+                    .accessibilityIdentifier("settings.report")
+                    #if os(iOS)
+                    Toggle("Shake to Report a Problem", isOn: $shakeToReport)
+                        .accessibilityIdentifier("settings.shake")
+                    #endif
+                } header: {
+                    Text("Feedback")
+                } footer: {
+                    #if os(iOS)
+                    Text("Send a bug report or an idea as a GitHub issue or an email, with a screenshot, app and device info, and recent logs. Shake your device on any screen to start one. You see everything before it's sent.")
+                    #else
+                    Text("Send a bug report or an idea as a GitHub issue or an email, with a screenshot, app and device info, and recent logs. It's also in the Help menu. You see everything before it's sent.")
+                    #endif
                 }
                 Section {
                     // A row that opens a list: a menu-style picker's button is only 35 pt.

@@ -251,6 +251,7 @@ final class EditorModel: Identifiable {
             }
             let info = try await RawDecoder.shared.info(for: session.original)
             self.info = info
+            Log.editor.notice("Opened \(info.isRAW ? "a RAW" : "a non-RAW", privacy: .public) photo: \(info.cameraModel ?? "unknown camera", privacy: .public), \(Int(info.nativeSize.width), privacy: .public)×\(Int(info.nativeSize.height), privacy: .public), decoder \(info.decoderVersion, privacy: .public)")
 
             var start = Recipe(decoder: DecoderPin(version: info.decoderVersion))
             switch session.stored {
@@ -278,6 +279,7 @@ final class EditorModel: Identifiable {
         } catch is CancellationError {
             return
         } catch {
+            Log.editor.error("Couldn't open the photo: \(String(describing: error), privacy: .public)")
             phase = .failed(error.localizedDescription)
         }
     }
@@ -335,6 +337,7 @@ final class EditorModel: Identifiable {
             } catch is CancellationError {
                 job.cancel()
             } catch {
+                Log.editor.error("Decode failed: \(String(describing: error), privacy: .public)")
                 self?.phase = .failed(error.localizedDescription)
                 self?.isRedecoding = false
             }

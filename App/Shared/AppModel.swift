@@ -76,6 +76,30 @@ final class AppModel {
         }
         Task.detached(priority: .utility) { Kernels.warmUp() }
         remote.attach(self)
+        FeedbackCenter.shared.context = { [weak self] in self?.feedbackContext() ?? [] }
+        Log.app.notice("Launched \(AppInfo.version, privacy: .public)")
+    }
+
+    /// The app's part of a problem report's "App and device" list.
+    private func feedbackContext() -> [FeedbackField] {
+        var fields = [FeedbackField("Screen", editing == nil ? "Library" : "Editor")]
+        if let editor = activeEditor, !editor.badge.isEmpty {
+            fields.append(FeedbackField("Photo", editor.badge))
+        }
+        let access = switch authorization {
+        case .authorized: "Full"
+        case .limited: "Limited"
+        case .denied: "Denied"
+        case .notDetermined: "Not asked yet"
+        }
+        fields.append(FeedbackField("Photos access", access))
+        if remoteLibrary != nil {
+            fields.append(FeedbackField("Library", "Another device's, remotely"))
+        } else if remote.sharing {
+            fields.append(FeedbackField("Remote editing", "Sharing this library"))
+        }
+        if jobs.activeCount > 0 { fields.append(FeedbackField("Running jobs", "\(jobs.activeCount)")) }
+        return fields
     }
 
     /// Picks Apple Photos, or a folder when launched with `-FixtureLibrary <path>`

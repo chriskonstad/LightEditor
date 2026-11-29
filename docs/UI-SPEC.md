@@ -216,3 +216,11 @@ The side-by-side workspace (filmstrip, photo with view bar, inspector) needs abo
 - **iPhone and iPad:** Share › Edit in LightEditor opens the photo's original in the editor.
 - **Mac:** Share › Edit in LightEditor, or Image › Edit With › LightEditor (also Finder's Open With), opens the library photo in the editor. The edit saves to the library photo as usual; the file Photos hands over isn't changed.
 - A photo with no capture date can't be matched: a toast (Mac) or the extension's card says to open it from LightEditor instead.
+
+## Report a Problem
+
+- **Opening it:** shake the iPhone or iPad on any screen (a "Report a Problem?" alert first, with Report a Problem, Turn Off Shake to Report and Cancel, since a shake can be an accident); Settings › Feedback › Report a Problem…; or Help › Report a Problem… (Mac, and iPad with a keyboard). Settings › Feedback › Shake to Report a Problem (iPhone and iPad, on by default) turns the shake off.
+- **Where:** a sheet over whatever is open on iPhone and iPad, including other sheets; its own window on the Mac.
+- **Screenshot:** taken before the alert or sheet appears. From Settings on iPhone and iPad there's none, since it would only show Settings. The Mac's comes from the main window's views, without Screen Recording permission, so the Metal photo canvas is blank in it.
+- **The sheet:** Problem / Idea, a text field ("What happened, and what did you expect?"), then **Include** toggles, all on: Screenshot (with a thumbnail), App and Device Info (version, OS, device model, chip, memory, thermal state, language, and the screen, open photo's camera and decoder, Photos access and remote state), and Logs from the Last 15 Minutes (with "Reading…" and then a line count). Preview the Report shows the whole text exactly as it goes out. The footer says nothing leaves the device until it's sent.
+- **Send:** Open a GitHub Issue (a prefilled new-issue page: title from the first line, labeled bug or enhancement, the logs cut to the newest lines that fit in the link, and the screenshot copied to paste in), Email the Developer (the system mail sheet with the screenshot and full logs attached; with no Mail account, the default mail app without attachments), and Share… (the report as a text file, plus the screenshot). The Send buttons wait until the logs are read, when they're included.

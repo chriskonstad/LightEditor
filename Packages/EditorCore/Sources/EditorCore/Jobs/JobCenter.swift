@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 
 /// One unit of background work shown in the job tray.
 @MainActor
@@ -111,7 +112,9 @@ public final class JobCenter {
                 switch result {
                 case .success: job.finish(.finished)
                 case .failure(let error) where error is CancellationError: job.finish(.cancelled)
-                case .failure(let error): job.finish(.failed(error.localizedDescription))
+                case .failure(let error):
+                    Log.jobs.error("\(label, privacy: .public) failed after \(Date.now.timeIntervalSince(job.startedAt), format: .fixed(precision: 2), privacy: .public) s: \(String(describing: error), privacy: .public)")
+                    job.finish(.failed(error.localizedDescription))
                 }
             } onCancel: {
                 work.cancel()

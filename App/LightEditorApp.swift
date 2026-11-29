@@ -50,6 +50,15 @@ struct LightEditorApp: App {
         #endif
 
         #if os(macOS)
+        // Help › Report a Problem…, Settings › Report a Problem….
+        Window("Report a Problem", id: FeedbackCenter.windowID) {
+            FeedbackWindow()
+                .preferredColorScheme(.dark)
+                .tint(Theme.accent)
+        }
+        .defaultSize(width: 520, height: 680)
+        .restorationBehavior(.disabled)
+
         // LightEditor › Settings… (⌘,): about, privacy and licenses.
         Settings {
             SettingsSheet(inWindow: true)
@@ -66,6 +75,9 @@ struct RootView: View {
     @Bindable var app: AppModel
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var scenePhase
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    #endif
 
     var body: some View {
         Group {
@@ -90,6 +102,9 @@ struct RootView: View {
             }
         }
         .background(Theme.ground)
+        #if os(macOS)
+        .onAppear { FeedbackCenter.shared.openWindow = openWindow }
+        #endif
         .sheet(item: Binding(get: { app.remote.devicesVisible ? nil : app.remote.pending }, set: { if $0 == nil, app.remote.pending != nil { app.remote.respond(allow: false) } })) { pending in
             ConnectionApprovalView(remote: app.remote, pending: pending)
         }
@@ -175,6 +190,10 @@ struct EditorCommands: Commands {
             Button("Export…") { editor?.showExport = true }
                 .keyboardShortcut("e")
                 .disabled(editor == nil)
+        }
+        // The Mac's Help menu, and the iPad's with a keyboard.
+        CommandGroup(replacing: .help) {
+            Button("Report a Problem…") { FeedbackCenter.shared.present() }
         }
     }
 }

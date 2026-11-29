@@ -12,13 +12,15 @@
 #   scripts/test-mac-ui.sh --no-build      reuse the last build
 #   scripts/test-mac-ui.sh --only MacOpenFromPhotosTests   one class (or Class/method)
 #
-# The tests take over the mouse and keyboard while they run. macOS asks for an
+# The tests take over the mouse and keyboard while they run, so only one run goes at a
+# time, machine-wide: a second waits for the first (scripts/lib/simpool.py's "mac-ui" lock). macOS asks for an
 # administrator's password to allow UI automation unless it's been allowed once:
 #   sudo automationmodetool enable-automationmode-without-authentication
 # Output: build/mac-ui/ (screenshots, audit.txt, checker reports, the result bundle).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
+source scripts/lib/simulators.sh
 
 perf=0 record=0 build=1 only=""
 while (( $# )); do
@@ -28,7 +30,7 @@ while (( $# )); do
         --record) record=1 ;;
         --no-build) build=0 ;;
         --only) shift; only=$1 ;;
-        -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
         *) echo "Unknown option $1" >&2; exit 2 ;;
     esac
     shift
@@ -44,9 +46,6 @@ fi
 derived=build/MacUITests
 out=$root/build/mac-ui
 rm -rf $out && mkdir -p $out
-# The sample library each test's copy is made from (MacUITest.template).
-rm -rf /private/tmp/LightEditorUITests && mkdir -p /private/tmp/LightEditorUITests/template
-cp -c Fixtures/DSC04921.ARW Fixtures/DSCF2030.raf /private/tmp/LightEditorUITests/template/
 
 if (( build )); then
     echo "Building for testing…"
@@ -57,6 +56,15 @@ if (( build )); then
     set -e
     (( rc == 0 )) || { grep -E "error:" $out/build.log | head -20; echo "Build failed ($out/build.log)" >&2; exit 1; }
 fi
+
+# From here on this run has the mouse, and /private/tmp/LightEditorUITests (the only
+# folder the Debug app's sandbox reads besides its own), until it ends.
+sims_lock mac-ui "$(sims_label test-mac-ui)"
+sims_on_exit "rm -rf /private/tmp/LightEditorUITests"
+# The sample library each test's copy is made from (MacUITest.template).
+rm -rf /private/tmp/LightEditorUITests && mkdir -p /private/tmp/LightEditorUITests/template
+cp -c Fixtures/DSC04921.ARW Fixtures/DSCF2030.raf /private/tmp/LightEditorUITests/template/
+
 
 # Checker reports from the app in this Mac's log since a moment. macOS redacts the
 # messages as <private>, but each keeps its subsystem tag, which is what's matched.

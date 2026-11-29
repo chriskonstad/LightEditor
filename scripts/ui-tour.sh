@@ -7,18 +7,20 @@
 #   scripts/ui-tour.sh --no-build              reuse the last UI test build
 #
 # Output: build/ui-tour/<device>/tour/NN-<step>.png and build/ui-tour/<device>/tour.mp4.
-# Uses its own simulator, never one already booted, and a copy of Fixtures/ as a
-# folder library, never a Photos library.
+# The simulator comes from the machine-wide pool (scripts/lib/simpool.py), never one
+# of yours, and the app reads a copy of Fixtures/ as a folder library, never a Photos
+# library.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
+source scripts/lib/simulators.sh
 
 device="iPhone 18 Pro" build=1
 while (( $# )); do
     case $1 in
         --device) shift; device=$1 ;;
         --no-build) build=0 ;;
-        -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
         *) echo "Unknown option $1" >&2; exit 2 ;;
     esac
     shift
@@ -36,28 +38,15 @@ fi
 
 # What the simulator reads and writes stays in /private/tmp: the repo is usually in
 # ~/Desktop, which macOS guards with a prompt a simulator waits on silently.
-tmp=/private/tmp/LightEditorUITests-tour
+tmp=/private/tmp/LightEditorUITests-tour-$$
 rm -rf $tmp && mkdir -p $tmp/library $tmp/fixtures $tmp/output
+sims_on_exit "rm -rf $tmp"
 library=$tmp/library
 cp -c Fixtures/DSC04921.ARW Fixtures/DSCF2763.jpg $library/
 cp -c Fixtures/DSC04921.ARW Fixtures/DSCF2030.raf UITests/Fixtures/watermark-logo.svg $tmp/fixtures/
 
-runtime=$(xcrun simctl list runtimes -j | python3 -c "
-import json, sys
-device = sys.argv[1]
-runtimes = [r for r in json.load(sys.stdin)['runtimes']
-            if r['platform'] == 'iOS' and r['isAvailable'] and any(t['name'] == device for t in r['supportedDeviceTypes'])]
-print(max(runtimes, key=lambda r: [int(p) for p in r['version'].split('.')])['identifier'] if runtimes else '')
-" "$device")
-[[ -n $runtime ]] || { echo "No iOS runtime supports \"$device\"" >&2; exit 1; }
-udid=$(xcrun simctl create "LightEditor UITest $device" "$device" "$runtime")
 recorder=""
-cleanup() {
-    [[ -n $recorder ]] && kill -INT $recorder 2>/dev/null && wait $recorder 2>/dev/null || true
-    xcrun simctl shutdown $udid >/dev/null 2>&1 || true
-    xcrun simctl delete $udid >/dev/null 2>&1 || true
-}
-trap cleanup EXIT
+sims_on_exit '[[ -n $recorder ]] && kill -INT $recorder 2>/dev/null && wait $recorder 2>/dev/null'
 
 if (( build )); then
     echo "Building for testing…"
@@ -72,8 +61,10 @@ if (( build )); then
     fi
 fi
 
-xcrun simctl boot $udid
-xcrun simctl bootstatus $udid >/dev/null
+# A simulator from the machine-wide pool (waits its turn), shut down however this ends.
+sims_lease 1 1 "$(sims_label ui-tour "$device")"
+udid=$(sims_device "$device" ${sim_slots[1]})
+sims_boot $udid >/dev/null
 xcrun simctl io $udid recordVideo --codec h264 --force $dir/tour.mp4 >/dev/null 2>&1 &
 recorder=$!
 sleep 1

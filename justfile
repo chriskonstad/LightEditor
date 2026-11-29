@@ -35,6 +35,13 @@ clean:
 
 # --- test ---
 
+# Since main, plus uncommitted work; one stage at a time; simulators only for app UI
+# changes. `just test-changed --plan` shows what would run and why. See docs/TESTING.md.
+[doc("The everyday check: only the tests for what this branch changed.")]
+[group('test')]
+test-changed *flags:
+    scripts/test-changed.py "$@"
+
 # The inner loop: EditorCore unit tests, failures only; slow AI-model tests skipped
 # unless --models. e.g. `just test-fast --filter Recipe`. See docs/TESTING.md.
 [group('test')]
@@ -173,6 +180,16 @@ sim-import folder="Fixtures" device="booted": build-sim
 [group('simulator')]
 sim-grant device="booted":
     xcrun simctl privacy {{ quote(device) }} grant photos com.chriskonstad.lighteditor
+
+# The machine-wide test simulator pool: who holds which slot, and what's booted.
+[group('simulator')]
+sims:
+    python3 scripts/lib/simpool.py status
+
+# Shut down and delete the pool's idle test simulators (and any a crashed run left).
+[group('simulator')]
+sim-clean:
+    python3 scripts/lib/simpool.py clean
 
 # --- models ---
 

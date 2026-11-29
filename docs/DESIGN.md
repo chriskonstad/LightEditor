@@ -12,13 +12,14 @@ This is a subscription-free, Lightroom-style RAW editor for hobbyists editing on
 - Copy/paste edits and bulk editing across a selection, like Photomator.
 - Presets, including .cube LUTs.
 - Apple Photos is the library: the original RAW plus a non-destructive edit recipe, synced by iCloud Photos.
+- Next (M5): RAWs that live in Files (iCloud Drive, On My iPhone, an SD card, a share) are edited in place, with the recipe in a sidecar next to each file, and can go to Photos as an edited copy or as an editable RAW.
 - Next (M3): masking and AI. Local adjustments through gradient, brush, luminance and color masks, and AI subject, sky, people and object masks.
 - Later (M4): seamless editing across iPhone, iPad and Mac, including on bad hotel Wi-Fi.
 
 **Non-goals**
 
 - Culling. A separate culling app handles triage.
-- Pro features like tethering, catalogs outside Photos, or print modules.
+- Pro features like tethering, a catalog or database of our own, or print modules. Folders in Files are browsed in place; their only state is the sidecars next to the photos.
 - OS versions before 27.
 
 ## Principles
@@ -158,6 +159,45 @@ Photos stores the original RAW plus our rendered result and recipe (`PHAdjustmen
 
 **Identity.** Our photo ID is the SHA-256 of the original RAW bytes. It works offline, before any upload, on every device. `PHCloudIdentifier` is Apple's [recommended durable cross-device identifier](https://developer.apple.com/forums/thread/833047). Cloud-to-local lookups are costly, so cache them.
 
+## Files and folders (M5)
+
+RAWs don't have to be in Photos. A folder in Files works as a library of its own: the same grid, editor, copy/paste, bulk edit, presets and masks, on iPhone, iPad and Mac alike. Its photos are never copied or modified; the edit lives in a sidecar next to each one.
+
+**Locations**
+
+- "Add Folder…" opens the system folder picker (`fileImporter` with `.folder`), which covers iCloud Drive, On My iPhone/iPad, SD cards and USB drives, SMB shares and File Provider apps such as Dropbox. `LocationStore` keeps a security-scoped bookmark per folder (on the Mac, `.withSecurityScope`), so it reopens across launches. A stale bookmark is refreshed; an unresolvable one (a drive that isn't plugged in) shows the location as unavailable until it is.
+- Picking a location calls `AppModel.use(FilesLibrary(location))`, the same switch remote editing uses, so nothing downstream knows the difference. Photos stays the default library.
+- Albums are the folder itself ("All Photos"), RAW, Recently Edited, and one album per subfolder (one level of `LibraryAlbum.user`, id = relative path).
+
+**`FilesLibrary`** (the test-only `FolderLibrary`, promoted)
+
+- **Identity:** `PhotoAsset.id` is `<location id>/<relative path>`, so drafts and caches never mix two folders. The recipe's `photoID` is still the SHA-256 of the RAW's bytes, so a sidecar still matches its RAW after the folder is moved or renamed.
+- **Pairs:** a RAW and a JPEG or HEIC with the same base name (Fuji RAW+JPEG) are one photo, and we edit the RAW, as `PhotoImporter` pairs them for Photos.
+- **Scanning** enumerates in the background and only reads names and dates; dimensions and capture dates come lazily with thumbnails. Thumbnails start from the RAW's embedded preview (`EmbeddedPreview`) and are cached by path, size and modification date in `Caches/FileThumbnails`. Edited photos get their thumbnail from the last render, cached the same way. Nothing we render is ever written into the user's folder.
+- **Reading and writing** go through `NSFileCoordinator`. An iCloud or File Provider placeholder downloads first (`startDownloadingUbiquitousItem`, or a coordinated read) as a job with progress and cancel. An `NSFilePresenter` on the folder reloads the grid when files arrive or sidecars change on another device.
+- **Read-only folders** (some SD cards and network shares): sidecars go into Application Support (`FileSidecars/`, keyed by the RAW's hash). The photo shows "Edit saved on this device", and the edit moves next to the file once the folder is writable.
+
+**Sidecars**
+
+- One file per photo, next to the RAW: `DSC01234.ARW.lightedit`. The full file name keeps a RAW and its JPEG from sharing one, and avoids clashing with Lightroom's `DSC01234.xmp` or darktable's `DSC01234.ARW.xmp`. It is visible, so it moves along when someone moves or copies the photo in Files.
+- The contents are exactly what we store in Photos (`AdjustmentFormat.encode`: zlib-compressed `RecipeCodec` JSON), so there is one format, one decoder and one compatibility test (`StoredEditsTests`). The recipe's own `schemaVersion` versions it. A registered `UTType` (`app.lighteditor.sidecar`, conforming to `public.data`) gives it an icon and keeps other apps from opening it.
+- Measured (2026-11-28): every parameter with one mask is 2.1 KB; three brush masks with 30 strokes, 36 KB. Brush points are stored as full-precision `Double`s and dominate. Rounding them to 5 decimals (0.1 px on a 61 MP frame) cuts that to 15 KB, and helps Photos' adjustment-data limit too (M5.7). Binary property lists compress worse than zlib JSON, so the encoding stays.
+- Conflicts: when iCloud Drive keeps conflicting versions of a sidecar (`NSFileVersion.unresolvedConflictVersionsOfItem`), they're merged with the recipe's per-parameter timestamps, newest value wins, and the conflict is resolved without asking. This is the same merge copy/paste already uses, not recipe sync.
+- Lightroom: a photo with no sidecar but a `DSC01234.xmp` (or `.ARW.xmp`) opens with `XMPImporter`'s mapping as its starting edit, and a toast lists what was skipped. We never write `.xmp` files.
+
+**Getting photos out** (iOS, iPadOS and Mac alike, for one photo or a selection)
+
+- **Export edited copy:** a HEIC or JPEG rendered with the output settings (border, watermark), never the RAW or the sidecar. It goes to Photos (`PHPhotoLibrary` add-only access, so a Files-only user never grants full library access), to a folder (`fileExporter`), or to the share sheet. A selection exports as one job in the job tray, one file at a time through `RenderGate`.
+- **Add to Photos, editable:** a new Photos asset with the RAW as its original and our edit as adjustment data (the `look`, rendered as for any Photos save), in one change request through `PHContentEditingOutput(placeholderForCreatedAsset:)`. From then on it is a normal Photos photo; the file and its sidecar stay where they were. A RAW+JPEG pair goes in as Photos expects it (JPEG `.photo`, RAW `.alternatePhoto`).
+- Import into Photos (`PhotoImporter`, today's Import button) stays as it is: it copies files into Photos unedited.
+
+**Opening a single file**
+
+- **Mac:** Finder's Open With, or a drop on the Dock icon, opens a file that isn't in Photos as a one-photo `FilesLibrary`; a file that is in Photos (Photos' Image › Edit With hands over a copy) still opens the library photo, as now (`AppModel.openFile`). The sidecar is a related item (`NSIsRelatedItemType` on the `.lightedit` document type), so the sandbox lets us read and write it next to the file with only that file granted.
+- **iOS and iPadOS:** "Open in LightEditor" from Files gets the file but no access to its folder, so iOS can't write a sidecar next to it. The edit is kept in `FileSidecars/` like a read-only folder, and the editor offers "Save edits next to the photo…", which asks for the folder and moves the sidecar there.
+
+**Remote editing:** the phone's locations aren't shared in the first version: `RemoteHost` serves the library the phone has open. Listing locations over the link is M5.8.
+
 ## Remote editing (M4)
 
 Remote editing replaces multi-device sync: there is no CloudKit, no recipe sync and no staged copies. One device shares its library, usually the iPhone, which has the photos and the faster chip. Another edits it, usually the iPad. The photos never leave the sharing device, and edits are saved straight into its Photos library, so there is nothing to reconcile.
@@ -207,6 +247,7 @@ iOS freezes a backgrounded app's networking within seconds, and there's no backg
 - [ ] Photos asks permission on iOS each time an app modifies a photo. Bulk edits batch changes into one request; check how this feels on a device.
 - [ ] Does `CIRAWFilter.scaleFactor` work on devices? It is ignored in the iOS 27 simulator (see the M0.2 spike).
 - [ ] Precompile the Core Image kernels into a metallib (`-fcikernel` in the app target) instead of `CIKernel.kernels(withMetalString:)` at first use? It would shorten a cold launch and avoid a synchronous wait on the Metal compiler service, which hung UI tests when six simulators launched at once (docs/TESTING.md). The cost: `swift test` would no longer compile exactly what ships, unless the package's tests load the same metallib.
+- [ ] Files spikes (M5.0): does `PHContentEditingOutput(placeholderForCreatedAsset:)` take a RAW asset plus our render in one change request? Do security-scoped bookmarks to an SD card or USB drive on iPadOS resolve after it's unplugged and plugged back in? Do File Provider apps (Dropbox, SMB) honor coordinated writes of a small sidecar? Does `NSIsRelatedItemType` let the sandboxed Mac app create a sidecar that doesn't exist yet?
 
 ## Lightroom XMP mapping (M2.5)
 
@@ -318,3 +359,4 @@ Add one line per decision: date, decision, reason.
 - 2026-11-27: Opening from Photos on the Mac (user request): the share extension builds for macOS too (Share › Edit in LightEditor, opening the app with `NSWorkspace`), and the Mac app declares the photo types it opens, which lists it under Photos' Image › Edit With and Finder's Open With; a handed-over file is matched to its library photo like a share (`AppModel.openFile`) and never modified. A Photo Editing Extension is still not built (a second editor inside Photos; see docs/spikes/open-from-photos.md).
 - 2026-11-28: The pre-merge check runs in parallel under a hang detector (user request: much faster, and catch deadlocks well before a 90-minute timeout): `scripts/test-all.sh` starts every stage at once (the Mac UI tests once the unit and sanitizer stages are done), shards the iOS UI tests over pools of simulators, and stops any stage whose log and process tree go idle, sampling the stuck app first. About 15 minutes on an M4 Pro, down from about 25; 5 minutes would mean dropping tests, since parallel load makes each UI test 2–5× slower. See docs/TESTING.md.
 - 2026-11-28: Stored edits stay readable forever, tested against the real past (user request): `scripts/freeze-stored-edits.sh <tag>` builds each release's own EditorCore and freezes the edit it writes into Photos, with its parameter list and defaults, in `Tests/EditorCoreTests/Fixtures/StoredEdits/` (append-only, hash-pinned). `StoredEditsTests` checks every later version opens each one through Photos' format check, keeps every value, still reads every key, keeps every default and renders it the same. Changing a default counts as breaking old edits, because a recipe stores only what changed. A deliberate break needs a migration or an `intendedChanges` entry with its reason. Each release adds its folder (docs/app-store/review-risks.md, "Every release").
+- 2026-11-28: RAWs in Files (user request): any folder the user adds becomes a library (`FilesLibrary`, promoted from the test-only `FolderLibrary`), edited in place, with parity on iPhone, iPad and Mac. Each photo's edit is a visible sidecar, `<file name>.lightedit`, holding exactly the bytes we store as Photos adjustment data (zlib JSON). We measured binary property lists, and they compress worse, so there's one format and one compatibility test. Sidecars sit next to the photo so they move with it, and renders and thumbnails stay in our cache. Photos can get an edited copy (HEIC or JPEG only, with add-only access) or the RAW with our edit as adjustment data, so it stays editable there. The non-goal "catalogs outside Photos" becomes "a catalog of our own": folders are browsed in place.

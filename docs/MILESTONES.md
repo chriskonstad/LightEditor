@@ -151,3 +151,26 @@ See "Remote editing" in DESIGN.md. Edit the iPhone's photos from the iPad over p
   - Accept: connects without a router; opening a 61 MP ARW takes under about 5 s; sliders are as fast as local; saves land in the phone's Photos; locking the phone or switching apps mid-edit loses nothing, and the iPad reconnects within a few seconds of unlocking.
 
 - [x] **Spike: Sony WB shift.** Done 2026-11-01 with `Fixtures/DSC06383.ARW` (FL, A+1.5): the shift is already in the as-shot white balance, so `SonyLooks.cameraPreset` doesn't add it (see the DESIGN decision).
+
+## M5 — RAWs in Files
+
+See "Files and folders" in DESIGN.md. Edit RAWs in any folder in Files, in place, with a sidecar next to each, on iPhone, iPad and Mac alike, and send them to Photos as edited copies or editable RAWs.
+
+- [ ] **M5.0 Spikes.** Write up the answers in `docs/spikes/files-library.md`.
+  - Does `PHContentEditingOutput(placeholderForCreatedAsset:)` work for a new RAW asset (and a RAW+JPEG pair) in one change request, and does LightEditor reopen the edit from Photos?
+  - Does a bookmark to an SD card or USB drive on iPadOS still resolve after unplugging and plugging back in? Is a camera's card writable?
+  - Do coordinated sidecar writes work on Dropbox and SMB, and do `NSFilePresenter` updates arrive?
+  - Mac: does `NSIsRelatedItemType` let the sandboxed app create a sidecar that doesn't exist yet, next to a file opened from Finder?
+- [ ] **M5.1 Files library.** `FilesLibrary` replaces `FolderLibrary`: visible `<file name>.lightedit` sidecars (the Photos adjustment-data bytes), ids that include the location, RAW+JPEG pairs as one photo, subfolders as albums, background scanning, thumbnails and renders in `Caches/`, coordinated reads and writes, placeholders downloaded as jobs, the `FileSidecars/` fallback for read-only folders, and iCloud conflict versions merged by per-parameter timestamps. Fixture folders and UI tests move to the new layout.
+  - Accept: unit tests for sidecar round trips (byte-identical to `AdjustmentFormat`), pairing, ids, read-only fallback and moving the edit next to the file once the folder is writable, conflict merge, and a 5,000-file folder listing in under 100 ms of main-thread time.
+- [ ] **M5.2 Locations.** `LocationStore` (security-scoped bookmarks, refreshed when stale), Add Folder, Remove, unavailable locations, and the Folders section in the library picker or sidebar on all three platforms.
+  - Accept: driven on the iPhone and iPad simulators (a folder in On My iPhone) and the Mac. Edit, copy/paste, bulk edit and presets work on a folder photo; relaunching keeps the location and its edits.
+- [ ] **M5.3 Export edited copies.** Export to Photos (add-only access), to a folder, or to the share sheet, for one photo or a selection, as one job. This works from Photos libraries too.
+  - Accept: a 20-photo selection exports with progress and cancel; no RAW or sidecar leaves the app; the Photos permission prompt asks only to add.
+- [ ] **M5.4 Add to Photos, editable.** The RAW (or the RAW+JPEG pair) as a new asset, with our edit as adjustment data, in one change, for one photo or a selection.
+  - Accept: the new asset shows the edit in Photos, reopens with the full recipe in LightEditor (masks included), and Revert in Photos returns to the RAW.
+- [ ] **M5.5 Opening single files.** Mac: Finder Open With opens a file that isn't in Photos in place, with its sidecar as a related item; files Photos hands over still open the library photo. iOS: "Open in LightEditor" from Files keeps the edit in the app and offers "Save edits next to the photo…".
+- [ ] **M5.6 Lightroom sidecars.** A photo with no `.lightedit` but a Lightroom `.xmp` opens with `XMPImporter`'s mapping as its starting edit, and a toast lists what was skipped.
+- [ ] **M5.7 Smaller masks.** Round brush points (and other mask coordinates) to 5 decimals when encoding, so recipes stored in Photos and in sidecars get smaller. Old recipes decode unchanged.
+  - Accept: `StoredEditsTests` pass; the 3-mask fixture's encoded size drops from about 36 KB to about 15 KB; previews and exports match within the render goldens' tolerance.
+- [ ] **M5.8 Remote folders.** While sharing, the phone lists its locations alongside Photos, and the iPad can open and edit them through `RemoteHost`.

@@ -216,3 +216,17 @@ The side-by-side workspace (filmstrip, photo with view bar, inspector) needs abo
 - **iPhone and iPad:** Share › Edit in LightEditor opens the photo's original in the editor.
 - **Mac:** Share › Edit in LightEditor, or Image › Edit With › LightEditor (also Finder's Open With), opens the library photo in the editor. The edit saves to the library photo as usual; the file Photos hands over isn't changed.
 - A photo with no capture date can't be matched: a toast (Mac) or the extension's card says to open it from LightEditor instead.
+
+## Folders in Files (M5)
+
+- **Library picker** (iPhone: the album menu; iPad and Mac: the sidebar): **Photos** with its albums, then **Folders**, listing each added folder by name with its location ("iCloud Drive", "On My iPhone", "SD Card", a share's name), then "Add Folder…". A folder's albums are All Photos, RAW, Recently Edited and its subfolders.
+- A folder that can't be reached (a drive that isn't plugged in) is dimmed with "Not available"; tapping it explains why and offers Locate… and Remove. Swipe or right-click › Remove Folder forgets it, and never deletes anything.
+- Grid tiles that aren't downloaded yet show a small cloud badge. Opening one downloads it as a job ("Downloading DSC01234.ARW").
+- In a read-only folder, or for a file opened on its own on iPhone or iPad, the editor's title area shows "Edit saved on this device". On iPhone and iPad that's a button: "Save edits next to the photo…" asks for the folder.
+- A photo opened with a Lightroom edit toasts "Started from the Lightroom edit · 3 settings skipped".
+- **Export sheet** (one photo or a selection, from any library): Format, Size and Quality as now, then:
+  - **Save to Photos** (an edited copy), **Save to Files…**, **Share…**
+  - For a photo in a folder: **Add to Photos, editable**, footer "Adds the RAW with this edit to Photos, where you can keep editing it. The file here stays as it is."
+  - A footer under the copies: "Only the edited photo is shared, never the RAW or its edit."
+- In Select mode the selection bar gains **Export** (the same sheet, for N photos).
+

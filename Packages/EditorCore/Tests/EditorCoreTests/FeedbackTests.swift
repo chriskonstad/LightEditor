@@ -32,8 +32,7 @@ import Testing
             kind: .problem,
             description: "Crop + rotate & save fails",
             metadata: [FeedbackField("App", "1.0.6 (1)"), FeedbackField("Device", "iPhone17,1")],
-            logs: logs(3),
-            hasScreenshot: true
+            logs: logs(3)
         )
         let url = report.issueURL(repository: repository)
         #expect(url.absoluteString.hasPrefix("https://github.com/chriskonstad/LightEditor/issues/new?"))
@@ -44,7 +43,6 @@ import Testing
         let body = try #require(items["body"])
         #expect(body.hasPrefix("Crop + rotate & save fails"))
         #expect(body.contains("- **Device:** iPhone17,1"))
-        #expect(body.contains("paste it here"))
         #expect(body.contains("line 0003"))
         #expect(!body.contains("lines; the email"))
     }
@@ -75,15 +73,14 @@ import Testing
         let body = try #require(items["body"])
         #expect(!body.contains("App and device"))
         #expect(!body.contains("Logs"))
-        #expect(!body.contains("screenshot"))
         #expect(!report.emailBody.contains("Attached"))
     }
 
     @Test func emailListsWhatIsAttached() {
-        let report = FeedbackReport(description: "Hi", metadata: [FeedbackField("OS", "iOS 27.0")], logs: "x", hasScreenshot: true)
+        let report = FeedbackReport(description: "Hi", metadata: [FeedbackField("OS", "iOS 27.0")], logs: "x")
         #expect(report.emailSubject == "LightEditor Problem: Hi")
         #expect(report.emailBody.contains("OS: iOS 27.0"))
-        #expect(report.emailBody.contains("Attached: a screenshot and the logs from the last 15 minutes."))
+        #expect(report.emailBody.contains("Attached: the logs from the last 15 minutes."))
         #expect(report.plainText.contains("— Logs from the last 15 minutes —\nx"))
     }
 

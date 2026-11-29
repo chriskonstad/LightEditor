@@ -109,14 +109,12 @@ public struct FeedbackReport: Sendable, Equatable {
     public var metadata: [FeedbackField]
     /// Formatted log lines (`LogCollector.format`), or nil to leave them out.
     public var logs: String?
-    public var hasScreenshot: Bool
 
-    public init(kind: Kind = .problem, description: String = "", metadata: [FeedbackField] = [], logs: String? = nil, hasScreenshot: Bool = false) {
+    public init(kind: Kind = .problem, description: String = "", metadata: [FeedbackField] = [], logs: String? = nil) {
         self.kind = kind
         self.description = description
         self.metadata = metadata
         self.logs = logs
-        self.hasScreenshot = hasScreenshot
     }
 
     var trimmedDescription: String { description.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -138,14 +136,11 @@ public struct FeedbackReport: Sendable, Equatable {
         metadata.map { "\($0.name): \($0.value)" }.joined(separator: "\n")
     }
 
-    /// The email's text. The screenshot and logs go with it as attachments.
+    /// The email's text. The logs go with it as an attachment.
     public var emailBody: String {
         var parts = [trimmedDescription.isEmpty ? "(Describe what happened, or your idea.)" : trimmedDescription]
         if !metadata.isEmpty { parts.append("— App and device —\n\(metadataText)") }
-        var attached: [String] = []
-        if hasScreenshot { attached.append("a screenshot") }
-        if logs != nil { attached.append("the logs from the last 15 minutes") }
-        if !attached.isEmpty { parts.append("Attached: \(attached.joined(separator: " and ")).") }
+        if logs != nil { parts.append("Attached: the logs from the last 15 minutes.") }
         return parts.joined(separator: "\n\n") + "\n"
     }
 
@@ -160,9 +155,6 @@ public struct FeedbackReport: Sendable, Equatable {
     /// The issue's Markdown, with only the last `logLines` lines of the logs.
     func issueBody(logLines: Int?) -> String {
         var parts = [trimmedDescription.isEmpty ? "<!-- Describe what happened, or your idea. -->" : trimmedDescription]
-        if hasScreenshot {
-            parts.append("<!-- LightEditor copied the screenshot: paste it here. -->")
-        }
         if !metadata.isEmpty {
             parts.append("### App and device\n\n" + metadata.map { "- **\($0.name):** \($0.value)" }.joined(separator: "\n"))
         }
@@ -179,7 +171,7 @@ public struct FeedbackReport: Sendable, Equatable {
     /// A link to a new issue in `repository`, filled in with this report.
     ///
     /// Links can't carry files, so the logs are cut to the newest lines that fit in
-    /// `maxLength`, and the screenshot is pasted in by hand.
+    /// `maxLength`.
     public func issueURL(repository: URL, maxLength: Int = maxIssueURLLength) -> URL {
         func url(logLines: Int?, body: String? = nil) -> URL {
             var components = URLComponents(url: repository.appending(path: "issues/new"), resolvingAgainstBaseURL: false)!

@@ -1,19 +1,14 @@
 import EditorCore
-import ImageIO
 import SwiftUI
-import UniformTypeIdentifiers
 #if os(iOS)
 import UIKit
-#else
-import AppKit
 #endif
 
 /// Opens "Report a Problem" from anywhere: shaking the iPhone or iPad, Settings, or
 /// Help › Report a Problem….
 ///
-/// It takes the screenshot before anything new appears, then shows the report over
-/// whatever is on screen: a modal over the top view controller on iPhone and iPad
-/// (so it works over sheets too), its own window on the Mac.
+/// The report shows over whatever is on screen: a modal over the top view controller
+/// on iPhone and iPad (so it works over sheets too), its own window on the Mac.
 @MainActor
 @Observable
 final class FeedbackCenter {
@@ -41,22 +36,14 @@ final class FeedbackCenter {
     @ObservationIgnored private var askingAfterShake = false
     #endif
 
-    /// Opens a new report, with a screenshot of the app unless `screenshot` is false.
-    func present(screenshot: Bool = true) {
+    /// Opens a new report.
+    func present() {
         #if os(macOS)
-        show(screenshot: screenshot ? Self.captureMainWindow() : nil)
-        #else
-        show(screenshot: screenshot ? Self.captureKeyWindow() : nil)
-        #endif
-    }
-
-    private func show(screenshot: CGImage?) {
-        #if os(macOS)
-        if draft == nil { draft = makeDraft(screenshot: screenshot) }
+        if draft == nil { draft = makeDraft() }
         openWindow?(id: Self.windowID)
         #else
         guard draft == nil, let presenter = Self.topViewController() else { return }
-        let draft = makeDraft(screenshot: screenshot)
+        let draft = makeDraft()
         self.draft = draft
         let host = UIHostingController(rootView: FeedbackSheet(draft: draft) { [weak self] in self?.close() }
             .preferredColorScheme(.dark)
@@ -77,27 +64,25 @@ final class FeedbackCenter {
         draft = nil
     }
 
-    private func makeDraft(screenshot: CGImage?) -> FeedbackDraft {
+    private func makeDraft() -> FeedbackDraft {
         let metadata = FeedbackMetadata.current(appVersion: AppInfo.version, extra: context?() ?? [])
         Log.app.notice("Report a Problem opened")
-        return FeedbackDraft(screenshot: screenshot, metadata: metadata)
+        return FeedbackDraft(metadata: metadata)
     }
 
     #if os(iOS)
     /// A shake asks first, since one can be an accident (a bumpy bus ride).
     fileprivate func shakeDetected() {
         guard Self.shakeEnabled, draft == nil, !askingAfterShake, let presenter = Self.topViewController() else { return }
-        // Before the alert covers the screen.
-        let screenshot = Self.captureKeyWindow()
         askingAfterShake = true
         let alert = UIAlertController(
             title: "Report a Problem?",
-            message: "Send the developer a bug report or an idea, with a screenshot of what's on screen. You choose what to include.",
+            message: "Send the developer a bug report or an idea. You choose what to include.",
             preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(title: "Report a Problem", style: .default) { [weak self] _ in
             self?.askingAfterShake = false
-            self?.show(screenshot: screenshot)
+            self?.present()
         })
         alert.addAction(UIAlertAction(title: "Turn Off Shake to Report", style: .default) { [weak self] _ in
             self?.askingAfterShake = false
@@ -129,37 +114,11 @@ final class FeedbackCenter {
         return top
     }
 
-    /// The key window as it looks now, in sRGB.
-    static func captureKeyWindow() -> CGImage? {
-        guard let window = keyWindow, window.bounds.width > 0 else { return nil }
-        let format = UIGraphicsImageRendererFormat(for: window.traitCollection)
-        format.preferredRange = .standard
-        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
-        }
-        return image.cgImage
-    }
     #else
     /// The window closed (its close button, or after sending).
     func windowClosed() {
         draft?.discard()
         draft = nil
-    }
-
-    /// The main editing window, with its title bar and toolbar.
-    ///
-    /// Drawn from its views, which needs no Screen Recording permission. The Metal
-    /// photo canvas doesn't draw that way, so the photo itself stays out.
-    static func captureMainWindow() -> CGImage? {
-        let window = NSApp.orderedWindows.first { window in
-            let id = window.identifier?.rawValue ?? ""
-            return window.isVisible && !(window is NSPanel) && !id.contains("Settings") && !id.contains(windowID)
-        }
-        guard let view = window?.contentView?.superview ?? window?.contentView, view.bounds.width > 0,
-              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
-        else { return nil }
-        view.cacheDisplay(in: view.bounds, to: rep)
-        return rep.cgImage
     }
     #endif
 }
@@ -196,29 +155,23 @@ final class FeedbackDraft {
 
     var kind: FeedbackReport.Kind = .problem
     var text = ""
-    let screenshot: CGImage?
-    var includeScreenshot: Bool
     var includeInfo = true
     var includeLogs = true
     let metadata: [FeedbackField]
     private(set) var logs: Logs = .loading
 
-    /// The report's temporary folder: the screenshot, the logs and the shared text file.
+    /// The report's temporary folder: the logs and the shared text file.
     @ObservationIgnored let folder = URL.temporaryDirectory.appending(path: "Feedback/\(UUID().uuidString)", directoryHint: .isDirectory)
-    private(set) var screenshotFile: URL?
     private(set) var logsFile: URL?
     private(set) var reportFile: URL?
     @ObservationIgnored private var loading: Task<Void, Never>?
 
-    init(screenshot: CGImage?, metadata: [FeedbackField]) {
-        self.screenshot = screenshot
-        includeScreenshot = screenshot != nil
+    init(metadata: [FeedbackField]) {
         self.metadata = metadata
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         // Start at once: reading the log takes a second or two, about as long as
         // typing the first words.
         loading = Task { [weak self, folder] in
-            async let shot = Self.writePNG(screenshot.map(SendableImage.init), to: folder.appending(path: "Screenshot.png"))
             let logs = await Self.collectLogs()
             guard let self, !Task.isCancelled else { return }
             self.logs = logs
@@ -226,7 +179,6 @@ final class FeedbackDraft {
                 let file = folder.appending(path: "LightEditor log.txt")
                 if (try? text.write(to: file, atomically: true, encoding: .utf8)) != nil { logsFile = file }
             }
-            screenshotFile = await shot
         }
     }
 
@@ -242,42 +194,24 @@ final class FeedbackDraft {
             kind: kind,
             description: text,
             metadata: includeInfo ? metadata : [],
-            logs: logText,
-            hasScreenshot: includeScreenshot && screenshot != nil
+            logs: logText
         )
     }
 
     /// The email's attachments.
     var attachments: [URL] {
         var files: [URL] = []
-        if includeScreenshot, let screenshotFile { files.append(screenshotFile) }
         if includeLogs, let logsFile { files.append(logsFile) }
         return files
     }
 
-    /// What Share sends: the whole report as text, and the screenshot.
-    var shareFiles: [URL] {
-        var files: [URL] = []
-        if let reportFile { files.append(reportFile) }
-        if includeScreenshot, let screenshotFile { files.append(screenshotFile) }
-        return files
-    }
+    /// What Share sends: the whole report as text.
+    var shareFiles: [URL] { reportFile.map { [$0] } ?? [] }
 
     /// Rewrites the shared text file after a change; it's a few kilobytes.
     func updateReportFile() {
         let file = folder.appending(path: "LightEditor report.txt")
         reportFile = (try? report.plainText.write(to: file, atomically: true, encoding: .utf8)) != nil ? file : nil
-    }
-
-    /// Puts the screenshot on the clipboard, to paste into a GitHub issue.
-    func copyScreenshot() {
-        guard includeScreenshot, let screenshot else { return }
-        #if os(iOS)
-        UIPasteboard.general.image = UIImage(cgImage: screenshot)
-        #else
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.writeObjects([NSImage(cgImage: screenshot, size: .zero)])
-        #endif
     }
 
     func discard() {
@@ -293,15 +227,6 @@ final class FeedbackDraft {
             } catch {
                 return .failed(error.localizedDescription)
             }
-        }.value
-    }
-
-    nonisolated private static func writePNG(_ image: SendableImage?, to url: URL) async -> URL? {
-        guard let image else { return nil }
-        return await Task.detached(priority: .userInitiated) {
-            guard let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else { return nil }
-            CGImageDestinationAddImage(destination, image.image, nil)
-            return CGImageDestinationFinalize(destination) ? url : nil
         }.value
     }
 }

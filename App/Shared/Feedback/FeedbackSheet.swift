@@ -34,23 +34,10 @@ struct FeedbackSheet: View {
                     .labelsHidden()
                     .accessibilityIdentifier("feedback.kind")
                     TextField(prompt, text: $draft.text, axis: .vertical)
-                        .lineLimit(5...12)
+                        .lineLimit(4...12)
                         .accessibilityIdentifier("feedback.text")
                 }
                 Section {
-                    if let screenshot = draft.screenshot {
-                        Toggle(isOn: $draft.includeScreenshot) {
-                            HStack(spacing: 12) {
-                                Image(decorative: screenshot, scale: 1)
-                                    .resizable()
-                                    .scaledToFit()
-                                    .frame(maxWidth: 72, maxHeight: 72)
-                                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                                Text("Screenshot")
-                            }
-                        }
-                        .accessibilityIdentifier("feedback.screenshot")
-                    }
                     Toggle(isOn: $draft.includeInfo) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("App and Device Info")
@@ -72,26 +59,11 @@ struct FeedbackSheet: View {
                 } header: {
                     Text("Include")
                 } footer: {
-                    Text("Nothing leaves this device until you send it. The logs record what LightEditor did, like errors and which camera's photo was open, never the photos themselves.")
+                    Text("Nothing leaves this device until you send it. The logs record what LightEditor did, like errors and which camera's photo was open, never the photos themselves. A GitHub issue is public, needs a GitHub account and carries the newest log lines that fit; an email carries them all.")
                 }
-                Section {
-                    Button("Open a GitHub Issue", systemImage: "chevron.left.forwardslash.chevron.right", action: openIssue)
-                        .accessibilityIdentifier("feedback.github")
-                    Button("Email the Developer", systemImage: "envelope", action: email)
-                        .accessibilityIdentifier("feedback.email")
-                    ShareLink(items: draft.shareFiles) {
-                        Label("Share…", systemImage: "square.and.arrow.up")
-                    }
-                    .disabled(draft.shareFiles.isEmpty)
-                    .accessibilityIdentifier("feedback.share")
-                } header: {
-                    Text("Send")
-                } footer: {
-                    Text("GitHub issues are public and need a GitHub account. The screenshot is copied, so you can paste it into the issue. An email carries the screenshot and every log line as attachments.")
-                }
-                .disabled(!draft.isReady)
             }
             .formStyle(.grouped)
+            .safeAreaInset(edge: .bottom) { sendBar }
             .navigationTitle(draft.kind == .problem ? "Report a Problem" : "Share an Idea")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -118,6 +90,34 @@ struct FeedbackSheet: View {
         }
     }
 
+    /// Always in view, so sending needs no scrolling on the smallest iPhone.
+    private var sendBar: some View {
+        HStack(spacing: 8) {
+            // A new GitHub issue.
+            Button(action: openIssue) { sendLabel("GitHub", systemImage: "chevron.left.forwardslash.chevron.right") }
+                .accessibilityIdentifier("feedback.github")
+            Button(action: email) { sendLabel("Email", systemImage: "envelope") }
+                .accessibilityIdentifier("feedback.email")
+            ShareLink(items: draft.shareFiles) { sendLabel("Share", systemImage: "square.and.arrow.up") }
+                .disabled(draft.shareFiles.isEmpty)
+                .accessibilityIdentifier("feedback.share")
+        }
+        .buttonStyle(.bordered)
+        // Until the logs are read, when they're included.
+        .disabled(!draft.isReady)
+        .padding(.horizontal)
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+
+    private func sendLabel(_ title: String, systemImage: String) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: systemImage)
+            Text(title).font(.caption)
+        }
+        .frame(maxWidth: .infinity, minHeight: Theme.minTouch + 8)
+    }
+
     private var prompt: String {
         switch draft.kind {
         case .problem: "What happened, and what did you expect?"
@@ -135,7 +135,6 @@ struct FeedbackSheet: View {
 
     private func openIssue() {
         let report = draft.report
-        draft.copyScreenshot()
         Log.app.notice("Report sent to GitHub")
         openURL(report.issueURL(repository: AppInfo.repository))
         onClose()
@@ -170,7 +169,6 @@ struct FeedbackSheet: View {
             URLQueryItem(name: "body", value: report.emailBody),
         ]
         guard let url = components.url else { return }
-        draft.copyScreenshot()
         openURL(url) { accepted in
             if accepted {
                 onClose()
@@ -217,8 +215,7 @@ struct MailComposer: UIViewControllerRepresentable {
         mail.setMessageBody(report.emailBody, isHTML: false)
         for url in attachments {
             guard let data = try? Data(contentsOf: url) else { continue }
-            let type = url.pathExtension == "png" ? "image/png" : "text/plain"
-            mail.addAttachmentData(data, mimeType: type, fileName: url.lastPathComponent)
+            mail.addAttachmentData(data, mimeType: "text/plain", fileName: url.lastPathComponent)
         }
         return mail
     }

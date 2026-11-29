@@ -28,7 +28,7 @@ This is why the app asks for **Local Network** access. If you never turn on remo
 
 ## Problem reports
 
-Report a Problem (shake your device, or Settings › Feedback) helps you send the developer a bug report or an idea. You write it, and you choose what goes with it: a screenshot of the app, the app version and device details (model, OS version, memory, language), and the app's log from the last 15 minutes, which records what the app did, like errors and which camera's photo was open, but never your photos. You can read the whole report before sending it.
+Report a Problem (shake your device, or Settings › Feedback) helps you send the developer a bug report or an idea. You write it, and you choose what goes with it: the app version and device details (model, OS version, memory, language), and the app's log from the last 15 minutes, which records what the app did, like errors and which camera's photo was open, but never your photos. You can read the whole report before sending it.
 
 The app doesn't send it. You do, as a GitHub issue (public, under GitHub's privacy policy), an email from your own mail app, or a share to wherever you choose. Nothing is sent automatically, and nothing is kept after you close the report.
 

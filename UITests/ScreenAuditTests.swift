@@ -74,8 +74,11 @@ final class ScreenAuditTests: XCTestCase {
         if tap(["library.settings"]) {
             auditor.capture("settings")
             if tap(["settings.report"]) {
-                XCTAssertTrue(app.descendants(matching: .any)["feedback.github"].waitForExistence(timeout: 5), "Report a Problem didn't open")
+                XCTAssertTrue(app.descendants(matching: .any)["feedback.text"].waitForExistence(timeout: 5), "Report a Problem didn't open")
                 auditor.capture("feedback")
+                // The send buttons enable once the logs are read.
+                XCTAssertTrue(waitUntilEnabled(["feedback.email"], timeout: 20), "the send buttons never enabled")
+                XCTAssertTrue(app.descendants(matching: .any)["feedback.github"].exists, "no GitHub option")
                 tap(["feedback.cancel"])
                 Thread.sleep(forTimeInterval: 0.5)
             }

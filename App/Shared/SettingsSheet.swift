@@ -80,14 +80,7 @@ struct SettingsSheet: View {
                     .accessibilityIdentifier("settings.github")
                 }
                 Section {
-                    Button("Report a Problem…", systemImage: "exclamationmark.bubble") {
-                        // On iPhone and iPad a screenshot would only show Settings.
-                        #if os(macOS)
-                        FeedbackCenter.shared.present()
-                        #else
-                        FeedbackCenter.shared.present(screenshot: false)
-                        #endif
-                    }
+                    Button("Report a Problem…", systemImage: "exclamationmark.bubble") { FeedbackCenter.shared.present() }
                     .accessibilityIdentifier("settings.report")
                     #if os(iOS)
                     Toggle("Shake to Report a Problem", isOn: $shakeToReport)
@@ -97,9 +90,9 @@ struct SettingsSheet: View {
                     Text("Feedback")
                 } footer: {
                     #if os(iOS)
-                    Text("Send a bug report or an idea as a GitHub issue or an email, with a screenshot, app and device info, and recent logs. Shake your device on any screen to start one. You see everything before it's sent.")
+                    Text("Send a bug report or an idea as a GitHub issue or an email, with app and device info and recent logs. Shake your device on any screen to start one. You see everything before it's sent.")
                     #else
-                    Text("Send a bug report or an idea as a GitHub issue or an email, with a screenshot, app and device info, and recent logs. It's also in the Help menu. You see everything before it's sent.")
+                    Text("Send a bug report or an idea as a GitHub issue or an email, with app and device info and recent logs. It's also in the Help menu. You see everything before it's sent.")
                     #endif
                 }
                 Section {

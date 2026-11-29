@@ -135,7 +135,7 @@ public final class RemoteLibrary: PhotoLibrary, RemoteDecoding, @unchecked Senda
     }
 
     func assetID(for source: PhotoSource) throws -> String {
-        guard source.isRemote, let id = source.url.lastPathComponent.removingPercentEncoding else { throw DecodeError.unreadable(source.url) }
+        guard source.isRemote, let id = source.url.lastPathComponent.removingPercentEncoding else { throw DecodeError.unreadable(source.url, "not a photo on the other device") }
         return id
     }
 

@@ -148,6 +148,9 @@ public protocol PhotoLibrary: AnyObject, Sendable {
     func quickPreview(for asset: PhotoAsset, maxPixelSize: Int) async -> CGImage?
     /// Fetches the original (downloading it from iCloud if needed) and the stored edit.
     func beginEditing(_ asset: PhotoAsset, progress: @escaping @Sendable (Double) -> Void) async throws -> EditingSession
+    /// Forgets any local copy of the asset's original, so the next `beginEditing`
+    /// fetches it again: for a copy that turned out not to decode.
+    func discardLocalCopy(of asset: PhotoAsset) async
     /// Reads only the stored edit, for bulk edits that build on it.
     func storedEdit(for asset: PhotoAsset) async -> StoredEdit
     /// Saves a non-destructive edit: the rendered image plus the recipe as adjustment data.
@@ -166,6 +169,8 @@ public protocol PhotoLibrary: AnyObject, Sendable {
 }
 
 extension PhotoLibrary {
+    public func discardLocalCopy(of asset: PhotoAsset) async {}
+
     public func addPhoto(fileAt url: URL) async throws {
         try await addPhoto(fileAt: url, rawAlternate: nil)
     }

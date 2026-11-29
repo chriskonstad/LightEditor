@@ -200,10 +200,18 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         return (chosen, chosen.filename ?? "Photo")
     }
 
+    /// Cached originals are named "<local identifier, / as _>-<filename>".
+    private static func cachePrefix(_ localIdentifier: String) -> String {
+        localIdentifier.replacingOccurrences(of: "/", with: "_") + "-"
+    }
+
+    public func discardLocalCopy(of asset: PhotoAsset) async {
+        await Self.originals.discard(prefix: Self.cachePrefix(asset.id))
+    }
+
     private func download(_ resource: PHAssetResource, asset: PHAsset, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
-        let safeID = asset.localIdentifier.replacingOccurrences(of: "/", with: "_")
         let box = UncheckedBox(resource)
-        return try await Self.originals.file(named: "\(safeID)-\(resource.filename ?? "original")") { destination in
+        return try await Self.originals.file(named: Self.cachePrefix(asset.localIdentifier) + (resource.filename ?? "original")) { destination in
             let options = PHAssetResourceRequestOptions()
             options.isNetworkAccessAllowed = true
             options.progressHandler = { value in progress(value) }

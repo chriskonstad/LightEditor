@@ -143,6 +143,74 @@ enum TIFFKind: String, CaseIterable, Sendable {
         #expect(OriginalsCache.isReadableImage(url))
     }
 
+    @Test func anUnreadableDownloadIsFetchedAgain() async throws {
+        let directory = temporary()
+        let cache = OriginalsCache(directory: directory)
+        let fetches = Counter()
+        let url = try await cache.file(named: "F.TIF") { destination in
+            fetches.increment()
+            // The first download "succeeds" with something that isn't an image.
+            if fetches.value == 1 { try Data(repeating: 0, count: 4096).write(to: destination) } else { try TIFFKind.rgb16.write(to: destination) }
+        }
+        #expect(fetches.value == 2)
+        #expect(OriginalsCache.isReadableImage(url))
+        #expect(visibleFiles(directory) == ["F.TIF"])
+    }
+
+    @Test func twoUnreadableDownloadsFailWithWhatWasWrong() async throws {
+        let directory = temporary()
+        let cache = OriginalsCache(directory: directory)
+        let fetches = Counter()
+        do {
+            _ = try await cache.file(named: "CBEB_L0_001-IMG_4506.TIF") { destination in
+                fetches.increment()
+                try Data().write(to: destination)
+            }
+            Issue.record("an empty download was handed out")
+        } catch let error as OriginalsCache.UnreadableDownload {
+            #expect(error.name == "IMG_4506.TIF")
+            #expect(error.detail == "empty")
+        }
+        #expect(fetches.value == 2)
+        #expect(visibleFiles(directory).isEmpty)
+    }
+
+    /// A copy that passes the property check but still doesn't decode can be
+    /// thrown away by the editor, and the next open fetches it again.
+    @Test func discardedOriginalsAreFetchedAgain() async throws {
+        let directory = temporary()
+        let cache = OriginalsCache(directory: directory)
+        let fetches = Counter()
+        let fetch: @Sendable (URL) async throws -> Void = { destination in
+            fetches.increment()
+            try TIFFKind.rgb8.write(to: destination)
+        }
+        _ = try await cache.file(named: "A_L0_001-G.TIF", fetch: fetch)
+        _ = try await cache.file(named: "B_L0_001-G.TIF", fetch: fetch)
+        await cache.discard(prefix: "A_L0_001-")
+        #expect(visibleFiles(directory) == ["B_L0_001-G.TIF"])
+        _ = try await cache.file(named: "A_L0_001-G.TIF", fetch: fetch)
+        _ = try await cache.file(named: "B_L0_001-G.TIF", fetch: fetch)
+        #expect(fetches.value == 3)
+    }
+
+    @Test func decodeErrorsSayWhatWasWrong() async throws {
+        let directory = temporary()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let decoder = RawDecoder(cache: DecodeCache(directory: nil))
+        let empty = directory.appending(path: "CBEB_L0_001-IMG_4506.TIF")
+        try Data().write(to: empty)
+        let missing = directory.appending(path: "IMG_4507.TIF")
+        for (url, expected) in [(empty, "Couldn't read IMG_4506.TIF (empty)."), (missing, "Couldn't read IMG_4507.TIF (missing).")] {
+            do {
+                _ = try await decoder.info(for: PhotoSource(url: url))
+                Issue.record("\(url.lastPathComponent) was read")
+            } catch {
+                #expect(error.localizedDescription == expected)
+            }
+        }
+    }
+
     @Test func trimDropsUnfinishedDownloadsAndTheOldest() throws {
         let directory = temporary()
         let cache = OriginalsCache(directory: directory)

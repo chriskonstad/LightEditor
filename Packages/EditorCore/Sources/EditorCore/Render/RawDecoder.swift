@@ -63,13 +63,15 @@ public struct SourceInfo: Sendable, Hashable, Codable {
 }
 
 public enum DecodeError: Error, LocalizedError {
-    case unreadable(URL)
+    /// The file, and what was wrong with it when it failed (`OriginalsCache.describe`,
+    /// or what failed to decode a file ImageIO can read).
+    case unreadable(URL, String)
     case renderFailed
     case notConnected
 
     public var errorDescription: String? {
         switch self {
-        case .unreadable(let url): "Couldn't read \(url.lastPathComponent)."
+        case .unreadable(let url, let detail): "Couldn't read \(OriginalsCache.originalName(url.lastPathComponent)) (\(detail))."
         case .renderFailed: "The image couldn't be decoded."
         case .notConnected: "The device with this photo isn't connected."
         }
@@ -238,7 +240,7 @@ public actor RawDecoder {
 
         let info = try bitmapInfo(source)
         guard var image = CIImage(contentsOf: source.url, options: [.applyOrientationProperty: true]) else {
-            throw DecodeError.unreadable(source.url)
+            throw Self.unreadable(source.url, pixels: true)
         }
         if let longEdge {
             let scale = min(1, Double(longEdge) / max(image.extent.width, image.extent.height))
@@ -312,7 +314,7 @@ public actor RawDecoder {
     private func bitmapInfo(_ source: PhotoSource) throws -> SourceInfo {
         guard let imageSource = CGImageSourceCreateWithURL(source.url as CFURL, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil) as? [CFString: Any]
-        else { throw DecodeError.unreadable(source.url) }
+        else { throw Self.unreadable(source.url, pixels: false) }
         var width = properties[kCGImagePropertyPixelWidth] as? Double ?? 0
         var height = properties[kCGImagePropertyPixelHeight] as? Double ?? 0
         if let orientation = properties[kCGImagePropertyOrientation] as? Int, (5...8).contains(orientation) { swap(&width, &height) }
@@ -325,6 +327,16 @@ public actor RawDecoder {
             defaults: .generic,
             filmSimulation: FilmSimulations.detect(in: properties)
         )
+    }
+
+    /// The error for a file that can't be read, logged with what's wrong with it.
+    /// `pixels` is true when ImageIO read its properties but Core Image couldn't
+    /// decode the image (TIFFs are decoded whole, so that can also be memory).
+    private static func unreadable(_ url: URL, pixels: Bool) -> DecodeError {
+        var detail = OriginalsCache.describe(url)
+        if pixels { detail += ", image data not decodable" }
+        OriginalsCache.log.error("Couldn't decode \(url.lastPathComponent, privacy: .public): \(detail, privacy: .public), available memory \(RenderBenchmark.availableMB) MB")
+        return .unreadable(url, detail)
     }
 
     static func properties(_ url: URL) -> [CFString: Any]? {

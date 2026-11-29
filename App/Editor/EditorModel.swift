@@ -278,8 +278,23 @@ final class EditorModel: Identifiable {
         } catch is CancellationError {
             return
         } catch {
+            if await refetchUnreadableOriginal(after: error) { return }
             phase = .failed(error.localizedDescription)
         }
+    }
+
+    /// Whether the original has been fetched again from the library this session.
+    private var refetchedOriginal = false
+
+    /// Issue #3: a local copy of the original that won't decode is thrown away and
+    /// the photo opened again, once, which fetches a fresh copy from the library.
+    /// Returns whether it did.
+    private func refetchUnreadableOriginal(after error: any Error) async -> Bool {
+        guard case DecodeError.unreadable = error, !refetchedOriginal, session?.original.isRemote != true else { return false }
+        refetchedOriginal = true
+        await app.library.discardLocalCopy(of: asset)
+        await open()
+        return true
     }
 
     private static func embeddedPreview(_ url: URL) async -> SendableImage? {
@@ -335,8 +350,10 @@ final class EditorModel: Identifiable {
             } catch is CancellationError {
                 job.cancel()
             } catch {
-                self?.phase = .failed(error.localizedDescription)
-                self?.isRedecoding = false
+                guard let self else { return }
+                if initial, await self.refetchUnreadableOriginal(after: error) { return }
+                self.phase = .failed(error.localizedDescription)
+                self.isRedecoding = false
             }
         }
         decodeTask = task

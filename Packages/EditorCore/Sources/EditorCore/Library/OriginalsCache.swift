@@ -1,5 +1,6 @@
 import Foundation
 import ImageIO
+import os
 
 /// Originals copied out of the photo library for editing. Photos keeps the real
 /// copy, so this is a cache: files are reused while they can be read, fetched
@@ -9,10 +10,19 @@ import ImageIO
 /// that's still downloading (say, the photo reopened while its first download
 /// runs on) waits for that download instead of starting another into the same
 /// file. Downloads write to a file of their own and are moved into place when
-/// complete, so a cached original is never half-written.
+/// complete, so a cached original is never half-written, and only once ImageIO can
+/// read them, so a bad download is never handed to the decoder.
 public actor OriginalsCache {
     public nonisolated let directory: URL
     private var running: [String: Task<URL, any Error>] = [:]
+    static let log = Logger(subsystem: Signposts.subsystem, category: "originals")
+
+    /// A download that finished without error but isn't a readable image, twice.
+    public struct UnreadableDownload: Error, LocalizedError {
+        public var name: String
+        public var detail: String
+        public var errorDescription: String? { "Photos handed over an unreadable copy of \(name) (\(detail)). Try opening it again." }
+    }
 
     public init(directory: URL) {
         self.directory = directory
@@ -26,18 +36,60 @@ public actor OriginalsCache {
         if let task = running[name] { return try await task.value }
         let url = directory.appending(path: name)
         if Self.isReadableImage(url) { return url }
+        if FileManager.default.fileExists(atPath: url.path) {
+            Self.log.error("Cached \(name, privacy: .public) is unreadable (\(Self.describe(url), privacy: .public)); fetching it again")
+        }
         let directory = directory
         let task = Task {
             try? FileManager.default.removeItem(at: url)
-            let partial = directory.appending(path: ".\(UUID().uuidString).partial")
-            defer { try? FileManager.default.removeItem(at: partial) }
-            try await fetch(partial)
-            try FileManager.default.moveItem(at: partial, to: url)
-            return url
+            // A download can finish without an error and still not be an image, so
+            // each is checked, and one bad download gets a second try.
+            var detail = ""
+            for attempt in 1...2 {
+                let partial = directory.appending(path: ".\(UUID().uuidString).partial")
+                defer { try? FileManager.default.removeItem(at: partial) }
+                try await fetch(partial)
+                if Self.isReadableImage(partial) {
+                    try FileManager.default.moveItem(at: partial, to: url)
+                    return url
+                }
+                detail = Self.describe(partial)
+                Self.log.error("Download \(attempt) of \(name, privacy: .public) is unreadable (\(detail, privacy: .public))")
+            }
+            throw UnreadableDownload(name: Self.originalName(name), detail: detail)
         }
         running[name] = task
         defer { running[name] = nil }
         return try await task.value
+    }
+
+    /// Deletes the cached original called `name`, so the next request fetches it
+    /// again: for a copy that passes `isReadableImage` but still can't be decoded.
+    public func discard(named name: String) {
+        guard running[name] == nil else { return }
+        try? FileManager.default.removeItem(at: directory.appending(path: name))
+    }
+
+    /// Deletes every cached original whose name starts with `prefix`.
+    public func discard(prefix: String) {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        for name in names where name.hasPrefix(prefix) { discard(named: name) }
+    }
+
+    /// "CBEB…_L0_001-IMG_4506.TIF" → "IMG_4506.TIF", for messages.
+    nonisolated static func originalName(_ name: String) -> String {
+        name.range(of: "_L0_001-").map { String(name[$0.upperBound...]) } ?? name
+    }
+
+    /// What's wrong with a file that isn't a readable image, for logs and messages:
+    /// "missing", "empty", or its size and what ImageIO made of it.
+    public nonisolated static func describe(_ url: URL) -> String {
+        guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize else { return "missing" }
+        guard size > 0 else { return "empty" }
+        let megabytes = size >= 1 << 20 ? "\(size >> 20) MB" : "\(size) bytes"
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return "\(megabytes), can't be opened" }
+        let type = (CGImageSourceGetType(source) as String?) ?? "unknown type"
+        return "\(megabytes), \(type), ImageIO status \(CGImageSourceGetStatus(source).rawValue)/\(CGImageSourceGetStatusAtIndex(source, 0).rawValue)"
     }
 
     /// Whether `url` is a complete image file: present, not empty, and with

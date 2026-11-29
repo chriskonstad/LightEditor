@@ -1187,12 +1187,13 @@ final class EditorModel: Identifiable {
         }
     }
 
-    /// Renders an export and adds it to the library as a new photo, as one job.
+    /// Renders an export and adds it to Photos as a new photo, as one job. For a photo
+    /// in a folder in Files, Photos is still where it goes: nothing is added to the folder.
     func saveExportToLibrary(_ options: ExportOptions) {
         guard let session else { return }
         let recipe = self.recipe
         let luts = app.lutStore
-        let library = app.library
+        let library = app.photosLibrary
         let baseName = (filename as NSString).deletingPathExtension
         let background = BackgroundActivity.begin("Exporting")
         let remote = app.remoteLibrary, lutFiles = recipe.lutFiles(from: luts)
@@ -1207,6 +1208,26 @@ final class EditorModel: Identifiable {
             }
             try await library.addPhoto(fileAt: url)
             try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    /// Adds the photo open from a folder in Files to Photos with this edit, so it
+    /// stays editable there. The file and its sidecar stay where they are.
+    func addToPhotosEditable() {
+        guard let session, let folder = app.filesLibrary, let photos = app.photosLibrary as? any EditablePhotoImport else { return }
+        let recipe = self.recipe
+        let luts = app.lutStore
+        let companion = folder.companionURL(for: session.asset)
+        let background = BackgroundActivity.begin("Exporting")
+        app.jobs.run("Adding to \(photos.displayName)", detail: filename, photos: 1) { reporter in
+            defer { background.end() }
+            // The image Photos shows is the look, without border or watermark.
+            let data = try await Exporter.render(
+                source: session.original, recipe: recipe.look, luts: luts,
+                options: photos.savedImageOptions(for: recipe, format: .heic), priority: .soon,
+                progress: { reporter.progress($0 * 0.9) }
+            )
+            try await photos.addEditablePhoto(original: session.original.url, companion: companion, recipe: recipe, rendered: data, format: .heic)
         }
     }
 

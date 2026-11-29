@@ -11,10 +11,10 @@ import UniformTypeIdentifiers
 ///
 /// Photos in the folder are never modified, and the only thing written into it is
 /// each photo's edit: a sidecar next to the photo, `<file name>.lightedit`, holding
-/// exactly the bytes Photos stores as our adjustment data (`AdjustmentFormat`). When
-/// the folder can't be written (some SD cards and shares), the sidecar is kept in the
-/// app and moves next to the photo on a later save. The image saved with an edit is
-/// only a preview for the grid, so it's small and lives in the app too.
+/// exactly the bytes Photos stores as our adjustment data (`AdjustmentFormat`). A
+/// folder that can't be written (some SD cards and shares) can be browsed but not
+/// edited. The image saved with an edit is only a preview for the grid, so it's small
+/// and lives in the app.
 ///
 /// A RAW and a JPEG or HEIC with the same name (a camera's RAW+JPEG) are one photo,
 /// and the RAW is the one edited. Subfolders, one level deep, are albums.
@@ -23,21 +23,11 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
     /// The long edge of the preview saved with each edit, for the grid and quick open.
     public static let previewLongEdge = 1024
 
-    /// Where the edit of a photo is kept.
-    public enum SidecarLocation: Sendable, Equatable {
-        case none
-        /// Next to the photo, so it moves along with it.
-        case nextToPhoto
-        /// In the app, because the folder couldn't be written.
-        case onDevice
-    }
-
     public let directory: URL
     /// Prefixes every asset ID, so drafts and caches never mix two folders. Empty for
     /// a folder that's the only library (tests).
     public let locationID: String
     public let displayName: String
-    private let sidecars: URL
     private let previews: URL
     private let luts: (any LUTProvider)?
     private let accessing: Bool
@@ -46,8 +36,8 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
     private let scanned = Mutex<Scan?>(nil)
 
     /// - Parameters:
-    ///   - storage: the app's own folder for this location: sidecars that couldn't be
-    ///     written next to their photo, and previews. Defaults to Application Support.
+    ///   - storage: the app's own folder for this location's previews. Defaults to
+    ///     Application Support.
     ///   - luts: the LUTs and logos edits refer to, for previews of edits made elsewhere.
     public init(directory: URL, locationID: String = "", displayName: String? = nil, storage: URL? = nil, luts: (any LUTProvider)? = nil) {
         self.directory = directory.standardizedFileURL
@@ -55,9 +45,8 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
         self.displayName = displayName ?? directory.lastPathComponent
         self.luts = luts
         let storage = storage ?? Self.defaultStorage(for: locationID.isEmpty ? directory.path : locationID)
-        sidecars = storage.appending(path: "Sidecars", directoryHint: .isDirectory)
         previews = storage.appending(path: "Previews", directoryHint: .isDirectory)
-        for folder in [sidecars, previews] { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        try? FileManager.default.createDirectory(at: previews, withIntermediateDirectories: true)
         accessing = directory.startAccessingSecurityScopedResource()
         queue = OperationQueue()
         queue.name = "FilesLibrary"
@@ -189,11 +178,9 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
                 id.hasPrefix(Self.folderAlbumPrefix) && photo.relativePath.hasPrefix(id.dropFirst(Self.folderAlbumPrefix.count) + "/")
             }
         }
-        let onDevice = Set((try? FileManager.default.contentsOfDirectory(atPath: sidecars.path)) ?? [])
         return AssetList(count: photos.count) { [self] index in
             let photo = photos[index]
-            let edited = scan.edited.contains(photo.relativePath) || onDevice.contains(appSidecarName(photo.relativePath))
-            return PhotoAsset(id: id(for: photo.relativePath), creationDate: photo.created, hasAdjustments: edited)
+            return PhotoAsset(id: id(for: photo.relativePath), creationDate: photo.created, hasAdjustments: scan.edited.contains(photo.relativePath))
         }
     }
 
@@ -213,9 +200,6 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
     public static func sidecarURL(for photo: URL) -> URL {
         photo.deletingLastPathComponent().appending(path: "\(photo.lastPathComponent).\(sidecarExtension)", directoryHint: .notDirectory)
     }
-
-    private func appSidecarName(_ relativePath: String) -> String { "\(Self.digest(relativePath)).\(Self.sidecarExtension)" }
-    private func appSidecarURL(_ asset: PhotoAsset) -> URL { sidecars.appending(path: appSidecarName(relativePath(of: asset))) }
 
     /// Whether the file is on this device, rather than a cloud placeholder.
     static func isLocal(_ url: URL) -> Bool {
@@ -252,7 +236,7 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
     /// The preview of the photo's edit, rendering it if the edit came from elsewhere.
     /// Nil when the photo has no edit, or isn't downloaded yet.
     private func preview(for asset: PhotoAsset) async -> URL? {
-        guard let (data, _) = await sidecarData(for: asset) else { return nil }
+        guard let data = await sidecarData(for: asset) else { return nil }
         let preview = previewURL(asset, sidecar: data)
         if FileManager.default.fileExists(atPath: preview.path) { return preview }
         let file = url(for: asset)
@@ -292,7 +276,7 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
     }
 
     public func storedEdit(for asset: PhotoAsset) async -> StoredEdit {
-        guard let (data, _) = await sidecarData(for: asset) else { return .none }
+        guard let data = await sidecarData(for: asset) else { return .none }
         do {
             return .ours(try AdjustmentFormat.decode(data))
         } catch let error as RecipeCodecError {
@@ -302,33 +286,27 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
         }
     }
 
-    /// Where the photo's edit is kept.
-    public func sidecarLocation(for asset: PhotoAsset) -> SidecarLocation {
-        let file = url(for: asset)
-        if FileManager.default.fileExists(atPath: Self.sidecarURL(for: file).path) { return .nextToPhoto }
-        if let companion = companionSidecar(for: asset), FileManager.default.fileExists(atPath: companion.path) { return .nextToPhoto }
-        return FileManager.default.fileExists(atPath: appSidecarURL(asset).path) ? .onDevice : .none
+    /// The JPEG or HEIC shot alongside a RAW, for adding the pair to Photos.
+    public func companionURL(for asset: PhotoAsset) -> URL? {
+        let path = relativePath(of: asset)
+        return scan().photos.first(where: { $0.relativePath == path })?.companion.map { directory.appending(path: $0) }
     }
 
     /// The sidecar named after the JPEG of a RAW+JPEG pair, which other copies of the
     /// app may have written before the RAW was there.
     private func companionSidecar(for asset: PhotoAsset) -> URL? {
-        let path = relativePath(of: asset)
-        guard let companion = scan().photos.first(where: { $0.relativePath == path })?.companion else { return nil }
-        return Self.sidecarURL(for: directory.appending(path: companion))
+        companionURL(for: asset).map(Self.sidecarURL(for:))
     }
 
-    /// The sidecar's bytes, from next to the photo (resolving iCloud conflicts) or
-    /// from the app.
-    private func sidecarData(for asset: PhotoAsset) async -> (Data, SidecarLocation)? {
+    /// The sidecar's bytes, with any iCloud conflicts resolved.
+    private func sidecarData(for asset: PhotoAsset) async -> Data? {
         let file = url(for: asset)
         for sidecar in [Self.sidecarURL(for: file), companionSidecar(for: asset)].compactMap({ $0 })
         where FileManager.default.fileExists(atPath: sidecar.path) {
             guard var data = try? await coordinate(.readingIntent(with: sidecar, options: []), { try Data(contentsOf: $0) }) else { continue }
             if let merged = try? await resolveConflicts(at: sidecar, current: data) { data = merged }
-            return (data, .nextToPhoto)
+            return data
         }
-        if let data = try? Data(contentsOf: appSidecarURL(asset)) { return (data, .onDevice) }
         return nil
     }
 
@@ -367,24 +345,22 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
         notify()
     }
 
-    /// Writes the sidecar next to the photo, or into the app when the folder can't be
-    /// written; a sidecar kept in the app moves next to the photo once it can.
+    /// Writes the sidecar next to the photo, replacing one named after a RAW+JPEG
+    /// pair's JPEG.
     private func write(_ recipe: Recipe, rendered: Data, for asset: PhotoAsset) async throws {
         let data = try AdjustmentFormat.encode(recipe)
         let sidecar = Self.sidecarURL(for: url(for: asset))
-        let appCopy = appSidecarURL(asset)
         do {
             try await coordinate(.writingIntent(with: sidecar, options: .forReplacing)) { try data.write(to: $0, options: .atomic) }
-            try? FileManager.default.removeItem(at: appCopy)
-            if let companion = companionSidecar(for: asset), companion != sidecar {
-                try? await coordinate(.writingIntent(with: companion, options: .forDeleting)) { try FileManager.default.removeItem(at: $0) }
-            }
-            scanned.withLock { $0?.edited.insert(relativePath(of: asset)) }
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            try data.write(to: appCopy, options: .atomic)
+            throw LibraryError.saveFailed("\(displayName) can't be changed, so the edit can't be saved next to the photo. Copy the photos to a folder you can edit, such as On My iPhone or iCloud Drive.")
         }
+        if let companion = companionSidecar(for: asset), companion != sidecar {
+            try? await coordinate(.writingIntent(with: companion, options: .forDeleting)) { try FileManager.default.removeItem(at: $0) }
+        }
+        scanned.withLock { $0?.edited.insert(relativePath(of: asset)) }
         try? writePreview(Self.downsampled(rendered), for: asset, sidecar: data)
     }
 
@@ -411,7 +387,6 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
         where FileManager.default.fileExists(atPath: sidecar.path) {
             try await coordinate(.writingIntent(with: sidecar, options: .forDeleting)) { try FileManager.default.removeItem(at: $0) }
         }
-        try? FileManager.default.removeItem(at: appSidecarURL(asset))
         let prefix = Self.digest(relativePath(of: asset)) + "-"
         for old in (try? FileManager.default.contentsOfDirectory(atPath: previews.path)) ?? [] where old.hasPrefix(prefix) {
             try? FileManager.default.removeItem(at: previews.appending(path: old))

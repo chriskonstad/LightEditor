@@ -49,7 +49,6 @@ import Testing
         #expect(sidecar == (try AdjustmentFormat.encode(recipe)), "the same bytes Photos stores")
         guard case .ours(let stored) = await library.storedEdit(for: assets[0]) else { Issue.record("expected our edit"); return }
         #expect(stored == recipe)
-        #expect(library.sidecarLocation(for: assets[0]) == .nextToPhoto)
         #expect(await library.assets(in: .recentlyEdited).count == 1)
 
         // Another library on the same folder (another device, a relaunch) sees it.
@@ -138,7 +137,7 @@ import Testing
         #expect(a.url(for: assetA).standardizedFileURL == first.appending(path: "IMG_0001.JPG").standardizedFileURL)
     }
 
-    @Test func keepsEditsInTheAppWhenTheFolderIsReadOnly() async throws {
+    @Test func aFolderThatCantBeWrittenRefusesTheSave() async throws {
         let directory = try Self.folder()
         try Self.jpeg().write(to: directory.appending(path: "card.jpg"))
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory.path)
@@ -146,18 +145,11 @@ import Testing
         let library = try Self.library(directory)
         let asset = await library.assets(in: .recents)[0]
         let session = try await library.beginEditing(asset) { _ in }
-        try await library.save(session, recipe: Self.edit(0.7), rendered: try Self.jpeg(), format: .jpeg)
+        await #expect(throws: LibraryError.self) {
+            try await library.save(session, recipe: Self.edit(0.7), rendered: try Self.jpeg(), format: .jpeg)
+        }
         #expect(Self.contents(directory) == ["card.jpg"])
-        #expect(library.sidecarLocation(for: asset) == .onDevice)
-        #expect(await library.assets(in: .recents)[0].hasAdjustments)
-        guard case .ours(let stored) = await library.storedEdit(for: asset) else { Issue.record("expected the edit kept in the app"); return }
-        #expect(stored.scalar(.exposure) == 0.7)
-
-        // Once the folder can be written, the next save puts the edit next to the photo.
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
-        try await library.save(session, recipe: Self.edit(0.8), rendered: try Self.jpeg(), format: .jpeg)
-        #expect(library.sidecarLocation(for: asset) == .nextToPhoto)
-        #expect(Self.contents(directory) == ["card.jpg", "card.jpg.lightedit"])
+        guard case .none = await library.storedEdit(for: asset) else { Issue.record("expected no edit"); return }
     }
 
     @Test func revertRemovesTheSidecar() async throws {
@@ -209,5 +201,73 @@ import Testing
         let elapsed = start.duration(to: .now)
         #expect(assets.count == 5000)
         #expect(elapsed < .seconds(1), "listing 5000 files took \(elapsed)")
+    }
+}
+
+@Suite struct LocationStoreTests {
+    @Test func remembersFoldersAcrossLaunches() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "locations-\(UUID().uuidString).json")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Trip \(UUID().uuidString.prefix(4))", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let store = LocationStore(file: file)
+        let location = try store.add(folder)
+        #expect(location.name == folder.lastPathComponent)
+        #expect(try store.add(folder).id == location.id, "adding the same folder again keeps one location")
+
+        let relaunched = LocationStore(file: file)
+        #expect(relaunched.all == [location])
+        let resolved = try #require(relaunched.resolve(location))
+        #expect(resolved.url.standardizedFileURL.resolvingSymlinksInPath() == folder.standardizedFileURL.resolvingSymlinksInPath())
+
+        try relaunched.remove(location)
+        #expect(LocationStore(file: file).all.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: folder.path), "removing a location never deletes the folder")
+    }
+}
+
+@Suite struct BulkExporterTests {
+    @Test func exportsEditedCopiesOnly() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "export-src-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory.appending(path: "Day 2"), withIntermediateDirectories: true)
+        let jpeg = try #require(RenderContext.shared.jpegRepresentation(of: solid(0.2, 0.3, 0.2, size: 64), colorSpace: RenderContext.sRGB))
+        try jpeg.write(to: directory.appending(path: "a.jpg"))
+        try jpeg.write(to: directory.appending(path: "Day 2/a.jpg"))
+        var edit = Recipe(decoder: .none)
+        edit.setScalar(.exposure, 2, at: testClock.now())
+        edit.setScalar(.borderWidth, 10, at: testClock.now())
+        try AdjustmentFormat.encode(edit).write(to: directory.appending(path: "a.jpg.lightedit"))
+        let library = FilesLibrary(directory: directory, storage: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+        let assets = await library.assets(in: .recents)
+        let sorted = (0..<assets.count).map { assets[$0] }.sorted { $0.id < $1.id }
+
+        let output = FileManager.default.temporaryDirectory.appending(path: "export-out-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let files = try await BulkExporter.export(sorted, from: library, options: ExportOptions(format: .jpeg), luts: nil, into: output) { _, _ in }
+        #expect(files.map(\.lastPathComponent) == ["a.jpg", "a 2.jpg"], "two photos named alike both export")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: output.path).sorted() == ["a 2.jpg", "a.jpg"], "only the rendered copies, never a sidecar")
+        let edited = try #require(EmbeddedPreview.load(files[1], maxPixelSize: 256)), plain = try #require(EmbeddedPreview.load(files[0], maxPixelSize: 256))
+        #expect(edited.width > plain.width, "the edited copy has its border")
+        #expect(pixel(CIImage(cgImage: edited), x: CGFloat(edited.width / 2), y: CGFloat(edited.height / 2)).x > pixel(CIImage(cgImage: plain)).x + 0.1, "and its +2 EV")
+    }
+
+    @Test func addsEditablePhotosWithTheirEdits() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "editable-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let jpeg = try #require(RenderContext.shared.jpegRepresentation(of: solid(0.2, 0.3, 0.2, size: 64), colorSpace: RenderContext.sRGB))
+        for name in ["edited.jpg", "plain.jpg"] { try jpeg.write(to: directory.appending(path: name)) }
+        var edit = Recipe(decoder: .none)
+        edit.setScalar(.exposure, 1, at: testClock.now())
+        edit.setScalar(.borderWidth, 10, at: testClock.now())
+        try AdjustmentFormat.encode(edit).write(to: directory.appending(path: "edited.jpg.lightedit"))
+        let folder = FilesLibrary(directory: directory, storage: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+        let (photos, _) = try makeFolderLibrary(count: 0)
+        let assets = await folder.assets(in: .recents)
+        try await BulkExporter.addEditable((0..<assets.count).map { assets[$0] }, from: folder, to: photos, luts: nil) { _, _ in }
+
+        let added = await photos.assets(in: .recents)
+        #expect(added.count == 2)
+        let editedAsset = try #require((0..<added.count).map { added[$0] }.first { $0.id == "edited.jpg" })
+        guard case .ours(let stored) = await photos.storedEdit(for: editedAsset) else { Issue.record("expected the edit in Photos"); return }
+        #expect(stored == edit, "the whole edit goes along, output settings too")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted() == ["edited.jpg", "edited.jpg.lightedit", "plain.jpg"], "the folder is unchanged")
     }
 }

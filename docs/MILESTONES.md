@@ -97,6 +97,10 @@ Spikes live in `Spikes/` and write their findings to `docs/spikes/<slug>.md`. Th
     - Clarity, Texture, Dehaze, Grain and a Global grading wheel; Auto tone;
     - Fujifilm film-simulation presets, plus a "Shot as …" banner from RAF metadata.
   - Tests: `NewControlTests` (presence, grain, perspective, global wheel, auto tone, film-simulation codes, fine-adjust math). Drag gestures were checked in the simulators.
+- [ ] **M2.8 Match camera JPEG** (requested 2026-11-29). One button fits the tone and color sliders to the camera's own JPEG embedded in the RAW, so an edit starts from what the camera showed: its look or film simulation, the photographer's recipe, and per-shot choices like auto DRO or a DR mode.
+  - Accept: a fixture's match beats its built-in look against the camera JPEG; the fit is a cancellable job that never blocks sliders; the result is a preset with Amount and undo.
+  - Done: `CameraMatch` (coordinate descent on block ΔE2000, starting from the camera's look), `CameraMatchTests`, and "Match camera JPEG" on the Presets tab. On the four fixture RAWs it lands at block ΔE2000 1.1–1.6 in 1.2–2.3 s on an M4 Pro (the X-T5 Nostalgic Neg. shot goes from 17.0 to 1.5).
+  - Still open: timing on the iPhone 16 Pro; remote photos (the phone has the file, so it would send the camera JPEG or run the fit); a per-photo "Match camera JPEG" bulk action; reading Fujifilm's recipe settings (grain, Color Chrome, clarity) from the RAF maker notes for what the small JPEG can't show.
 
 ## M3 — Masking and AI
 

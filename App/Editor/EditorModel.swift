@@ -987,6 +987,45 @@ final class EditorModel: Identifiable {
     /// The built-in look the camera used, to badge its tile.
     var cameraLookTile: Preset.ID? { info?.cameraLookTile }
 
+    // MARK: Match camera JPEG
+
+    private(set) var isMatchingCamera = false
+
+    /// Whether there's a camera JPEG to match: a RAW whose file is on this device.
+    var canMatchCamera: Bool {
+        guard let session, info?.isRAW == true else { return false }
+        return !session.original.isRemote
+    }
+
+    /// Fits the tone and color sliders to the camera's own JPEG (`CameraMatch`) and
+    /// applies the result like a preset, so Amount and undo work as usual.
+    func matchCameraJPEG() {
+        guard let session, let decoded = base, !isMatchingCamera else { return }
+        isMatchingCamera = true
+        let url = session.original.url
+        let recipe = presetBase ?? self.recipe
+        let start = cameraLook
+        var gradeInputs = GradeInputs(defaults: defaults, luts: app.lutStore, aiMasks: aiStore)
+        gradeInputs.inpaints = inpaintStore
+        let inputs = gradeInputs
+        let image = UncheckedImage(decoded.image)
+        let task = app.jobs.run("Matching the camera JPEG", detail: filename) { reporter in
+            guard let camera = CameraMatch.cameraJPEG(url) else { throw CameraMatch.MatchError.noCameraJPEG }
+            return try CameraMatch.fit(recipe: recipe, base: image.image, reference: camera, start: start, inputs: inputs) {
+                reporter.progress($0)
+            }
+        }
+        Task {
+            defer { isMatchingCamera = false }
+            do {
+                apply(try await task.value.preset)
+            } catch is CancellationError {
+            } catch {
+                app.showToast(error.localizedDescription)
+            }
+        }
+    }
+
     // MARK: Copy, paste, presets
 
     func copyEdits() {

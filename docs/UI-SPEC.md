@@ -114,7 +114,7 @@ From top to bottom:
      - Fujifilm film simulations.
      - My presets, plus "Import…". Saving a preset ("New preset") takes the look only: never Crop, Detail, the saved image size, or the border and watermark.
 
-     There is also an Amount slider. When a Fuji photo records the film simulation it was shot with, a "Shot as Classic Chrome · Apply" banner tops the tab, and that tile carries a camera badge.
+     There is also an Amount slider. When a Fuji photo records the film simulation it was shot with, a "Shot as Classic Chrome · Apply" banner tops the tab, and that tile carries a camera badge. Below it, for any RAW on this device, "Match camera JPEG" fits the Light, Color and grading sliders to the camera's own JPEG (a job in the tray, with a spinner on the row while it runs) and applies the result like a preset, "Camera JPEG match", with the Amount slider.
 6. **Bottom bar:** Copy edits · Crop · Undo · Export (accent).
 
 **Retouch mode** (the Retouch button in the bottom bar or view bar) keeps the zoom (see "Zoom"). One finger paints (a tap on a spot selects it); two fingers pinch to zoom and drag to pan, and a second finger cancels a stroke in progress. The brush stays the same size on screen, so zooming in paints finer. It replaces the tabs with:

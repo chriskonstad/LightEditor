@@ -56,8 +56,16 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         return albums
     }
 
+    /// The photos this device's library actually owns. A fetch returns every
+    /// source by default, so a photo that also arrived through a shared album
+    /// comes back twice — once as yours, once as the shared copy — and the list
+    /// shows it twice while Photos' own album shows it once. Photos from a shared
+    /// album can't be edited anyway; photos synced from a Mac can.
+    private static let ownSources: PHAssetSourceType = [.typeUserLibrary, .typeiTunesSynced]
+
     public func assets(in album: LibraryAlbum) async -> AssetList {
         let options = PHFetchOptions()
+        options.includeAssetSourceTypes = Self.ownSources
         options.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         let result: PHFetchResult<PHAsset>
@@ -93,11 +101,20 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
             return PHAsset.fetchAssets(withLocalIdentifiers: [], options: nil)
         }
         let result = PHAsset.fetchAssets(in: collection, options: options)
-        // Diagnostic (2026-11-30): a predicate and a sort descriptor on a smart
-        // album's asset fetch are the one thing here that could hand back a photo
-        // twice, so compare what we ask for with the album's plain contents.
-        let plain = PHAsset.fetchAssets(in: collection, options: nil)
-        Log.library.notice("FETCH smart=\(subtype.rawValue, privacy: .public) collections=\(collections.count, privacy: .public) estimated=\(collection.estimatedAssetCount, privacy: .public) filtered=\(result.count, privacy: .public) plain=\(plain.count, privacy: .public)")
+        // Diagnostic (2026-11-30): what each source contributes, so the 103 extra
+        // RAWs can be named. `every` asks for all of them, the way we used to.
+        let every = PHFetchOptions()
+        every.predicate = options.predicate
+        every.sortDescriptors = options.sortDescriptors
+        let all = PHAsset.fetchAssets(in: collection, options: every)
+        var sources: [UInt: Int] = [:]
+        var hidden = 0
+        all.enumerateObjects { asset, _, _ in
+            sources[asset.sourceType.rawValue, default: 0] += 1
+            if asset.isHidden { hidden += 1 }
+        }
+        let tally = sources.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: " ")
+        Log.library.notice("FETCH smart=\(subtype.rawValue, privacy: .public) collections=\(collections.count, privacy: .public) ours=\(result.count, privacy: .public) allSources=\(all.count, privacy: .public) hidden=\(hidden, privacy: .public) sources=[\(tally, privacy: .public)]")
         return result
     }
 
@@ -110,7 +127,7 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         // Two frames of one burst share a burst identifier, and look alike in a
         // thumbnail: that would explain "duplicates" the library doesn't have.
         let burst = phAsset.burstIdentifier.map { " burst=\(LibraryDiagnostics.short($0))" } ?? ""
-        return "\(name)\(burst) sub=\(phAsset.mediaSubtypes.rawValue)"
+        return "\(name)\(burst) src=\(phAsset.sourceType.rawValue) sub=\(phAsset.mediaSubtypes.rawValue)"
     }
 
     static func makeAsset(_ asset: PHAsset) -> PhotoAsset {

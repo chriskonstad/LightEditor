@@ -97,6 +97,10 @@ Spikes live in `Spikes/` and write their findings to `docs/spikes/<slug>.md`. Th
     - Clarity, Texture, Dehaze, Grain and a Global grading wheel; Auto tone;
     - Fujifilm film-simulation presets, plus a "Shot as …" banner from RAF metadata.
   - Tests: `NewControlTests` (presence, grain, perspective, global wheel, auto tone, film-simulation codes, fine-adjust math). Drag gestures were checked in the simulators.
+- [ ] **M2.8 Match camera JPEG** (requested 2026-11-29). One button fits the tone and color sliders to the camera's own JPEG embedded in the RAW, so an edit starts from what the camera showed: its look or film simulation, the photographer's recipe, and per-shot choices like auto DRO or a DR mode.
+  - Accept: a fixture's match beats its built-in look against the camera JPEG; the fit is a cancellable job that never blocks sliders; the result is a preset with Amount and undo.
+  - Done: `CameraMatch` (coordinate descent on block ΔE2000, starting from the camera's look), `CameraMatchTests`, and "Match camera JPEG" on the Presets tab. On the four fixture RAWs it lands at block ΔE2000 1.1–1.6 in 1.2–2.3 s on an M4 Pro (the X-T5 Nostalgic Neg. shot goes from 17.0 to 1.5).
+  - Still open: timing on the iPhone 16 Pro; remote photos (the phone has the file, so it would send the camera JPEG or run the fit); a per-photo "Match camera JPEG" bulk action; reading Fujifilm's recipe settings (grain, Color Chrome, clarity) from the RAF maker notes for what the small JPEG can't show.
 
 ## M3 — Masking and AI
 
@@ -151,3 +155,30 @@ See "Remote editing" in DESIGN.md. Edit the iPhone's photos from the iPad over p
   - Accept: connects without a router; opening a 61 MP ARW takes under about 5 s; sliders are as fast as local; saves land in the phone's Photos; locking the phone or switching apps mid-edit loses nothing, and the iPad reconnects within a few seconds of unlocking.
 
 - [x] **Spike: Sony WB shift.** Done 2026-11-01 with `Fixtures/DSC06383.ARW` (FL, A+1.5): the shift is already in the as-shot white balance, so `SonyLooks.cameraPreset` doesn't add it (see the DESIGN decision).
+
+## M5 — RAWs in Files
+
+See "Files and folders" in DESIGN.md. Edit RAWs in any folder in Files, in place, with a sidecar next to each, on iPhone, iPad and Mac alike, and send them to Photos as edited copies or editable RAWs.
+
+- [ ] **M5.0 Spikes.** Write up the answers in `docs/spikes/files-library.md`.
+  - [x] Does `PHContentEditingOutput(placeholderForCreatedAsset:)` work for a new RAW asset (and a RAW+JPEG pair) in one change request, and does LightEditor reopen the edit from Photos? Yes, in the iOS 27 simulator, for both.
+  - Does a bookmark to an SD card or USB drive on iPadOS still resolve after unplugging and plugging back in? Is a camera's card writable? (Read-only folders aren't supported for now; their saves fail with a message.)
+  - Do coordinated sidecar writes work on Dropbox and SMB, and do `NSFilePresenter` updates arrive?
+  - Mac: does `NSIsRelatedItemType` let the sandboxed app create a sidecar that doesn't exist yet, next to a file opened from Finder?
+- [x] **M5.1 Files library.** `FilesLibrary`: visible `<file name>.lightedit` sidecars (the Photos adjustment-data bytes), ids that include the location, RAW+JPEG pairs as one photo, subfolders as albums, coordinated reads and writes (a cloud placeholder downloads on open), and iCloud conflict versions merged by per-parameter timestamps (`Recipe.merging`).
+  - Done: `Library/FilesLibrary.swift`, with `FilesLibraryTests` (12 tests: byte-identical sidecars and nothing else in the folder, small previews, previews of edits made elsewhere, pairs, subfolders, ids, a read-only folder refusing the save, revert, import without replacing, conflict merge, 5,000 files listed in under a second). `PhotoLibrary.savedImageOptions` lets a folder save a 1024 px preview instead of a full-size render. `FolderLibrary` stays as the tests' Photos stand-in.
+  - Not yet: download progress for placeholders (shown as indeterminate for now), and the cloud badge on grid tiles (M5.2). Conflict resolution runs only on a real iCloud conflict, so it's tested through `merge` alone.
+- [x] **M5.2 Locations.** `LocationStore` (security-scoped bookmarks, refreshed when stale), Add Folder, Remove, unavailable locations, and the Folders section in the library picker or sidebar on all three platforms.
+  - Accept: driven on the iPhone and iPad simulators (a folder in On My iPhone) and the Mac. Edit, copy/paste, bulk edit and presets work on a folder photo; relaunching keeps the location and its edits.
+  - Done: `LocationStore` (with tests), `AppModel` locations, `LibraryChoices` in the album menu and the Mac sidebar, "Edit RAWs in a Folder…" on the first-run screen. `JourneyTests.testEditInAFolderAndSendToPhotos` drives a folder on the iPhone SE and iPad mini simulators (`-FilesFolder`, Debug). Not yet: the system folder picker driven by hand, the cloud badge, and relaunch with a bookmark on a device.
+- [x] **M5.3 Export edited copies.** Export to Photos (add-only access), to a folder, or to the share sheet, for one photo or a selection, as one job. This works from Photos libraries too.
+  - Accept: a 20-photo selection exports with progress and cancel; no RAW or sidecar leaves the app; the Photos permission prompt asks only to add.
+  - Done: `BulkExporter.export` (with tests), the selection bar's Export sheet (Save to Photos, Save to a Folder…, Export to Share…), and Save to Files… in the editor's export sheet. `PhotoKitLibrary.addPhoto` asks only for add access. Not yet: a 20-photo run on a device, and how the add-only prompt reads there.
+- [x] **M5.4 Add to Photos, editable.** The RAW (or the RAW+JPEG pair) as a new asset, with our edit as adjustment data, in one change, for one photo or a selection.
+  - Accept: the new asset shows the edit in Photos, reopens with the full recipe in LightEditor (masks included), and Revert in Photos returns to the RAW.
+  - Done: `EditablePhotoImport`, `BulkExporter.addEditable` (with a test), in the editor's and the selection's export sheets. The spike confirmed the asset is edited and reopens with the same recipe. Not yet checked: Revert in the Photos app itself.
+- [ ] **M5.5 Opening single files.** Mac: Finder Open With opens a file that isn't in Photos in place, with its sidecar as a related item; files Photos hands over still open the library photo. iOS: "Open in LightEditor" from Files asks for the photo's folder and opens it as a location, since iOS grants only the file.
+- [ ] **M5.6 Lightroom sidecars.** A photo with no `.lightedit` but a Lightroom `.xmp` opens with `XMPImporter`'s mapping as its starting edit, and a toast lists what was skipped.
+- [ ] **M5.7 Smaller masks.** Round brush points (and other mask coordinates) to 5 decimals when encoding, so recipes stored in Photos and in sidecars get smaller. Old recipes decode unchanged.
+  - Accept: `StoredEditsTests` pass; the 3-mask fixture's encoded size drops from about 36 KB to about 15 KB; previews and exports match within the render goldens' tolerance.
+- [ ] **M5.8 Remote folders.** While sharing, the phone lists its locations alongside Photos, and the iPad can open and edit them through `RemoteHost`.

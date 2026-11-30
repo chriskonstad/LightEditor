@@ -1,6 +1,6 @@
 # LightEditor
 
-A subscription-free, Lightroom-style RAW editor for iPhone, iPad and Mac. It is for hobbyist travel editing: shoot RAW, make quick color-focused edits, and get photos to people fast. Apple Photos is the library. The code is open source, so keep it clean enough for strangers to read.
+A subscription-free, Lightroom-style RAW editor for iPhone, iPad and Mac. It is for hobbyist travel editing: shoot RAW, make quick color-focused edits, and get photos to people fast. Apple Photos is the main library; folders in Files are libraries too, edited in place with a `.lightedit` sidecar next to each photo (M5). The code is open source, so keep it clean enough for strangers to read.
 
 Maintainer-only notes (release workflow, test hardware) live in `CLAUDE.local.md`, which is git-ignored and may not exist in your checkout.
 
@@ -12,7 +12,7 @@ Read these before working:
 
 ## Current focus
 
-**The editing flow comes first.** M0 through M2 are built: spikes, the single-photo editor, copy/paste, bulk edit and presets. **Next is M3, masking and AI** (local adjustments, AI subject/sky/people/object masks, then retouch).
+**The editing flow comes first.** M0 through M2 are built: spikes, the single-photo editor, copy/paste, bulk edit and presets. M3 (masking, AI, retouch) and M4 (remote editing) are built; M4.5 still needs real devices. **Now: M5, RAWs in Files** (folders as libraries, sidecars, export of edited copies and editable RAWs to Photos), with the same features on iPhone, iPad and Mac.
 
 Multi-device sync is dropped: **remote editing (M4)** replaces it. The iPhone shares its library over peer-to-peer Wi-Fi and does the heavy work, and the iPad edits it (see "Remote editing" in `docs/DESIGN.md`). Don't build CloudKit or recipe sync. Recipes still carry a photo ID and per-parameter timestamps.
 
@@ -124,6 +124,7 @@ Test in a simulator's local Photos library or a folder library, never a real one
 ## Don't
 
 - Build CloudKit or recipe sync; remote editing replaces it.
+- Write anything into a user's folder except `.lightedit` sidecars, or modify their photos.
 - Store masks as bitmaps in the recipe. Masks are recipes (shapes, strokes, AI model + seeds), regenerated on each device.
 - Use Catalyst, deprecated APIs, or compatibility shims for old OS versions.
 - Add dependencies, network calls or telemetry without asking.

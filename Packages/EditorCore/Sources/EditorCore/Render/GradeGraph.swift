@@ -187,7 +187,10 @@ public enum GradeGraph {
         filter.setValue(image, forKey: kCIInputImageKey)
         filter.setValue(rgb.withUnsafeBufferPointer { Data(buffer: $0) }, forKey: "inputCurvesData")
         filter.setValue(CIVector(x: 0, y: 1), forKey: "inputCurvesDomain")
-        filter.setValue(RenderContext.sRGB, forKey: "inputColorSpace")
+        // Display P3, not sRGB: the filter clamps each channel to 0...1 in this space,
+        // and P3 holds every color the display and exports can show. Grays curve the
+        // same in both (same transfer curve and white point).
+        filter.setValue(RenderContext.displayP3, forKey: "inputColorSpace")
         return filter.outputImage ?? image
     }
 

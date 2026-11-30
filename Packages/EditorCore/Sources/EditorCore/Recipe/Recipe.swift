@@ -169,6 +169,21 @@ public struct Recipe: Codable, Sendable, Hashable {
         set(key, .scalar(value), at: stamp)
     }
 
+    /// Two versions of the same edit combined parameter by parameter: each takes the
+    /// value with the newer stamp, so a reset made later beats an older value. Used
+    /// for conflicting copies of a sidecar that iCloud Drive keeps. The photo ID and
+    /// decoder come from `self`, unless `self`'s ID is still pending.
+    public func merging(_ other: Recipe) -> Recipe {
+        var merged = self
+        for (key, stamp) in other.stamps where merged.stamps[key].map({ $0 < stamp }) ?? true {
+            merged.stamps[key] = stamp
+            merged.params[key] = other.params[key]
+        }
+        if merged.photoID == .pending { merged.photoID = other.photoID }
+        merged.schemaVersion = max(schemaVersion, other.schemaVersion)
+        return merged
+    }
+
     /// Resets every parameter to its default, keeping stamps as reset markers.
     public mutating func resetAll(at stamp: HLCStamp) {
         for key in params.keys { set(key, nil, at: stamp) }

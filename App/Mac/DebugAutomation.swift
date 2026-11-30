@@ -13,7 +13,7 @@ import SwiftUI
 ///   `-OpenAssetIndex <n>` the n-th;
 /// - then `-SetParams "effects.vignette.amount=100,light.exposure=0.5"` sets scalar
 ///   parameters, as if each slider had been moved;
-/// - then `-AutoTone YES`, `-ApplyPreset <name>` and `-EditorTab <presets|light|color|effects|detail|masks|finish>`;
+/// - then `-AutoTone YES`, `-MatchCameraJPEG YES`, `-ApplyPreset <name>` and `-EditorTab <presets|light|color|effects|detail|masks|finish>`;
 /// - `-OpenWheel <shadows|midtones|highlights|global>` opens that color wheel, and
 ///   `-ScrollTo <view id>` scrolls the panel to a section (`section.grading`);
 /// - `-HideSidebar YES` collapses the sidebar;
@@ -113,6 +113,7 @@ enum DebugAutomation {
                     editor.apply(match)
                 }
                 if defaults.bool(forKey: "AutoTone") { editor.autoTone() }
+                if defaults.bool(forKey: "MatchCameraJPEG") { editor.matchCameraJPEG() }
                 for pair in (defaults.string(forKey: "SetParams") ?? "").split(separator: ",") {
                     let parts = pair.split(separator: "=", maxSplits: 1)
                     guard parts.count == 2, let value = Double(parts[1]) else { continue }

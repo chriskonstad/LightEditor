@@ -52,8 +52,8 @@ public final class FolderLibrary: PhotoLibrary, @unchecked Sendable {
     }
 
     private func url(for asset: PhotoAsset) -> URL { directory.appending(path: asset.id) }
-    private func recipeURL(_ name: String) -> URL { sidecars.appending(path: "\(name).recipe.json") }
-    private func renderedURL(_ name: String) -> URL { sidecars.appending(path: "\(name).rendered") }
+    func recipeURL(_ name: String) -> URL { sidecars.appending(path: "\(name).recipe.json") }
+    func renderedURL(_ name: String) -> URL { sidecars.appending(path: "\(name).rendered") }
 
     public func thumbnail(for asset: PhotoAsset, pixelSize: CGSize) async -> CGImage? {
         let rendered = renderedURL(asset.id)
@@ -120,7 +120,7 @@ public final class FolderLibrary: PhotoLibrary, @unchecked Sendable {
         }
     }
 
-    private func notify() {
+    func notify() {
         continuations.withLock { observers.values.forEach { $0.yield() } }
     }
 }
@@ -143,5 +143,16 @@ extension FolderLibrary: SharedPhotoLookup {
             let asset = PhotoAsset(id: url.lastPathComponent, creationDate: date, pixelWidth: file.pixelWidth, pixelHeight: file.pixelHeight, hasAdjustments: edited)
             return HandoffCandidate(asset: asset, filenames: [url.lastPathComponent])
         }
+    }
+}
+
+extension FolderLibrary: EditablePhotoImport {
+    /// Copies the file in with the edit, as Photos would, so tests can check it.
+    public func addEditablePhoto(original: URL, companion: URL?, recipe: Recipe, rendered: Data, format: ExportFormat) async throws {
+        try await addPhoto(fileAt: original, rawAlternate: nil)
+        if let companion { try await addPhoto(fileAt: companion, rawAlternate: nil) }
+        try RecipeCodec.encode(recipe).write(to: recipeURL(original.lastPathComponent), options: .atomic)
+        try rendered.write(to: renderedURL(original.lastPathComponent), options: .atomic)
+        notify()
     }
 }

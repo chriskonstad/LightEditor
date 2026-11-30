@@ -244,6 +244,25 @@ struct DetailPanel: View {
     }
 }
 
+/// A full-width row at the top of the Presets tab for the camera's own look.
+private struct CameraRowLabel: View {
+    let title: String
+    let systemImage: String
+    var busy = false
+
+    var body: some View {
+        HStack {
+            Label(title, systemImage: systemImage)
+            Spacer(minLength: 8)
+            if busy { ProgressView().controlSize(.small) }
+        }
+        .font(.subheadline.weight(.medium))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(Theme.panelRaised, in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
 struct PresetsPanel: View {
     let model: EditorModel
     @State private var importing = false
@@ -259,15 +278,23 @@ struct PresetsPanel: View {
                 Button {
                     model.apply(shotAs)
                 } label: {
-                    Label("Shot as \(shotAs.name) · Apply", systemImage: "camera.filters")
-                        .font(.subheadline.weight(.medium))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(10)
-                        .background(Theme.panelRaised, in: RoundedRectangle(cornerRadius: 8))
+                    CameraRowLabel(title: "Shot as \(shotAs.name) · Apply", systemImage: "camera.filters")
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.accent)
                 .accessibilityIdentifier("preset.shotAs")
+            }
+            if model.canMatchCamera {
+                Button {
+                    model.matchCameraJPEG()
+                } label: {
+                    CameraRowLabel(title: model.isMatchingCamera ? "Matching the camera JPEG…" : "Match camera JPEG",
+                                   systemImage: "camera.viewfinder", busy: model.isMatchingCamera)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.accent)
+                .disabled(model.isMatchingCamera || model.base == nil)
+                .accessibilityIdentifier("preset.matchCamera")
             }
             PanelHeader(title: "Presets")
             LazyVGrid(columns: columns, spacing: 8) {

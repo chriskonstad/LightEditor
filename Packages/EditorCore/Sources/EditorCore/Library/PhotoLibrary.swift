@@ -166,6 +166,10 @@ public protocol PhotoLibrary: AnyObject, Sendable {
     /// The size in bytes of the image saved with the asset's edit, when it's on this
     /// device; nil when there's no edit or it isn't known.
     func savedImageBytes(for asset: PhotoAsset) async -> Int?
+    /// How to render the image saved with an edit. Photos shows it in place of the
+    /// original, so by default it follows the photo's saved image size (`PhotosCopy`);
+    /// a folder in Files only needs a preview for its grid.
+    func savedImageOptions(for recipe: Recipe, format: ExportFormat) -> ExportOptions
 }
 
 extension PhotoLibrary {
@@ -176,6 +180,18 @@ extension PhotoLibrary {
     }
 
     public func savedImageBytes(for asset: PhotoAsset) async -> Int? { nil }
+
+    public func savedImageOptions(for recipe: Recipe, format: ExportFormat) -> ExportOptions {
+        recipe.photosCopy().exportOptions(format: format)
+    }
+}
+
+/// A library that can take a photo with an edit attached, as a new photo that stays
+/// editable: Photos, for a photo edited in a folder in Files.
+public protocol EditablePhotoImport: PhotoLibrary {
+    /// Adds `original` (with `companion`, the JPEG of a RAW+JPEG pair) as one new
+    /// photo, with `recipe` as its edit and `rendered` as the image it shows.
+    func addEditablePhoto(original: URL, companion: URL?, recipe: Recipe, rendered: Data, format: ExportFormat) async throws
 }
 
 /// Imports camera files, pairing RAW+JPEG shots that share a base name.

@@ -232,6 +232,8 @@ struct ExportSheet: View {
     @AppStorage("exportQuality") private var quality: Double = 0.9
     @State private var exported: URL?
     @State private var working = false
+    /// A rendered copy waiting for the user to pick where it goes in Files.
+    @State private var moving: URL?
     @State private var errorMessage: String?
     @State private var sample: (bytes: Int, pixels: Double)?
 
@@ -279,11 +281,16 @@ struct ExportSheet: View {
                 }
 
                 Section {
-                    Button("Export to \(model.app.library.displayName) as a new photo", systemImage: "photo.badge.plus") {
+                    Button("Save to \(model.app.remoteLibrary?.displayName ?? model.app.photosLibrary.displayName)", systemImage: "photo.badge.plus") {
                         model.saveExportToLibrary(options)
                         dismiss()
                     }
                     .accessibilityIdentifier("export.saveCopy")
+                    if model.app.remoteLibrary == nil {
+                        Button("Save to Files…", systemImage: "folder") { render(thenMove: true) }
+                            .disabled(working)
+                            .accessibilityIdentifier("export.saveToFiles")
+                    }
                     if let exported {
                         ShareLink(item: exported) {
                             Label("Share \(exported.lastPathComponent)", systemImage: "square.and.arrow.up")
@@ -303,7 +310,18 @@ struct ExportSheet: View {
                         .accessibilityIdentifier("export.render")
                     }
                 } footer: {
-                    Text("Exporting makes a separate photo at this format and size. Your edit itself is saved to the original automatically when you leave the photo, and stays editable.")
+                    Text("Exporting makes a separate photo at this format and size, never a copy of the RAW or its edit. Your edit itself is saved automatically when you leave the photo, and stays editable.")
+                }
+                if model.app.filesLibrary != nil, model.app.photosLibrary is any EditablePhotoImport {
+                    Section {
+                        Button("Add to \(model.app.photosLibrary.displayName), Editable", systemImage: "plus.rectangle.on.rectangle") {
+                            model.addToPhotosEditable()
+                            dismiss()
+                        }
+                        .accessibilityIdentifier("export.addEditable")
+                    } footer: {
+                        Text("Adds the RAW with this edit to \(model.app.photosLibrary.displayName), where you can keep editing it. The file here stays as it is.")
+                    }
                 }
                 if let errorMessage {
                     Text(errorMessage).foregroundStyle(.red)
@@ -315,6 +333,10 @@ struct ExportSheet: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+            }
+            .fileMover(isPresented: Binding(get: { moving != nil }, set: { if !$0 { moving = nil } }), file: moving) { result in
+                if case .failure(let error) = result { errorMessage = error.localizedDescription }
+                moving = nil
             }
             .onChange(of: format) { exported = nil }
             .onChange(of: megapixels) { exported = nil }
@@ -347,13 +369,14 @@ struct ExportSheet: View {
         }
     }
 
-    private func render() {
+    private func render(thenMove: Bool = false) {
         working = true
         errorMessage = nil
         guard let task = model.export(options) else { working = false; return }
         Task {
             do {
-                exported = try await task.value
+                let url = try await task.value
+                if thenMove { moving = url } else { exported = url }
             } catch is CancellationError {
             } catch {
                 errorMessage = error.localizedDescription

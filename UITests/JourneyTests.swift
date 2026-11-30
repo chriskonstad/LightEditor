@@ -101,6 +101,61 @@ final class JourneyTests: XCTestCase {
         XCTAssertGreaterThan(withBorder.height, alone.height, "the export has no border: \(withBorder) vs \(alone)")
     }
 
+    /// A folder in Files as the library: the edit is saved as a `.lightedit` sidecar
+    /// next to the RAW and nothing else is written into the folder; exporting sends an
+    /// edited copy, and "Add to Photos, Editable" the RAW with its edit, to Photos (here
+    /// a second folder standing in for it).
+    func testEditInAFolderAndSendToPhotos() throws {
+        let folder: URL = library
+        let photos = FileManager.default.temporaryDirectory.appending(path: "journey-photos-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: photos, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: photos) }
+        app.terminate()
+        // setUp's launch opened this folder as the test library, which made its own
+        // `.raweditor` folder; a folder in Files must start clean.
+        try? FileManager.default.removeItem(at: folder.appending(path: ".raweditor"))
+        app = UITestConfig.makeApp()
+        app.launchArguments = ["-FixtureLibrary", photos.path, "-FilesFolder", folder.path, "-ResetState", "YES", "-ApplePersistenceIgnoreState", "YES"]
+        app.launch()
+        XCTAssertTrue(element("library.photo.0").waitForExistence(timeout: 30), "the folder didn't load")
+
+        open(0)
+        let exposure = raise("light.exposure")
+        leaveEditor()
+        let sidecar = try waitForFile(timeout: 120) {
+            (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.first { $0.hasSuffix(".lightedit") }.map { folder.appending(path: $0) }
+        }
+        let edited = sidecar.deletingPathExtension().lastPathComponent
+        XCTAssertTrue([Self.cat, Self.sunset].contains(edited), "the sidecar isn't named after the photo: \(sidecar.lastPathComponent)")
+        let json = try (Data(contentsOf: sidecar) as NSData).decompressed(using: .zlib) as Data
+        let params = try XCTUnwrap((JSONSerialization.jsonObject(with: json) as? [String: Any])?["params"] as? [String: Any])
+        XCTAssertEqual(try XCTUnwrap(params["light.exposure"] as? Double), try XCTUnwrap(Self.number(exposure)), accuracy: 0.006)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted(), [Self.cat, Self.sunset, sidecar.lastPathComponent].sorted(),
+                       "something besides the sidecar was written into the folder")
+
+        // An edited copy to Photos.
+        XCTAssertTrue(tapIfPresent("library.select"), "no Select in the library")
+        element("library.photo.0").tap()
+        XCTAssertTrue(tapIfPresent("library.export"), "no Export in the selection bar")
+        XCTAssertTrue(tapIfPresent("bulkExport.photos", timeout: 10), "no Save to Photos in the export sheet")
+        let copy = try waitForFile(timeout: 120) {
+            (try? FileManager.default.contentsOfDirectory(atPath: photos.path))?.first { $0.hasSuffix(".jpg") || $0.hasSuffix(".heic") }.map { photos.appending(path: $0) }
+        }
+        XCTAssertEqual((copy.lastPathComponent as NSString).deletingPathExtension, (edited as NSString).deletingPathExtension)
+
+        // The RAW with its edit, editable in Photos.
+        XCTAssertTrue(tapIfPresent("library.select"), "no Select in the library")
+        element("library.photo.0").tap()
+        XCTAssertTrue(tapIfPresent("library.export"), "no Export in the selection bar")
+        XCTAssertTrue(tapIfPresent("bulkExport.editable", timeout: 10), "no Add to Photos, Editable for a folder")
+        _ = try waitForFile(photos.appending(path: edited))
+        let recipe = try waitForFile(photos.appending(path: ".raweditor/\(edited).recipe.json"))
+        let added = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: recipe)) as? [String: Any])
+        XCTAssertEqual(try XCTUnwrap((added["params"] as? [String: Any])?["light.exposure"] as? Double), try XCTUnwrap(Self.number(exposure)), accuracy: 0.006,
+                       "the edit didn't go to Photos with the RAW")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, 3, "adding to Photos changed the folder")
+    }
+
     /// Save a look as a preset, then apply it to another photo.
     func testSaveAPresetAndApplyIt() throws {
         open(0)

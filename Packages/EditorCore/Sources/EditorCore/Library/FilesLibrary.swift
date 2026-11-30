@@ -91,6 +91,9 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
         var folders: [String]
         /// Relative paths of photos with a sidecar next to them.
         var edited: Set<String>
+        /// When each edited photo's sidecar was last written, so the grid reloads
+        /// that one photo's thumbnail when its edit changes.
+        var editDates: [String: Date] = [:]
     }
 
     /// Lists the folder's photos, newest first, pairing RAW+JPEG shots. Names and
@@ -104,7 +107,7 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
     }
 
     static func scan(_ directory: URL) -> Scan {
-        let keys: [URLResourceKey] = [.creationDateKey, .isDirectoryKey]
+        let keys: [URLResourceKey] = [.creationDateKey, .contentModificationDateKey, .isDirectoryKey]
         guard let enumerator = FileManager.default.enumerator(
             at: directory, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles, .skipsPackageDescendants]
         ) else { return Scan(photos: [], folders: [], edited: []) }
@@ -117,7 +120,7 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
         }
         var images: [(path: String, created: Date?, isRAW: Bool)] = []
         var folders: [String] = []
-        var sidecars: Set<String> = []
+        var sidecars: [String: Date] = [:]
         for case let url as URL in enumerator {
             let values = try? url.resourceValues(forKeys: Set(keys))
             let path = relative(url)
@@ -127,7 +130,7 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
             }
             let ext = url.pathExtension.lowercased()
             if ext == sidecarExtension {
-                sidecars.insert(String(path.dropLast(sidecarExtension.count + 1)))
+                sidecars[String(path.dropLast(sidecarExtension.count + 1))] = values?.contentModificationDate ?? .distantPast
                 continue
             }
             guard let type = UTType(filenameExtension: ext), type.conforms(to: .image) else { continue }
@@ -153,9 +156,18 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
             return a.relativePath.localizedStandardCompare(b.relativePath) == .orderedAscending
         }
         // A sidecar named after the JPEG of a RAW+JPEG pair counts for the pair.
-        var edited = sidecars.intersection(photos.map(\.relativePath))
-        for photo in photos where photo.companion.map(sidecars.contains) == true { edited.insert(photo.relativePath) }
-        return Scan(photos: photos, folders: folders.sorted { $0.localizedStandardCompare($1) == .orderedAscending }, edited: edited)
+        var edited: Set<String> = [], editDates: [String: Date] = [:]
+        for photo in photos {
+            guard let written = sidecars[photo.relativePath] ?? photo.companion.flatMap({ sidecars[$0] }) else { continue }
+            edited.insert(photo.relativePath)
+            editDates[photo.relativePath] = written
+        }
+        return Scan(
+            photos: photos,
+            folders: folders.sorted { $0.localizedStandardCompare($1) == .orderedAscending },
+            edited: edited,
+            editDates: editDates
+        )
     }
 
     // MARK: Browsing
@@ -180,7 +192,12 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
         }
         return AssetList(count: photos.count) { [self] index in
             let photo = photos[index]
-            return PhotoAsset(id: id(for: photo.relativePath), creationDate: photo.created, hasAdjustments: scan.edited.contains(photo.relativePath))
+            return PhotoAsset(
+                id: id(for: photo.relativePath),
+                creationDate: photo.created,
+                modificationDate: scan.editDates[photo.relativePath] ?? photo.created,
+                hasAdjustments: scan.edited.contains(photo.relativePath)
+            )
         }
     }
 
@@ -360,7 +377,10 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
         if let companion = companionSidecar(for: asset), companion != sidecar {
             try? await coordinate(.writingIntent(with: companion, options: .forDeleting)) { try FileManager.default.removeItem(at: $0) }
         }
-        scanned.withLock { $0?.edited.insert(relativePath(of: asset)) }
+        scanned.withLock {
+            $0?.edited.insert(relativePath(of: asset))
+            $0?.editDates[relativePath(of: asset)] = Date()
+        }
         try? writePreview(Self.downsampled(rendered), for: asset, sidecar: data)
     }
 
@@ -391,7 +411,10 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
         for old in (try? FileManager.default.contentsOfDirectory(atPath: previews.path)) ?? [] where old.hasPrefix(prefix) {
             try? FileManager.default.removeItem(at: previews.appending(path: old))
         }
-        scanned.withLock { $0?.edited.remove(relativePath(of: asset)) }
+        scanned.withLock {
+            $0?.edited.remove(relativePath(of: asset))
+            $0?.editDates[relativePath(of: asset)] = nil
+        }
         notify()
     }
 

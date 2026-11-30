@@ -27,7 +27,9 @@ struct AssetThumbnail: View {
             }
             .clipped()
             .contentShape(Rectangle())
-        .task(id: "\(asset.id)-\(app.libraryVersion)") {
+        // Keyed to the photo and its edit: a change to another photo, or a library
+        // change that touched nothing here, never fetches this thumbnail again.
+        .task(id: asset.thumbnailKey) {
             let pixels = side * displayScale
             image = await app.library.thumbnail(for: asset, pixelSize: CGSize(width: pixels, height: pixels))
         }

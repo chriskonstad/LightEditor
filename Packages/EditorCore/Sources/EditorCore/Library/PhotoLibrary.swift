@@ -6,18 +6,31 @@ import UniformTypeIdentifiers
 public struct PhotoAsset: Sendable, Hashable, Identifiable, Codable {
     public var id: String
     public var creationDate: Date?
+    /// When the photo or its edit last changed. Nil when the library can't say.
+    public var modificationDate: Date?
     public var pixelWidth: Int
     public var pixelHeight: Int
     public var hasAdjustments: Bool
     public var isFavorite: Bool
 
-    public init(id: String, creationDate: Date? = nil, pixelWidth: Int = 0, pixelHeight: Int = 0, hasAdjustments: Bool = false, isFavorite: Bool = false) {
+    public init(
+        id: String, creationDate: Date? = nil, modificationDate: Date? = nil,
+        pixelWidth: Int = 0, pixelHeight: Int = 0, hasAdjustments: Bool = false, isFavorite: Bool = false
+    ) {
         self.id = id
         self.creationDate = creationDate
+        self.modificationDate = modificationDate
         self.pixelWidth = pixelWidth
         self.pixelHeight = pixelHeight
         self.hasAdjustments = hasAdjustments
         self.isFavorite = isFavorite
+    }
+
+    /// What the photo's thumbnail is made of: its identity and the edit on it.
+    /// Grid and filmstrip tiles reload when it changes, so one photo's edit, or a
+    /// library change that touched other photos, never re-renders the whole list.
+    public var thumbnailKey: String {
+        "\(id)|\(modificationDate?.timeIntervalSinceReferenceDate ?? 0)|\(hasAdjustments ? 1 : 0)"
     }
 }
 

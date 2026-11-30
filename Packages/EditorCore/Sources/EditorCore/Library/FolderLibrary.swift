@@ -39,16 +39,26 @@ public final class FolderLibrary: PhotoLibrary, @unchecked Sendable {
     public func assets(in album: LibraryAlbum) async -> AssetList {
         let assets = files().compactMap { url -> PhotoAsset? in
             let isRAW = UTType(filenameExtension: url.pathExtension)?.conforms(to: .rawImage) ?? false
-            let edited = FileManager.default.fileExists(atPath: recipeURL(url.lastPathComponent).path)
+            let recipe = recipeURL(url.lastPathComponent)
+            let edited = FileManager.default.fileExists(atPath: recipe.path)
             switch album {
             case .raw where !isRAW: return nil
             case .recentlyEdited where !edited: return nil
             case .favorites, .user: return nil
             default: break
             }
-            return PhotoAsset(id: url.lastPathComponent, hasAdjustments: edited)
+            // The edit's file, so the grid reloads this photo's thumbnail when it's edited.
+            return PhotoAsset(
+                id: url.lastPathComponent,
+                modificationDate: Self.modified(edited ? recipe : url),
+                hasAdjustments: edited
+            )
         }
         return AssetList(assets)
+    }
+
+    private static func modified(_ url: URL) -> Date? {
+        try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
     }
 
     private func url(for asset: PhotoAsset) -> URL { directory.appending(path: asset.id) }

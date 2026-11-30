@@ -24,11 +24,12 @@ final class AppModel {
     var authorization: LibraryAuthorization
     private(set) var albums: [LibraryAlbum] = []
     var album: LibraryAlbum = .raw {
-        didSet { if oldValue != album { Task { await reloadAssets() } } }
+        didSet { if oldValue != album, !switchingQuietly { Task { await reloadAssets() } } }
     }
+    /// Set while `selectAlbum` changes the album for a caller that reloads itself,
+    /// so switching never costs a second load of the grid.
+    private var switchingQuietly = false
     private(set) var assets: AssetList = .empty
-    /// Bumped whenever the library changes, so thumbnails reload.
-    private(set) var libraryVersion = 0
 
     /// The photo open in the editor, if any.
     var editing: PhotoAsset?
@@ -221,7 +222,7 @@ final class AppModel {
         #endif
         albums = await library.albums()
         // Start on RAW if there are any, else everything.
-        if album == .raw, await library.assets(in: .raw).count == 0 { album = .recents }
+        if album == .raw, await library.assets(in: .raw).count == 0 { selectAlbum(.recents) }
         await reloadAssets()
         await openPendingHandoff()
         guard observing == nil else { return }
@@ -240,12 +241,11 @@ final class AppModel {
         observing?.cancel()
         observing = nil
         library = newLibrary
-        album = .raw
+        selectAlbum(.raw)
         albums = []
         assets = .empty
         pendingThumbnails = [:]
         authorization = newLibrary.authorizationStatus()
-        libraryVersion += 1
         Task { await loadLibrary() }
     }
 
@@ -351,7 +351,7 @@ final class AppModel {
                     reporter.progress((Double(index) + (fraction ?? 0)) / Double(entries.count), detail: detail, remaining: entries.count - index)
                 }
             }
-            await MainActor.run { self?.libraryVersion += 1 }
+            await self?.reloadAssets()
         }
     }
 
@@ -384,7 +384,16 @@ final class AppModel {
 
     func reloadAssets() async {
         assets = await library.assets(in: album)
-        libraryVersion += 1
+    }
+
+    /// Changes the album without reloading the grid, for callers that load it
+    /// themselves straight after. Setting `album` directly reloads, as the album
+    /// menu and the Mac sidebar need.
+    private func selectAlbum(_ newAlbum: LibraryAlbum) {
+        guard album != newAlbum else { return }
+        switchingQuietly = true
+        album = newAlbum
+        switchingQuietly = false
     }
 
     /// Moves the editor to the previous or next photo in the album.
@@ -424,7 +433,7 @@ final class AppModel {
                 _ = try await remote.bulk(change, assets: assets, luts: luts) { fraction, detail in
                     reporter.progress(fraction, detail: detail)
                 }
-                await MainActor.run { self?.libraryVersion += 1 }
+                await self?.reloadAssets()
             }
             return
         }
@@ -439,9 +448,9 @@ final class AppModel {
                 let box = SendableImage(image)
                 Task { @MainActor in self?.pendingThumbnails[id] = box.image }
             }
+            await self?.reloadAssets()
             await MainActor.run {
                 for asset in assets { self?.pendingThumbnails[asset.id] = nil }
-                self?.libraryVersion += 1
             }
         }
     }

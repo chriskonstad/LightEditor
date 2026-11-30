@@ -96,6 +96,7 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         PhotoAsset(
             id: asset.localIdentifier,
             creationDate: asset.creationDate,
+            modificationDate: asset.modificationDate,
             pixelWidth: asset.pixelWidth,
             pixelHeight: asset.pixelHeight,
             hasAdjustments: asset.hasAdjustments,

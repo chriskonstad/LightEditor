@@ -206,13 +206,26 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         localIdentifier.replacingOccurrences(of: "/", with: "_") + "-"
     }
 
+    /// The name to cache a resource's copy under: its own filename, given the
+    /// extension of its type when it has none. ImageIO types a file by its
+    /// extension before its bytes — a RAW under an extensionless name reads as a
+    /// plain TIFF — and `PHAssetResource.filename` is nullable in OS 27.
+    private static func cacheName(_ resource: PHAssetResource, asset: PHAsset) -> String {
+        var filename = resource.filename ?? "original"
+        if URL(fileURLWithPath: filename).pathExtension.isEmpty,
+           let suffix = UTType(resource.uniformTypeIdentifier)?.preferredFilenameExtension {
+            filename += ".\(suffix)"
+        }
+        return cachePrefix(asset.localIdentifier) + filename
+    }
+
     public func discardLocalCopy(of asset: PhotoAsset) async {
         await Self.originals.discard(prefix: Self.cachePrefix(asset.id))
     }
 
     private func download(_ resource: PHAssetResource, asset: PHAsset, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         let box = UncheckedBox(resource)
-        return try await Self.originals.file(named: Self.cachePrefix(asset.localIdentifier) + (resource.filename ?? "original")) { destination in
+        return try await Self.originals.file(named: Self.cacheName(resource, asset: asset)) { destination in
             let options = PHAssetResourceRequestOptions()
             options.isNetworkAccessAllowed = true
             options.progressHandler = { value in progress(value) }

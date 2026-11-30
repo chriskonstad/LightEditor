@@ -41,6 +41,24 @@ enum TIFFKind: String, CaseIterable, Sendable {
     }
 }
 
+/// The real camera files in Fixtures/, as Photos would hand them over.
+/// Set EDITORCORE_RAW_FIXTURES (scripts/test.sh --raw) to run the tests that use them.
+enum RawFixtures {
+    static var files: [URL] {
+        guard let path = ProcessInfo.processInfo.environment["EDITORCORE_RAW_FIXTURES"] else { return [] }
+        let urls = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: path), includingPropertiesForKeys: nil)) ?? []
+        return urls.filter { ["arw", "raf", "dng", "cr2", "cr3", "nef", "jpg"].contains($0.pathExtension.lowercased()) }.sorted { $0.path < $1.path }
+    }
+}
+
+/// The names the cache staged downloads under.
+final class Staged: @unchecked Sendable {
+    private let lock = NSLock()
+    private var staged: [String] = []
+    var names: [String] { lock.withLock { staged } }
+    func add(_ name: String) { lock.withLock { staged.append(name) } }
+}
+
 @Suite struct OriginalsCacheTests {
     func temporary() -> URL {
         FileManager.default.temporaryDirectory.appending(path: "originals-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -211,6 +229,84 @@ enum TIFFKind: String, CaseIterable, Sendable {
         }
     }
 
+    /// A download is written under the original's own name, not a generic one.
+    /// ImageIO types a file by its extension before its bytes, so a TIFF-based RAW
+    /// staged as ".<uuid>.partial" read as a plain `public.tiff` with no pixel size,
+    /// and the check meant to catch a bad download threw away a perfect one.
+    @Test func stagesADownloadUnderTheOriginalsName() async throws {
+        let cache = OriginalsCache(directory: temporary())
+        let staged = Staged()
+        _ = try await cache.file(named: "G_L0_001-DSC06439.ARW") { destination in
+            staged.add(destination.lastPathComponent)
+            try TIFFKind.rgb8.write(to: destination)
+        }
+        let names = staged.names
+        #expect(names.count == 1)
+        let name = try #require(names.first)
+        #expect(name.hasSuffix("-DSC06439.ARW"), "ImageIO needs the original's extension; got \(name)")
+        #expect(name.hasPrefix("."), "a download in progress stays hidden; got \(name)")
+    }
+
+    /// The real RAWs in Fixtures/, each handed to the cache the way Photos hands one
+    /// over, must survive the download check and decode. Before the fix every one of
+    /// them was rejected twice over and the open failed with "Photos handed over an
+    /// unreadable copy". Set EDITORCORE_RAW_FIXTURES (scripts/test.sh --raw).
+    @Test(.enabled(if: !RawFixtures.files.isEmpty))
+    func acceptsARealOriginalFromTheLibrary() async throws {
+        for fixture in RawFixtures.files {
+            let name = fixture.lastPathComponent
+            let directory = temporary()
+            let cache = OriginalsCache(directory: directory)
+            let fetches = Counter()
+            let url = try await cache.file(named: "ABCD-EFGH_L0_001-\(name)") { destination in
+                fetches.increment()
+                try FileManager.default.copyItem(at: fixture, to: destination)
+            }
+            #expect(fetches.value == 1, "a good copy of \(name) was fetched twice: \(OriginalsCache.describe(url))")
+            #expect(OriginalsCache.isReadableImage(url), "\(name): \(OriginalsCache.describe(url))")
+            #expect(visibleFiles(directory) == ["ABCD-EFGH_L0_001-\(name)"], "no download files left behind")
+            let info = try await RawDecoder(cache: DecodeCache(directory: nil)).info(for: PhotoSource(url: url))
+            #expect(info.isRAW == (UTType(filenameExtension: fixture.pathExtension)?.conforms(to: .rawImage) ?? false))
+            #expect(info.nativeSize.width > 0)
+            try? FileManager.default.removeItem(at: directory)
+        }
+    }
+
+    /// A download file is a readable image under the name the cache gives it, which
+    /// is how the real RAWs failed: a ".partial" name made ImageIO read an ARW as a
+    /// plain TIFF with no pixel size.
+    @Test(.enabled(if: !RawFixtures.files.isEmpty))
+    func readsADownloadByTheOriginalsExtension() throws {
+        let directory = temporary()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        for fixture in RawFixtures.files {
+            let name = fixture.lastPathComponent
+            let staged = OriginalsCache.downloadURL(in: directory, for: name)
+            try FileManager.default.copyItem(at: fixture, to: staged)
+            defer { try? FileManager.default.removeItem(at: staged) }
+            #expect(OriginalsCache.isReadableImage(staged), "\(name) staged as \(staged.lastPathComponent): \(OriginalsCache.describe(staged))")
+        }
+    }
+
+    /// The numbers in a status are not the message: 0 is `kCGImageStatusComplete`.
+    @Test func describesWhatImageIOMadeOfAFile() throws {
+        let directory = temporary()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let good = directory.appending(path: "IMG.TIF")
+        try TIFFKind.rgb8.write(to: good)
+        let detail = OriginalsCache.describe(good)
+        #expect(detail.contains("public.tiff"))
+        #expect(detail.contains("96×96"))
+        #expect(detail.contains("ImageIO complete/complete"))
+        #expect(!detail.contains("status 0"))
+
+        let junk = directory.appending(path: "junk.TIF")
+        try Data("<html>not an image</html>".utf8).write(to: junk)
+        #expect(OriginalsCache.describe(junk).contains("invalid data"))
+    }
+
     @Test func trimDropsUnfinishedDownloadsAndTheOldest() throws {
         let directory = temporary()
         let cache = OriginalsCache(directory: directory)
@@ -218,8 +314,9 @@ enum TIFFKind: String, CaseIterable, Sendable {
         try FileManager.default.setAttributes([.modificationDate: Date.distantPast], ofItemAtPath: directory.appending(path: "old.ARW").path)
         try (directory.appending(path: "old.ARW") as NSURL).setResourceValue(Date(timeIntervalSince1970: 0), forKey: .contentAccessDateKey)
         try Data(repeating: 2, count: 1000).write(to: directory.appending(path: "new.ARW"))
-        try Data(repeating: 3, count: 10).write(to: directory.appending(path: ".1234.partial"))
-        try Data(repeating: 4, count: 10).write(to: directory.appending(path: "IMG.TIF.partial"))
+        // A download this launch left behind, and one an older version did.
+        try Data(repeating: 3, count: 10).write(to: directory.appending(path: ".1234-IMG.TIF"))
+        try Data(repeating: 4, count: 10).write(to: directory.appending(path: ".5678.partial"))
         cache.trim(limit: 1500)
         #expect(visibleFiles(directory) == ["new.ARW"])
     }

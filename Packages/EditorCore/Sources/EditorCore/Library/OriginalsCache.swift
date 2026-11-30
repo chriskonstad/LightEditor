@@ -11,7 +11,9 @@ import os
 /// runs on) waits for that download instead of starting another into the same
 /// file. Downloads write to a file of their own and are moved into place when
 /// complete, so a cached original is never half-written, and only once ImageIO can
-/// read them, so a bad download is never handed to the decoder.
+/// read them, so a bad download is never handed to the decoder. That file carries
+/// the original's own name, because ImageIO identifies a file by its extension
+/// before its bytes: see `downloadURL(in:for:)`.
 public actor OriginalsCache {
     public nonisolated let directory: URL
     private var running: [String: Task<URL, any Error>] = [:]
@@ -46,7 +48,7 @@ public actor OriginalsCache {
             // each is checked, and one bad download gets a second try.
             var detail = ""
             for attempt in 1...2 {
-                let partial = directory.appending(path: ".\(UUID().uuidString).partial")
+                let partial = Self.downloadURL(in: directory, for: name)
                 defer { try? FileManager.default.removeItem(at: partial) }
                 try await fetch(partial)
                 if Self.isReadableImage(partial) {
@@ -76,6 +78,21 @@ public actor OriginalsCache {
         for name in names where name.hasPrefix(prefix) { discard(named: name) }
     }
 
+    /// Where a download of the original called `name` is written before it's moved
+    /// into place: hidden, unique per attempt, and ending in the original's own file
+    /// extension.
+    ///
+    /// The extension is the point. ImageIO types a file by its name first and its
+    /// bytes second, and a TIFF-based RAW (ARW, CR2, NEF, DNG) is a TIFF on disk, so
+    /// under a name like ".<uuid>.partial" it reads as a plain `public.tiff`, whose
+    /// IFD holds no image ImageIO will decode: no pixel dimensions, and
+    /// `isReadableImage` throws away a perfect 64 MB download, twice. Named
+    /// ".<uuid>-DSC06439.ARW" it reads as `com.sony.arw-raw-image`, exactly as it
+    /// will once it's in place. (`PhotoSource.isRAW` reads the extension too.)
+    nonisolated static func downloadURL(in directory: URL, for name: String) -> URL {
+        directory.appending(path: ".\(UUID().uuidString)-\(name)")
+    }
+
     /// "CBEB…_L0_001-IMG_4506.TIF" → "IMG_4506.TIF", for messages.
     nonisolated static func originalName(_ name: String) -> String {
         name.range(of: "_L0_001-").map { String(name[$0.upperBound...]) } ?? name
@@ -89,12 +106,36 @@ public actor OriginalsCache {
         let megabytes = size >= 1 << 20 ? "\(size >> 20) MB" : "\(size) bytes"
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return "\(megabytes), can't be opened" }
         let type = (CGImageSourceGetType(source) as String?) ?? "unknown type"
-        return "\(megabytes), \(type), ImageIO status \(CGImageSourceGetStatus(source).rawValue)/\(CGImageSourceGetStatusAtIndex(source, 0).rawValue)"
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let width = properties?[kCGImagePropertyPixelWidth] as? Int ?? 0
+        let height = properties?[kCGImagePropertyPixelHeight] as? Int ?? 0
+        let pixels = width > 0 ? "\(width)×\(height)" : "no pixel size"
+        let status = "\(Self.name(CGImageSourceGetStatus(source)))/\(Self.name(CGImageSourceGetStatusAtIndex(source, 0)))"
+        let count = CGImageSourceGetCount(source)
+        return "\(megabytes), \(type), \(count) image\(count == 1 ? "" : "s"), \(pixels), ImageIO \(status)"
+    }
+
+    /// A `CGImageSourceStatus` in words. Its numbers mislead: 0 is
+    /// `kCGImageStatusComplete`, so "ImageIO status 0/0" in a bug report meant the
+    /// file had been read whole and sent one hunt for issue #3 the wrong way.
+    private nonisolated static func name(_ status: CGImageSourceStatus) -> String {
+        switch status {
+        case .statusUnexpectedEOF: "unexpected EOF"
+        case .statusInvalidData: "invalid data"
+        case .statusUnknownType: "unknown type"
+        case .statusReadingHeader: "reading header"
+        case .statusIncomplete: "incomplete"
+        case .statusComplete: "complete"
+        @unknown default: "status \(status.rawValue)"
+        }
     }
 
     /// Whether `url` is a complete image file: present, not empty, and with
     /// readable image properties. A truncated TIFF fails this (its directory of
     /// images is usually at the end), as does a file this app can't read at all.
+    ///
+    /// It reads `url` as ImageIO will, extension and all, so it must only ever be
+    /// given a file under the name it will be used by: see `downloadURL(in:for:)`.
     nonisolated static func isReadableImage(_ url: URL) -> Bool {
         guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size > 0,
               let source = CGImageSourceCreateWithURL(url as CFURL, nil),
@@ -111,7 +152,10 @@ public actor OriginalsCache {
         guard let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys)) else { return }
         var entries: [(URL, Int, Date)] = []
         for url in files {
-            if url.pathExtension == "partial" {
+            // Download files are hidden, cached originals never are, so a leading dot
+            // marks a download a previous launch didn't finish (including the
+            // ".<uuid>.partial" files older versions wrote).
+            if url.lastPathComponent.hasPrefix(".") {
                 try? FileManager.default.removeItem(at: url)
                 continue
             }

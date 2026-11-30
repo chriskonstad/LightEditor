@@ -620,7 +620,7 @@ struct Filmstrip: View {
         return ForEach(0..<assets.count, id: \.self) { index in
             let asset = assets[index]
             Button { onSelect(asset) } label: {
-                AssetThumbnail(app: app, asset: asset, side: size)
+                AssetThumbnail(app: app, asset: asset, side: size, place: "strip \(index)")
                     .frame(width: size, height: size)
                     .clipShape(RoundedRectangle(cornerRadius: 4))
                     .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.accent, lineWidth: asset.id == current ? 2.5 : 0))

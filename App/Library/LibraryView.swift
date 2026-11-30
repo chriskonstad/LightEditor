@@ -6,6 +6,8 @@ struct AssetThumbnail: View {
     let app: AppModel
     let asset: PhotoAsset
     let side: CGFloat
+    /// Where this tile sits, for the diagnostic log: "grid 7", "strip 7".
+    let place: String
     @Environment(\.displayScale) private var displayScale
     @State private var image: CGImage?
 
@@ -31,7 +33,13 @@ struct AssetThumbnail: View {
         // change that touched nothing here, never fetches this thumbnail again.
         .task(id: asset.thumbnailKey) {
             let pixels = side * displayScale
-            image = await app.library.thumbnail(for: asset, pixelSize: CGSize(width: pixels, height: pixels))
+            let fetched = await app.library.thumbnail(for: asset, pixelSize: CGSize(width: pixels, height: pixels))
+            image = fetched
+            // Diagnostic (2026-11-30): which photo each tile on screen ended up
+            // drawing. Two tiles reporting one identifier means the list holds it
+            // twice; a tile that never reports means it's still showing the photo
+            // that was at its place before.
+            Log.library.notice("TILE \(place, privacy: .public) id=\(LibraryDiagnostics.short(asset.id), privacy: .public) modified=\(LibraryDiagnostics.stamp(asset.modificationDate), privacy: .public) image=\(fetched?.width ?? 0, privacy: .public)x\(fetched?.height ?? 0, privacy: .public)")
         }
     }
 }
@@ -169,7 +177,7 @@ struct LibraryView: View {
         } label: {
             Color.clear
                 .aspectRatio(1, contentMode: .fit)
-                .overlay { AssetThumbnail(app: app, asset: asset, side: 140) }
+                .overlay { AssetThumbnail(app: app, asset: asset, side: 140, place: "grid \(index)") }
                 .clipped()
                 .contentShape(Rectangle())
                 .overlay(alignment: .bottomTrailing) {

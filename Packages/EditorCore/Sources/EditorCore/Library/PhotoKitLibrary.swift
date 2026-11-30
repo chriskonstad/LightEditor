@@ -52,6 +52,7 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         user.enumerateObjects { collection, _, _ in
             albums.append(.user(id: collection.localIdentifier, title: collection.localizedTitle ?? "Album"))
         }
+        LibraryDiagnostics.log(albums: albums, library: self)
         return albums
     }
 
@@ -86,10 +87,26 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
     }
 
     private func fetch(smartAlbum subtype: PHAssetCollectionSubtype, options: PHFetchOptions) -> PHFetchResult<PHAsset> {
-        guard let collection = PHAssetCollection.fetchAssetCollections(with: .smartAlbum, subtype: subtype, options: nil).firstObject else {
+        let collections = PHAssetCollection.fetchAssetCollections(with: .smartAlbum, subtype: subtype, options: nil)
+        guard let collection = collections.firstObject else {
+            Log.library.error("FETCH smart album \(subtype.rawValue, privacy: .public) missing")
             return PHAsset.fetchAssets(withLocalIdentifiers: [], options: nil)
         }
-        return PHAsset.fetchAssets(in: collection, options: options)
+        let result = PHAsset.fetchAssets(in: collection, options: options)
+        // Diagnostic (2026-11-30): a predicate and a sort descriptor on a smart
+        // album's asset fetch are the one thing here that could hand back a photo
+        // twice, so compare what we ask for with the album's plain contents.
+        let plain = PHAsset.fetchAssets(in: collection, options: nil)
+        Log.library.notice("FETCH smart=\(subtype.rawValue, privacy: .public) collections=\(collections.count, privacy: .public) estimated=\(collection.estimatedAssetCount, privacy: .public) filtered=\(result.count, privacy: .public) plain=\(plain.count, privacy: .public)")
+        return result
+    }
+
+    /// The photo's file name in Photos, for a problem report's log.
+    public func diagnosticName(for asset: PhotoAsset) async -> String? {
+        guard let phAsset = phAsset(asset) else { return "missing" }
+        let resources = PHAssetResource.assetResources(for: phAsset)
+        let names = resources.filter { [.photo, .alternatePhoto].contains($0.type) }.compactMap(\.filename)
+        return names.isEmpty ? (resources.compactMap(\.filename).first ?? "?") : names.joined(separator: "+")
     }
 
     static func makeAsset(_ asset: PHAsset) -> PhotoAsset {
@@ -110,6 +127,11 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
 
     public func thumbnail(for asset: PhotoAsset, pixelSize: CGSize) async -> CGImage? {
         guard let phAsset = phAsset(asset) else { return nil }
+        // Diagnostic (2026-11-30): a tile drawing the wrong photo would show up as
+        // an identifier that doesn't match the one asked for.
+        if phAsset.localIdentifier != asset.id {
+            Log.library.error("THUMB asked=\(LibraryDiagnostics.short(asset.id), privacy: .public) got=\(LibraryDiagnostics.short(phAsset.localIdentifier), privacy: .public)")
+        }
         let options = PHImageRequestOptions()
         options.deliveryMode = .opportunistic
         options.resizeMode = .fast

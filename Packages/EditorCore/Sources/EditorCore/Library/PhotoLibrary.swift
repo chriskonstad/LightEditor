@@ -176,6 +176,9 @@ public protocol PhotoLibrary: AnyObject, Sendable {
     func addPhoto(fileAt url: URL, rawAlternate: URL?) async throws
     /// Yields whenever the library changes.
     func changes() -> AsyncStream<Void>
+    /// A short name for the photo, for logs and problem reports: its file name in
+    /// Photos, or nil when the asset's own id already is one (a folder's path).
+    func diagnosticName(for asset: PhotoAsset) async -> String?
     /// The size in bytes of the image saved with the asset's edit, when it's on this
     /// device; nil when there's no edit or it isn't known.
     func savedImageBytes(for asset: PhotoAsset) async -> Int?
@@ -187,6 +190,8 @@ public protocol PhotoLibrary: AnyObject, Sendable {
 
 extension PhotoLibrary {
     public func discardLocalCopy(of asset: PhotoAsset) async {}
+
+    public func diagnosticName(for asset: PhotoAsset) async -> String? { nil }
 
     public func addPhoto(fileAt url: URL) async throws {
         try await addPhoto(fileAt: url, rawAlternate: nil)

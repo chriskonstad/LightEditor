@@ -8,4 +8,5 @@ public enum Log {
     public static let app = Logger(subsystem: subsystem, category: "app")
     public static let editor = Logger(subsystem: subsystem, category: "editor")
     public static let jobs = Logger(subsystem: subsystem, category: "jobs")
+    public static let library = Logger(subsystem: subsystem, category: "library")
 }

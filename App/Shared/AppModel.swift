@@ -24,7 +24,7 @@ final class AppModel {
     var authorization: LibraryAuthorization
     private(set) var albums: [LibraryAlbum] = []
     var album: LibraryAlbum = .raw {
-        didSet { if oldValue != album, !switchingQuietly { Task { await reloadAssets() } } }
+        didSet { if oldValue != album, !switchingQuietly { Task { await reloadAssets("albumPicked") } } }
     }
     /// Set while `selectAlbum` changes the album for a caller that reloads itself,
     /// so switching never costs a second load of the grid.
@@ -92,6 +92,8 @@ final class AppModel {
         locations = locationStore.all
         FeedbackCenter.shared.context = { [weak self] in self?.feedbackContext() ?? [] }
         Log.app.notice("Launched \(AppInfo.version, privacy: .public)")
+        // Diagnostic build (2026-11-30): the photo-list report.
+        Log.library.notice("Photo-list diagnostics on: RELOAD, LIST, TILE, FETCH, ALBUMS lines")
     }
 
     /// The app's part of a problem report's "App and device" list.
@@ -223,13 +225,14 @@ final class AppModel {
         albums = await library.albums()
         // Start on RAW if there are any, else everything.
         if album == .raw, await library.assets(in: .raw).count == 0 { selectAlbum(.recents) }
-        await reloadAssets()
+        await reloadAssets("launch")
         await openPendingHandoff()
         guard observing == nil else { return }
         let stream = library.changes()
         observing = Task { [weak self] in
             for await _ in stream {
-                await self?.reloadAssets()
+                Log.library.notice("CHANGE notification from the library")
+                await self?.reloadAssets("libraryChange")
             }
         }
     }
@@ -382,8 +385,16 @@ final class AppModel {
     }
     #endif
 
-    func reloadAssets() async {
-        assets = await library.assets(in: album)
+    func reloadAssets(_ reason: String = "reload") async {
+        let list = await library.assets(in: album)
+        assets = list
+        // Diagnostic (2026-11-30): what the grid is about to draw, and what asked
+        // for it. Off the main actor: it materializes assets to scan them.
+        let library = self.library, album = self.album
+        Log.library.notice("RELOAD \(reason, privacy: .public) album=\(album.title, privacy: .public) count=\(list.count, privacy: .public)")
+        Task.detached(priority: .utility) {
+            await LibraryDiagnostics.log(list, album: album, library: library)
+        }
     }
 
     /// Changes the album without reloading the grid, for callers that load it

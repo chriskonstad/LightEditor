@@ -40,6 +40,25 @@ public enum LibraryDiagnostics {
             Log.library.error("LIST twice id=\(short(id), privacy: .public) name=\(name, privacy: .public) at=\(places, privacy: .public)")
         }
 
+        // Two assets of one shot carry the same moment and the same size, whatever
+        // their identifiers say. This finds a picture the library holds twice —
+        // the first report showed every identifier distinct, so a photo drawn
+        // twice in the grid has to be two assets, and this names them.
+        var shots: [String: [Int]] = [:]
+        for index in 0..<scanned {
+            let asset = list[index]
+            shots["\(stamp(asset.creationDate))|\(asset.pixelWidth)x\(asset.pixelHeight)", default: []].append(index)
+        }
+        let doubled = shots.filter { $0.value.count > 1 }.sorted { $0.value[0] < $1.value[0] }
+        Log.library.notice("LIST shots=\(shots.count, privacy: .public) heldTwice=\(doubled.count, privacy: .public)")
+        for (shot, at) in doubled.prefix(15) {
+            for index in at.prefix(4) {
+                let asset = list[index]
+                let name = await library.diagnosticName(for: asset) ?? asset.id
+                Log.library.error("LIST same shot \(shot, privacy: .public) [\(index, privacy: .public)] \(name, privacy: .public) id=\(short(asset.id), privacy: .public) modified=\(stamp(asset.modificationDate), privacy: .public) edited=\(asset.hasAdjustments, privacy: .public)")
+            }
+        }
+
         for index in 0..<min(list.count, sampleLimit) {
             let asset = list[index]
             let name = await library.diagnosticName(for: asset) ?? asset.id

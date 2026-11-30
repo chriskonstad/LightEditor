@@ -52,7 +52,6 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         user.enumerateObjects { collection, _, _ in
             albums.append(.user(id: collection.localIdentifier, title: collection.localizedTitle ?? "Album"))
         }
-        LibraryDiagnostics.log(albums: albums, library: self)
         return albums
     }
 
@@ -108,39 +107,11 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
     }
 
     private func fetch(smartAlbum subtype: PHAssetCollectionSubtype, options: PHFetchOptions) -> PHFetchResult<PHAsset> {
-        let collections = PHAssetCollection.fetchAssetCollections(with: .smartAlbum, subtype: subtype, options: nil)
-        guard let collection = collections.firstObject else {
-            Log.library.error("FETCH smart album \(subtype.rawValue, privacy: .public) missing")
+        guard let collection = PHAssetCollection.fetchAssetCollections(with: .smartAlbum, subtype: subtype, options: nil).firstObject else {
+            Log.library.error("Photos has no smart album \(subtype.rawValue, privacy: .public), so that album lists nothing")
             return PHAsset.fetchAssets(withLocalIdentifiers: [], options: nil)
         }
-        let result = PHAsset.fetchAssets(in: collection, options: options)
-        // Diagnostic (2026-11-30): what each source contributes, so the 103 extra
-        // RAWs can be named. `every` asks for all of them, the way we used to.
-        let every = PHFetchOptions()
-        every.predicate = options.predicate
-        every.sortDescriptors = options.sortDescriptors
-        let all = PHAsset.fetchAssets(in: collection, options: every)
-        var sources: [UInt: Int] = [:]
-        var hidden = 0
-        all.enumerateObjects { asset, _, _ in
-            sources[asset.sourceType.rawValue, default: 0] += 1
-            if asset.isHidden { hidden += 1 }
-        }
-        let tally = sources.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: " ")
-        Log.library.notice("FETCH smart=\(subtype.rawValue, privacy: .public) collections=\(collections.count, privacy: .public) ours=\(result.count, privacy: .public) allSources=\(all.count, privacy: .public) hidden=\(hidden, privacy: .public) sources=[\(tally, privacy: .public)]")
-        return result
-    }
-
-    /// The photo's file name in Photos, for a problem report's log.
-    public func diagnosticName(for asset: PhotoAsset) async -> String? {
-        guard let phAsset = phAsset(asset) else { return "missing" }
-        let resources = PHAssetResource.assetResources(for: phAsset)
-        let names = resources.filter { [.photo, .alternatePhoto].contains($0.type) }.compactMap(\.filename)
-        let name = names.isEmpty ? (resources.compactMap(\.filename).first ?? "?") : names.joined(separator: "+")
-        // Two frames of one burst share a burst identifier, and look alike in a
-        // thumbnail: that would explain "duplicates" the library doesn't have.
-        let burst = phAsset.burstIdentifier.map { " burst=\(LibraryDiagnostics.short($0))" } ?? ""
-        return "\(name)\(burst) src=\(phAsset.sourceType.rawValue) sub=\(phAsset.mediaSubtypes.rawValue)"
+        return PHAsset.fetchAssets(in: collection, options: options)
     }
 
     static func makeAsset(_ asset: PHAsset) -> PhotoAsset {
@@ -160,11 +131,9 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
     }
 
     public func thumbnail(for asset: PhotoAsset, pixelSize: CGSize) async -> CGImage? {
-        guard let phAsset = phAsset(asset) else { return nil }
-        // Diagnostic (2026-11-30): a tile drawing the wrong photo would show up as
-        // an identifier that doesn't match the one asked for.
-        if phAsset.localIdentifier != asset.id {
-            Log.library.error("THUMB asked=\(LibraryDiagnostics.short(asset.id), privacy: .public) got=\(LibraryDiagnostics.short(phAsset.localIdentifier), privacy: .public)")
+        guard let phAsset = phAsset(asset) else {
+            Log.library.error("A photo in the list is no longer in the library, so it has no thumbnail")
+            return nil
         }
         let options = PHImageRequestOptions()
         options.deliveryMode = .opportunistic
@@ -174,7 +143,10 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
     }
 
     public func quickPreview(for asset: PhotoAsset, maxPixelSize: Int) async -> CGImage? {
-        guard let phAsset = phAsset(asset) else { return nil }
+        guard let phAsset = phAsset(asset) else {
+            Log.library.error("A photo being opened is no longer in the library")
+            return nil
+        }
         let options = PHImageRequestOptions()
         options.deliveryMode = .fastFormat
         options.isNetworkAccessAllowed = false
@@ -182,25 +154,64 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         return await requestImage(phAsset, size: size, contentMode: .aspectFit, options: options)
     }
 
+    /// One callback from Photos: what it handed over, and why it stopped.
+    private struct ImageDelivery: Sendable {
+        var image: CGImage?
+        /// A quick low-resolution stand-in; a better one is still coming.
+        var degraded = false
+        var errorDomain: String?
+        var errorCode = 0
+        var cancelled = false
+    }
+
     private func requestImage(_ asset: PHAsset, size: CGSize, contentMode: PHImageContentMode, options: PHImageRequestOptions) async -> CGImage? {
         let manager = imageManager
-        let stream = AsyncStream<CGImage?> { continuation in
+        let stream = AsyncStream<ImageDelivery> { continuation in
             let id = manager.requestImage(for: asset, targetSize: size, contentMode: contentMode, options: options) { image, info in
                 #if os(macOS)
                 let cgImage = image?.cgImage(forProposedRect: nil, context: nil, hints: nil)
                 #else
                 let cgImage = image?.cgImage
                 #endif
+                let failure = info?[PHImageErrorKey] as? NSError
                 let degraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
-                continuation.yield(cgImage)
-                if !degraded || info?[PHImageErrorKey] != nil || (info?[PHImageCancelledKey] as? Bool) == true {
-                    continuation.finish()
-                }
+                let cancelled = (info?[PHImageCancelledKey] as? Bool) ?? false
+                continuation.yield(ImageDelivery(
+                    image: cgImage, degraded: degraded,
+                    errorDomain: failure?.domain, errorCode: failure?.code ?? 0,
+                    cancelled: cancelled
+                ))
+                if !degraded || failure != nil || cancelled { continuation.finish() }
             }
             continuation.onTermination = { @Sendable _ in manager.cancelImageRequest(id) }
         }
+
         var best: CGImage?
-        for await image in stream where image != nil { best = image }
+        var bestIsAStandIn = false
+        var failure: (domain: String, code: Int)?
+        var cancelled = false
+        for await delivery in stream {
+            if let image = delivery.image {
+                best = image
+                bestIsAStandIn = delivery.degraded
+            }
+            if let domain = delivery.errorDomain { failure = (domain, delivery.errorCode) }
+            cancelled = cancelled || delivery.cancelled
+        }
+
+        // A tile that stays blank or stays blurry is a bug worth seeing in a
+        // problem report. Cancelling is ordinary: the photo scrolled away.
+        // Nothing here names a photo.
+        let wanted = Int(size.width.rounded())
+        if !cancelled {
+            if best == nil {
+                Log.library.error("No image at all for a \(wanted, privacy: .public) px request: \(failure?.domain ?? "no error given", privacy: .public) \(failure?.code ?? 0, privacy: .public)")
+            } else if let failure {
+                Log.library.error("Only a \(best?.width ?? 0, privacy: .public) px image for a \(wanted, privacy: .public) px request: \(failure.domain, privacy: .public) \(failure.code, privacy: .public)")
+            } else if bestIsAStandIn {
+                Log.library.error("Photos stopped at a \(best?.width ?? 0, privacy: .public) px stand-in for a \(wanted, privacy: .public) px request, with no error, so the tile stays blurry")
+            }
+        }
         return best
     }
 

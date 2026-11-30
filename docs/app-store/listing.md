@@ -275,3 +275,18 @@ Shared by iOS and the Mac, so the Mac-only bullets say so.
 • Fixed: on smaller iPhones the paste sheet could hide its Paste button.
 • Fixed: on the Mac, sliders now work with VoiceOver, and the photo's name in the toolbar is no longer cut off.
 ```
+
+## What's New (1.0.7)
+
+Shared by iOS and the Mac. The shake bullet says where shaking applies.
+
+```
+• Edit RAWs in a folder: add any folder from Files and edit the photos in it in place, with the same tools as your library. Each edit is saved next to the photo as a small .lightedit file, so it travels with the photo.
+• Send a folder's work onward: export edited copies to your library, to another folder or to share — or add the RAW itself to your library with its edit attached, so you can keep editing it there.
+• Match camera JPEG fits the tone and color sliders to the JPEG your camera made for that photo. It arrives as ordinary slider values, so you can dial it back or carry on from it.
+• Report a Problem: shake your iPhone or iPad, or open it from Settings; on the Mac it's in the Help menu. You see everything it collects and send it yourself, so the app still sends nothing on its own.
+• The tone curve now works in Display P3, so strong greens and teals keep their color instead of flattening out.
+• Fixed: a photo that is also in a shared album was listed twice in the library.
+• Fixed: a RAW opened from your library could fail to open, saying it got an unreadable copy.
+• Fixed: any change to your library reloaded every thumbnail on screen. Now only the photos that actually changed reload.
+```

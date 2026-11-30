@@ -61,13 +61,28 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
     /// comes back twice — once as yours, once as the shared copy — and the list
     /// shows it twice while Photos' own album shows it once. Photos from a shared
     /// album can't be edited anyway; photos synced from a Mac can.
-    private static let ownSources: PHAssetSourceType = [.typeUserLibrary, .typeiTunesSynced]
+    static let ownSources: PHAssetSourceType = [.typeUserLibrary, .typeiTunesSynced]
+    /// How far back "Recently Edited" looks.
+    static let recentlyEditedLimit = 500
+
+    /// What to ask Photos for: images, newest first, from the sources this
+    /// library owns. An empty `includeAssetSourceTypes` means every source, so
+    /// leaving it unset is what listed a shared album's copy as a second photo.
+    static func fetchOptions(for album: LibraryAlbum) -> PHFetchOptions {
+        let options = PHFetchOptions()
+        options.includeAssetSourceTypes = ownSources
+        options.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
+        if case .recentlyEdited = album {
+            options.sortDescriptors = [NSSortDescriptor(key: "modificationDate", ascending: false)]
+            options.fetchLimit = recentlyEditedLimit
+        } else {
+            options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        }
+        return options
+    }
 
     public func assets(in album: LibraryAlbum) async -> AssetList {
-        let options = PHFetchOptions()
-        options.includeAssetSourceTypes = Self.ownSources
-        options.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
-        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        let options = Self.fetchOptions(for: album)
         let result: PHFetchResult<PHAsset>
         switch album {
         case .raw:
@@ -77,8 +92,6 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         case .favorites:
             result = fetch(smartAlbum: .smartAlbumFavorites, options: options)
         case .recentlyEdited:
-            options.sortDescriptors = [NSSortDescriptor(key: "modificationDate", ascending: false)]
-            options.fetchLimit = 500
             let recent = PHAsset.fetchAssets(with: options)
             var edited: [PhotoAsset] = []
             recent.enumerateObjects { asset, _, _ in

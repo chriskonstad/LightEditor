@@ -70,7 +70,7 @@ final class AppStoreScreenshotTests: XCTestCase {
             // The preset, parameters, tab and scroll are applied once it's ready; then
             // the full-quality render replaces the quick one.
             Thread.sleep(forTimeInterval: 5)
-            let screenshot = XCUIScreen.main.screenshot()
+            let screenshot = Self.activeScreenshot()
             let attachment = XCTAttachment(screenshot: screenshot)
             attachment.name = shot.name
             attachment.lifetime = .keepAlways
@@ -80,13 +80,34 @@ final class AppStoreScreenshotTests: XCTestCase {
         }
     }
 
+    /// A foldable has more than one screen, and `XCUIScreen.main` is not always the
+    /// one in use: on an unfolded Duo it captured the dark outer screen, 2034 x 1398
+    /// of solid black, instead of the 2853 x 2007 the photo was on. Take the biggest
+    /// screen, which is the one an unfolded device is showing.
+    private static func activeScreenshot() -> XCUIScreenshot {
+        let screens = XCUIScreen.screens
+        guard screens.count > 1 else { return XCUIScreen.main.screenshot() }
+        let shots = screens.map { $0.screenshot() }
+        return shots.max { a, b in
+            let (x, y) = (a.image.size, b.image.size)
+            return x.width * x.height < y.width * y.height
+        } ?? XCUIScreen.main.screenshot()
+    }
+
     /// The screenshot as PNG with its pixels upright. In landscape, XCUITest's own PNG
     /// stores portrait pixels plus an orientation tag, which App Store Connect may ignore.
     private static func uprightPNG(_ image: UIImage) -> Data {
+        // Draw at an exact pixel size. Points times scale can land on a half pixel
+        // (2852.5 on an unfolded Duo), and rendering by points drops it, leaving a
+        // screenshot a pixel short of the size the store asks for.
+        let pixels = CGSize(
+            width: (image.size.width * image.scale).rounded(),
+            height: (image.size.height * image.scale).rounded()
+        )
         let format = UIGraphicsImageRendererFormat()
-        format.scale = image.scale
-        return UIGraphicsImageRenderer(size: image.size, format: format).pngData { _ in
-            image.draw(in: CGRect(origin: .zero, size: image.size))
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: pixels, format: format).pngData { _ in
+            image.draw(in: CGRect(origin: .zero, size: pixels))
         }
     }
 }

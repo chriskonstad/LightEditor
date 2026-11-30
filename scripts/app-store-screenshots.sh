@@ -77,9 +77,23 @@ if (( ios )); then
         destinations+=(-destination "id=$udid")
     done
     if (( duo )); then
+        # Nothing scriptable unfolds the Duo: simctl has no pose command, and
+        # Device Hub's Open pose button can only be reached through Accessibility,
+        # which a terminal usually isn't granted. So ask, then watch the screen
+        # size instead of waiting on Return — the unfolded screen is much wider,
+        # and this way the run carries on by itself whenever the button is pressed.
         open -a DeviceHub --args -CurrentDeviceUDID ${udids[iPhone Duo]} 2>/dev/null || open -a DeviceHub
-        echo "In Device Hub, unfold \"LightEditor UITest iPhone Duo · slot ${sim_slots[3]}\" with the Open pose button, then press Return."
-        read -r
+        echo "In Device Hub, unfold \"LightEditor UITest iPhone Duo · slot ${sim_slots[3]}\" with the Open pose button. Waiting…"
+        unfolded=0
+        for attempt in {1..120}; do
+            shot=$work/duo-pose.png
+            if xcrun simctl io ${udids[iPhone Duo]} screenshot $shot >/dev/null 2>&1; then
+                width=$(sips -g pixelWidth $shot 2>/dev/null | awk '/pixelWidth/ {print $2}')
+                if [[ -n $width ]] && (( width >= 1800 )); then unfolded=1; echo "Unfolded ($width px wide)."; break; fi
+            fi
+            sleep 5
+        done
+        (( unfolded )) || { echo "The Duo never unfolded (10 minutes). Capturing the others." >&2; devices=(${devices[1,2]}); folders=(${folders[1,2]}); destinations=(${destinations[1,4]}); }
     fi
 
     echo "Capturing on: ${(j:, :)devices}"

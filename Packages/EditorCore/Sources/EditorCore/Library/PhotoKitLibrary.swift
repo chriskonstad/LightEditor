@@ -106,7 +106,11 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         guard let phAsset = phAsset(asset) else { return "missing" }
         let resources = PHAssetResource.assetResources(for: phAsset)
         let names = resources.filter { [.photo, .alternatePhoto].contains($0.type) }.compactMap(\.filename)
-        return names.isEmpty ? (resources.compactMap(\.filename).first ?? "?") : names.joined(separator: "+")
+        let name = names.isEmpty ? (resources.compactMap(\.filename).first ?? "?") : names.joined(separator: "+")
+        // Two frames of one burst share a burst identifier, and look alike in a
+        // thumbnail: that would explain "duplicates" the library doesn't have.
+        let burst = phAsset.burstIdentifier.map { " burst=\(LibraryDiagnostics.short($0))" } ?? ""
+        return "\(name)\(burst) sub=\(phAsset.mediaSubtypes.rawValue)"
     }
 
     static func makeAsset(_ asset: PHAsset) -> PhotoAsset {

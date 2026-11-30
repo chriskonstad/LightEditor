@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Logs what the photo list really holds, so a problem report can settle where a
@@ -52,6 +53,24 @@ public enum LibraryDiagnostics {
         let distinct = Set(albums.map(\.id)).count
         let titles = albums.map(\.title).joined(separator: " | ")
         Log.library.notice("ALBUMS \(library.displayName, privacy: .public) count=\(albums.count, privacy: .public) distinct=\(distinct, privacy: .public) titles=\(titles, privacy: .public)")
+    }
+
+    /// A 4×4 grey sketch of a thumbnail, as hex. Two tiles drawing one photo give
+    /// the same string; two frames of a burst give nearly the same one; unrelated
+    /// photos look nothing alike. It tells "the grid drew this photo twice" apart
+    /// from "these are two photos that look the same".
+    public static func sketch(_ image: CGImage?) -> String {
+        guard let image else { return "-" }
+        var pixels = [UInt8](repeating: 0, count: 16)
+        guard let space = CGColorSpace(name: CGColorSpace.linearGray),
+              let context = CGContext(
+                data: &pixels, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 4,
+                space: space, bitmapInfo: CGImageAlphaInfo.none.rawValue
+              )
+        else { return "?" }
+        context.interpolationQuality = .medium
+        context.draw(image, in: CGRect(x: 0, y: 0, width: 4, height: 4))
+        return pixels.map { String(format: "%02x", $0) }.joined()
     }
 
     /// Seconds since 2001 with milliseconds: short, sortable, and comparable

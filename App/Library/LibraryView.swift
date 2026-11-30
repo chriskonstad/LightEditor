@@ -39,7 +39,7 @@ struct AssetThumbnail: View {
             // drawing. Two tiles reporting one identifier means the list holds it
             // twice; a tile that never reports means it's still showing the photo
             // that was at its place before.
-            Log.library.notice("TILE \(place, privacy: .public) id=\(LibraryDiagnostics.short(asset.id), privacy: .public) modified=\(LibraryDiagnostics.stamp(asset.modificationDate), privacy: .public) image=\(fetched?.width ?? 0, privacy: .public)x\(fetched?.height ?? 0, privacy: .public)")
+            Log.library.notice("TILE \(place, privacy: .public) id=\(LibraryDiagnostics.short(asset.id), privacy: .public) modified=\(LibraryDiagnostics.stamp(asset.modificationDate), privacy: .public) image=\(fetched?.width ?? 0, privacy: .public)x\(fetched?.height ?? 0, privacy: .public) sketch=\(LibraryDiagnostics.sketch(fetched), privacy: .public)")
         }
     }
 }

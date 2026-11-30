@@ -15,6 +15,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
+source scripts/lib/simulators.sh
 
 ios=1 mac=1 build=1 duo=0
 while (( $# )); do
@@ -33,8 +34,9 @@ out=$root/build/screenshots
 photos=(Fixtures/DSCF2030.raf Fixtures/DSC04921.ARW)
 # Simulators read and write here, not in the repo: it's usually in ~/Desktop, which macOS
 # guards with a prompt a simulator waits on silently.
-work=/private/tmp/LightEditorUITests-shots
+work=/private/tmp/LightEditorUITests-shots-$$
 rm -rf $work && mkdir -p $work
+sims_on_exit "rm -rf $work"
 
 if (( ios )); then
     devices=("iPhone 18 Pro Max" "iPad Pro 13-inch (M5)")
@@ -47,13 +49,8 @@ if (( ios )); then
     mkdir -p $library && cp -c $photos $library/
 
     typeset -A udids
-    cleanup() {
-        for udid in ${(v)udids}; do
-            xcrun simctl shutdown $udid >/dev/null 2>&1 || true
-            xcrun simctl delete $udid >/dev/null 2>&1 || true
-        done
-    }
-    trap cleanup EXIT
+    # The status bar override stays with a pool simulator unless cleared.
+    sims_on_exit 'for udid in ${(v)udids}; do xcrun simctl status_bar $udid clear >/dev/null 2>&1; done'
 
     if (( build )); then
         echo "Building for testing…"
@@ -67,26 +64,21 @@ if (( ios )); then
     fi
 
     destinations=()
-    for device in $devices; do
-        runtime=$(xcrun simctl list runtimes -j | python3 -c "
-import json, sys
-device = sys.argv[1]
-runtimes = [r for r in json.load(sys.stdin)['runtimes']
-            if r['platform'] == 'iOS' and r['isAvailable'] and any(t['name'] == device for t in r['supportedDeviceTypes'])]
-print(max(runtimes, key=lambda r: [int(p) for p in r['version'].split('.')])['identifier'] if runtimes else '')
-" "$device")
-        [[ -n $runtime ]] || { echo "No iOS runtime supports \"$device\"" >&2; exit 1; }
-        udid=$(xcrun simctl create "LightEditor UITest $device" "$device" "$runtime")
+    # One simulator per device, all at once, from the machine-wide pool (waits its turn).
+    sims_lease ${#devices} ${#devices} "$(sims_label app-store-screenshots)"
+    (( ${#sim_slots} == ${#devices} )) || { echo "Needs ${#devices} simulator slots; LIGHTEDITOR_SIM_SLOTS allows ${#sim_slots}" >&2; exit 1; }
+    for i in {1..${#devices}}; do
+        device=${devices[$i]}
+        udid=$(sims_device "$device" ${sim_slots[$i]})
         udids[$device]=$udid
-        xcrun simctl boot $udid
-        xcrun simctl bootstatus $udid >/dev/null
+        sims_boot $udid >/dev/null
         xcrun simctl status_bar $udid override --time 9:41 --batteryState charged --batteryLevel 100 \
             --cellularBars 4 --wifiBars 3 --dataNetwork wifi
         destinations+=(-destination "id=$udid")
     done
     if (( duo )); then
         open -a DeviceHub --args -CurrentDeviceUDID ${udids[iPhone Duo]} 2>/dev/null || open -a DeviceHub
-        echo "In Device Hub, unfold \"LightEditor UITest iPhone Duo\" with the Open pose button, then press Return."
+        echo "In Device Hub, unfold \"LightEditor UITest iPhone Duo · slot ${sim_slots[3]}\" with the Open pose button, then press Return."
         read -r
     fi
 

@@ -6,6 +6,8 @@
 #   scripts/test-checkers.sh              EditorBehaviorTests, InterruptionTests, FeatureTourTests
 #   scripts/test-checkers.sh --no-build   reuse the last UI test build
 #
+# The simulator comes from the machine-wide pool (scripts/lib/simpool.py).
+#
 # Both checkers report to the system log (see UITestConfig.makeApp); this script
 # reads the app's reports from the simulator's log afterwards and fails on any.
 # First it launches the app with -DebugCheckerViolation, which breaks both rules
@@ -14,12 +16,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
+source scripts/lib/simulators.sh
 
 build=1 device="iPhone 18 Pro"
 while (( $# )); do
     case $1 in
         --no-build) build=0 ;;
-        -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
         *) echo "Unknown option $1" >&2; exit 2 ;;
     esac
     shift
@@ -30,8 +33,10 @@ out=$root/build/checkers
 rm -rf $out && mkdir -p $out
 # What simulators read and write stays in /private/tmp (the repo is usually in
 # ~/Desktop, which macOS guards with a prompt a simulator waits on silently).
-tmp=/private/tmp/LightEditorUITests-checkers
+# One folder per run: runs from other worktrees go on at the same time.
+tmp=/private/tmp/LightEditorUITests-checkers-$$
 rm -rf $tmp && mkdir -p $tmp/library $tmp/fixtures $tmp/output
+sims_on_exit "rm -rf $tmp"
 library=$tmp/library
 cp -c Fixtures/DSC04921.ARW Fixtures/DSCF2763.jpg $library/
 cp -c Fixtures/DSC04921.ARW Fixtures/DSCF2030.raf UITests/Fixtures/watermark-logo.svg $tmp/fixtures/
@@ -52,18 +57,10 @@ if (( build )); then
     (( rc == 0 )) || { grep -E "error:" $out/build.log | head -20; echo "Build failed ($out/build.log)" >&2; exit 1; }
 fi
 
-runtime=$(xcrun simctl list runtimes -j | python3 -c "
-import json, sys
-device = sys.argv[1]
-runtimes = [r for r in json.load(sys.stdin)['runtimes']
-            if r['platform'] == 'iOS' and r['isAvailable'] and any(t['name'] == device for t in r['supportedDeviceTypes'])]
-print(max(runtimes, key=lambda r: [int(p) for p in r['version'].split('.')])['identifier'] if runtimes else '')
-" "$device")
-[[ -n $runtime ]] || { echo "No iOS runtime supports \"$device\"" >&2; exit 1; }
-udid=$(xcrun simctl create "LightEditor UITest checkers" "$device" "$runtime")
-trap 'xcrun simctl shutdown $udid >/dev/null 2>&1; xcrun simctl delete $udid >/dev/null 2>&1' EXIT
-xcrun simctl boot $udid
-xcrun simctl bootstatus $udid >/dev/null
+# A simulator from the machine-wide pool (waits its turn), shut down however this ends.
+sims_lease 1 1 "$(sims_label test-checkers)"
+udid=$(sims_device "$device" ${sim_slots[1]})
+sims_boot $udid >/dev/null
 
 # The app's checker reports since a moment, one per line.
 reports() {

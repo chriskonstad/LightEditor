@@ -279,9 +279,24 @@ final class EditorModel: Identifiable {
         } catch is CancellationError {
             return
         } catch {
+            if await refetchUnreadableOriginal(after: error) { return }
             Log.editor.error("Couldn't open the photo: \(String(describing: error), privacy: .public)")
             phase = .failed(error.localizedDescription)
         }
+    }
+
+    /// Whether the original has been fetched again from the library this session.
+    private var refetchedOriginal = false
+
+    /// Issue #3: a local copy of the original that won't decode is thrown away and
+    /// the photo opened again, once, which fetches a fresh copy from the library.
+    /// Returns whether it did.
+    private func refetchUnreadableOriginal(after error: any Error) async -> Bool {
+        guard case DecodeError.unreadable = error, !refetchedOriginal, session?.original.isRemote != true else { return false }
+        refetchedOriginal = true
+        await app.library.discardLocalCopy(of: asset)
+        await open()
+        return true
     }
 
     private static func embeddedPreview(_ url: URL) async -> SendableImage? {
@@ -337,9 +352,11 @@ final class EditorModel: Identifiable {
             } catch is CancellationError {
                 job.cancel()
             } catch {
+                guard let self else { return }
+                if initial, await self.refetchUnreadableOriginal(after: error) { return }
                 Log.editor.error("Decode failed: \(String(describing: error), privacy: .public)")
-                self?.phase = .failed(error.localizedDescription)
-                self?.isRedecoding = false
+                self.phase = .failed(error.localizedDescription)
+                self.isRedecoding = false
             }
         }
         decodeTask = task
@@ -973,6 +990,45 @@ final class EditorModel: Identifiable {
     /// The built-in look the camera used, to badge its tile.
     var cameraLookTile: Preset.ID? { info?.cameraLookTile }
 
+    // MARK: Match camera JPEG
+
+    private(set) var isMatchingCamera = false
+
+    /// Whether there's a camera JPEG to match: a RAW whose file is on this device.
+    var canMatchCamera: Bool {
+        guard let session, info?.isRAW == true else { return false }
+        return !session.original.isRemote
+    }
+
+    /// Fits the tone and color sliders to the camera's own JPEG (`CameraMatch`) and
+    /// applies the result like a preset, so Amount and undo work as usual.
+    func matchCameraJPEG() {
+        guard let session, let decoded = base, !isMatchingCamera else { return }
+        isMatchingCamera = true
+        let url = session.original.url
+        let recipe = presetBase ?? self.recipe
+        let start = cameraLook
+        var gradeInputs = GradeInputs(defaults: defaults, luts: app.lutStore, aiMasks: aiStore)
+        gradeInputs.inpaints = inpaintStore
+        let inputs = gradeInputs
+        let image = UncheckedImage(decoded.image)
+        let task = app.jobs.run("Matching the camera JPEG", detail: filename) { reporter in
+            guard let camera = CameraMatch.cameraJPEG(url) else { throw CameraMatch.MatchError.noCameraJPEG }
+            return try CameraMatch.fit(recipe: recipe, base: image.image, reference: camera, start: start, inputs: inputs) {
+                reporter.progress($0)
+            }
+        }
+        Task {
+            defer { isMatchingCamera = false }
+            do {
+                apply(try await task.value.preset)
+            } catch is CancellationError {
+            } catch {
+                app.showToast(error.localizedDescription)
+            }
+        }
+    }
+
     // MARK: Copy, paste, presets
 
     func copyEdits() {
@@ -1132,7 +1188,7 @@ final class EditorModel: Identifiable {
             }
             let data = try await Exporter.render(
                 // The image saved to Photos shows the look, without border or watermark.
-                source: session.original, recipe: recipe.look, luts: luts, options: recipe.photosCopy().exportOptions(), priority: priority,
+                source: session.original, recipe: recipe.look, luts: luts, options: library.savedImageOptions(for: recipe, format: .heic), priority: priority,
                 queued: { reporter.progress(nil, detail: "\(filename) · waiting for earlier saves") }
             ) {
                 reporter.progress($0 * 0.9, detail: filename)
@@ -1173,12 +1229,13 @@ final class EditorModel: Identifiable {
         }
     }
 
-    /// Renders an export and adds it to the library as a new photo, as one job.
+    /// Renders an export and adds it to Photos as a new photo, as one job. For a photo
+    /// in a folder in Files, Photos is still where it goes: nothing is added to the folder.
     func saveExportToLibrary(_ options: ExportOptions) {
         guard let session else { return }
         let recipe = self.recipe
         let luts = app.lutStore
-        let library = app.library
+        let library = app.photosLibrary
         let baseName = (filename as NSString).deletingPathExtension
         let background = BackgroundActivity.begin("Exporting")
         let remote = app.remoteLibrary, lutFiles = recipe.lutFiles(from: luts)
@@ -1193,6 +1250,26 @@ final class EditorModel: Identifiable {
             }
             try await library.addPhoto(fileAt: url)
             try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    /// Adds the photo open from a folder in Files to Photos with this edit, so it
+    /// stays editable there. The file and its sidecar stay where they are.
+    func addToPhotosEditable() {
+        guard let session, let folder = app.filesLibrary, let photos = app.photosLibrary as? any EditablePhotoImport else { return }
+        let recipe = self.recipe
+        let luts = app.lutStore
+        let companion = folder.companionURL(for: session.asset)
+        let background = BackgroundActivity.begin("Exporting")
+        app.jobs.run("Adding to \(photos.displayName)", detail: filename, photos: 1) { reporter in
+            defer { background.end() }
+            // The image Photos shows is the look, without border or watermark.
+            let data = try await Exporter.render(
+                source: session.original, recipe: recipe.look, luts: luts,
+                options: photos.savedImageOptions(for: recipe, format: .heic), priority: .soon,
+                progress: { reporter.progress($0 * 0.9) }
+            )
+            try await photos.addEditablePhoto(original: session.original.url, companion: companion, recipe: recipe, rendered: data, format: .heic)
         }
     }
 

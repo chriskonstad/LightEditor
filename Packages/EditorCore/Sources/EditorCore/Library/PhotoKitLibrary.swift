@@ -200,10 +200,18 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         return (chosen, chosen.filename ?? "Photo")
     }
 
+    /// Cached originals are named "<local identifier, / as _>-<filename>".
+    private static func cachePrefix(_ localIdentifier: String) -> String {
+        localIdentifier.replacingOccurrences(of: "/", with: "_") + "-"
+    }
+
+    public func discardLocalCopy(of asset: PhotoAsset) async {
+        await Self.originals.discard(prefix: Self.cachePrefix(asset.id))
+    }
+
     private func download(_ resource: PHAssetResource, asset: PHAsset, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
-        let safeID = asset.localIdentifier.replacingOccurrences(of: "/", with: "_")
         let box = UncheckedBox(resource)
-        return try await Self.originals.file(named: "\(safeID)-\(resource.filename ?? "original")") { destination in
+        return try await Self.originals.file(named: Self.cachePrefix(asset.localIdentifier) + (resource.filename ?? "original")) { destination in
             let options = PHAssetResourceRequestOptions()
             options.isNetworkAccessAllowed = true
             options.progressHandler = { value in progress(value) }
@@ -283,18 +291,36 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         }
     }
 
+    /// Adds a file as a new photo. Needs only permission to add photos, so someone
+    /// who edits in Files can save edited copies without giving access to their library.
     public func addPhoto(fileAt url: URL, rawAlternate: URL?) async throws {
+        try await Self.ensureAccess(.addOnly)
         try await PHPhotoLibrary.shared().performChanges {
-            let request = PHAssetCreationRequest.forAsset()
-            let options = PHAssetResourceCreationOptions()
-            options.originalFilename = url.lastPathComponent
-            request.addResource(with: .photo, fileURL: url, options: options)
-            if let rawAlternate {
-                let rawOptions = PHAssetResourceCreationOptions()
-                rawOptions.originalFilename = rawAlternate.lastPathComponent
-                request.addResource(with: .alternatePhoto, fileURL: rawAlternate, options: rawOptions)
-            }
+            Self.creationRequest(primary: url, rawAlternate: rawAlternate)
         }
+    }
+
+    @discardableResult
+    private static func creationRequest(primary: URL, rawAlternate: URL?) -> PHAssetCreationRequest {
+        let request = PHAssetCreationRequest.forAsset()
+        let options = PHAssetResourceCreationOptions()
+        options.originalFilename = primary.lastPathComponent
+        request.addResource(with: .photo, fileURL: primary, options: options)
+        if let rawAlternate {
+            let rawOptions = PHAssetResourceCreationOptions()
+            rawOptions.originalFilename = rawAlternate.lastPathComponent
+            request.addResource(with: .alternatePhoto, fileURL: rawAlternate, options: rawOptions)
+        }
+        return request
+    }
+
+    /// Asks for access when it hasn't been decided; full access covers adding.
+    private static func ensureAccess(_ level: PHAccessLevel) async throws {
+        let full = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        if full == .authorized || full == .limited { return }
+        var status = PHPhotoLibrary.authorizationStatus(for: level)
+        if status == .notDetermined { status = await PHPhotoLibrary.requestAuthorization(for: level) }
+        guard status == .authorized || status == .limited else { throw LibraryError.notAuthorized }
     }
 
     public func changes() -> AsyncStream<Void> {
@@ -333,5 +359,37 @@ extension PhotoKitLibrary: SharedPhotoLookup {
             candidates.append(HandoffCandidate(asset: Self.makeAsset(asset), filenames: names))
         }
         return candidates
+    }
+}
+
+extension PhotoKitLibrary: EditablePhotoImport {
+    /// A new asset with the file as its original and our edit already applied, in one
+    /// change (`PHContentEditingOutput(placeholderForCreatedAsset:)`), so Photos shows
+    /// the edit and LightEditor reopens it like any of its edits. A RAW+JPEG pair goes
+    /// in as the camera app adds it: JPEG as the photo, RAW as the alternate.
+    public func addEditablePhoto(original: URL, companion: URL?, recipe: Recipe, rendered: Data, format: ExportFormat) async throws {
+        try await Self.ensureAccess(.readWrite)
+        let adjustment = PHAdjustmentData(formatIdentifier: AdjustmentFormat.identifier, formatVersion: AdjustmentFormat.version, data: try AdjustmentFormat.encode(recipe))
+        let failure = Mutex<(any Error)?>(nil)
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                let request = companion.map { Self.creationRequest(primary: $0, rawAlternate: original) }
+                    ?? Self.creationRequest(primary: original, rawAlternate: nil)
+                guard let placeholder = request.placeholderForCreatedAsset else { return }
+                let output = PHContentEditingOutput(placeholderForCreatedAsset: placeholder)
+                output.adjustmentData = adjustment
+                let type: UTType = output.supportedRenderedContentTypes.contains(format.utType) ? format.utType : (output.defaultRenderedContentType ?? .jpeg)
+                do {
+                    try rendered.write(to: try output.renderedContentURL(for: type), options: .atomic)
+                    request.contentEditingOutput = output
+                } catch {
+                    failure.withLock { $0 = error }
+                }
+            }
+        } catch {
+            throw LibraryError.saveFailed(error.localizedDescription)
+        }
+        // The photo was added either way; without the rendered image, it's unedited.
+        if let error = failure.withLock({ $0 }) { throw LibraryError.saveFailed("The photo was added without its edit: \(error.localizedDescription)") }
     }
 }

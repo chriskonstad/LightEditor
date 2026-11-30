@@ -148,6 +148,9 @@ public protocol PhotoLibrary: AnyObject, Sendable {
     func quickPreview(for asset: PhotoAsset, maxPixelSize: Int) async -> CGImage?
     /// Fetches the original (downloading it from iCloud if needed) and the stored edit.
     func beginEditing(_ asset: PhotoAsset, progress: @escaping @Sendable (Double) -> Void) async throws -> EditingSession
+    /// Forgets any local copy of the asset's original, so the next `beginEditing`
+    /// fetches it again: for a copy that turned out not to decode.
+    func discardLocalCopy(of asset: PhotoAsset) async
     /// Reads only the stored edit, for bulk edits that build on it.
     func storedEdit(for asset: PhotoAsset) async -> StoredEdit
     /// Saves a non-destructive edit: the rendered image plus the recipe as adjustment data.
@@ -163,14 +166,32 @@ public protocol PhotoLibrary: AnyObject, Sendable {
     /// The size in bytes of the image saved with the asset's edit, when it's on this
     /// device; nil when there's no edit or it isn't known.
     func savedImageBytes(for asset: PhotoAsset) async -> Int?
+    /// How to render the image saved with an edit. Photos shows it in place of the
+    /// original, so by default it follows the photo's saved image size (`PhotosCopy`);
+    /// a folder in Files only needs a preview for its grid.
+    func savedImageOptions(for recipe: Recipe, format: ExportFormat) -> ExportOptions
 }
 
 extension PhotoLibrary {
+    public func discardLocalCopy(of asset: PhotoAsset) async {}
+
     public func addPhoto(fileAt url: URL) async throws {
         try await addPhoto(fileAt: url, rawAlternate: nil)
     }
 
     public func savedImageBytes(for asset: PhotoAsset) async -> Int? { nil }
+
+    public func savedImageOptions(for recipe: Recipe, format: ExportFormat) -> ExportOptions {
+        recipe.photosCopy().exportOptions(format: format)
+    }
+}
+
+/// A library that can take a photo with an edit attached, as a new photo that stays
+/// editable: Photos, for a photo edited in a folder in Files.
+public protocol EditablePhotoImport: PhotoLibrary {
+    /// Adds `original` (with `companion`, the JPEG of a RAW+JPEG pair) as one new
+    /// photo, with `recipe` as its edit and `rendered` as the image it shows.
+    func addEditablePhoto(original: URL, companion: URL?, recipe: Recipe, rendered: Data, format: ExportFormat) async throws
 }
 
 /// Imports camera files, pairing RAW+JPEG shots that share a base name.

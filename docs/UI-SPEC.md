@@ -114,7 +114,7 @@ From top to bottom:
      - Fujifilm film simulations.
      - My presets, plus "Import…". Saving a preset ("New preset") takes the look only: never Crop, Detail, the saved image size, or the border and watermark.
 
-     There is also an Amount slider. When a Fuji photo records the film simulation it was shot with, a "Shot as Classic Chrome · Apply" banner tops the tab, and that tile carries a camera badge.
+     There is also an Amount slider. When a Fuji photo records the film simulation it was shot with, a "Shot as Classic Chrome · Apply" banner tops the tab, and that tile carries a camera badge. Below it, for any RAW on this device, "Match camera JPEG" fits the Light, Color and grading sliders to the camera's own JPEG (a job in the tray, with a spinner on the row while it runs) and applies the result like a preset, "Camera JPEG match", with the Amount slider.
 6. **Bottom bar:** Copy edits · Crop · Undo · Export (accent).
 
 **Retouch mode** (the Retouch button in the bottom bar or view bar) keeps the zoom (see "Zoom"). One finger paints (a tap on a spot selects it); two fingers pinch to zoom and drag to pan, and a second finger cancels a stroke in progress. The brush stays the same size on screen, so zooming in paints finer. It replaces the tabs with:
@@ -216,6 +216,21 @@ The side-by-side workspace (filmstrip, photo with view bar, inspector) needs abo
 - **iPhone and iPad:** Share › Edit in LightEditor opens the photo's original in the editor.
 - **Mac:** Share › Edit in LightEditor, or Image › Edit With › LightEditor (also Finder's Open With), opens the library photo in the editor. The edit saves to the library photo as usual; the file Photos hands over isn't changed.
 - A photo with no capture date can't be matched: a toast (Mac) or the extension's card says to open it from LightEditor instead.
+
+## Folders in Files (M5)
+
+- **Library picker** (iPhone: the album menu; iPad and Mac: the sidebar): **Photos** with its albums, then **Folders**, listing each added folder by name with its location ("iCloud Drive", "On My iPhone", "SD Card", a share's name), then "Add Folder…". A folder's albums are All Photos, RAW, Recently Edited and its subfolders.
+- A folder that can't be reached (a drive that isn't plugged in) is dimmed with "Not available"; tapping it explains why and offers Locate… and Remove. Swipe or right-click › Remove Folder forgets it, and never deletes anything.
+- Grid tiles that aren't downloaded yet show a small cloud badge. Opening one downloads it as a job ("Downloading DSC01234.ARW").
+- A folder that can't be written (some SD cards and shares) can be browsed and exported from, but leaving an edited photo shows the save's error in the job tray: "… can't be changed, so the edit can't be saved next to the photo."
+- Import is disabled while a folder is the library; files are managed in Files.
+- The first-run Photos access screen also offers "Edit RAWs in a Folder…" and the folders added before, so Files works without Photos access.
+- A photo opened with a Lightroom edit toasts "Started from the Lightroom edit · 3 settings skipped".
+- **Export sheet** (one photo or a selection, from any library): Format, Size and Quality as now, then:
+  - **Save to Photos** (an edited copy), **Save to Files…** (one photo) or **Save N Photos to a Folder…** (a selection), **Export to Share…**
+  - For a photo in a folder: **Add to Photos, editable**, footer "Adds the RAW with this edit to Photos, where you can keep editing it. The file here stays as it is."
+  - A footer under the copies: "Only the edited photo is shared, never the RAW or its edit."
+- In Select mode the selection bar gains **Export** (the same sheet, for N photos).
 
 ## Report a Problem
 

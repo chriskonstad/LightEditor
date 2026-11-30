@@ -45,6 +45,8 @@ struct LibraryView: View {
     @State private var adjusting = false
     @State private var presetPicking = false
     @State private var importing = false
+    @State private var addingFolder = false
+    @State private var exporting = false
     @State private var showingDevices = false
     @State private var showingSettings = false
 
@@ -81,7 +83,9 @@ struct LibraryView: View {
                 }
             }
             if app.assets.count == 0 {
-                ContentUnavailableView("No photos", systemImage: "photo.on.rectangle", description: Text("Import RAW photos into \(app.library.displayName) to edit them here."))
+                ContentUnavailableView("No photos", systemImage: "photo.on.rectangle", description: Text(app.filesLibrary != nil
+                    ? "Add RAW photos to “\(app.library.displayName)” in the Files app to edit them here."
+                    : "Import RAW photos into \(app.library.displayName) to edit them here."))
                     .padding(.top, 80)
             }
         }
@@ -117,6 +121,17 @@ struct LibraryView: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result, !urls.isEmpty { app.importFiles(urls) }
         }
+        .background {
+            // A second importer, on its own view: SwiftUI honors one per view.
+            Color.clear.fileImporter(isPresented: $addingFolder, allowedContentTypes: [.folder]) { result in
+                if case .success(let url) = result { app.addFolder(url) }
+            }
+        }
+        .sheet(isPresented: $exporting) {
+            BulkExportSheet(app: app, assets: selectedAssets) { endSelection() }
+                .frame(minWidth: 420, minHeight: 520)
+        }
+        .onChange(of: app.addFolderRequested) { if app.addFolderRequested { app.addFolderRequested = false; addingFolder = true } }
         .confirmationDialog("Apply preset", isPresented: $presetPicking) {
             Button("Each photo’s camera look") {
                 app.bulkApply(.cameraLook(amount: 1), to: selectedAssets, label: "Applying camera looks to \(selection.count) photos")
@@ -225,8 +240,9 @@ struct LibraryView: View {
                     .accessibilityIdentifier("library.devices")
             }
             ToolbarItem(placement: .primaryAction) {
+                // Folders are managed in Files; nothing is copied into them.
                 Button("Import", systemImage: "square.and.arrow.down.on.square") { importing = true }
-                    .disabled(app.remoteLibrary != nil)
+                    .disabled(app.remoteLibrary != nil || app.filesLibrary != nil)
                     .accessibilityIdentifier("library.import")
             }
             ToolbarItem(placement: .primaryAction) {
@@ -242,6 +258,11 @@ struct LibraryView: View {
             Picker("Album", selection: $app.album) {
                 ForEach(app.albums) { album in
                     Label(album.title, systemImage: album.systemImage).tag(album)
+                }
+            }
+            if app.remoteLibrary == nil {
+                Section("Libraries") {
+                    LibraryChoices(app: app) { addingFolder = true }
                 }
             }
         } label: {
@@ -260,6 +281,9 @@ struct LibraryView: View {
                 .accessibilityIdentifier("library.adjust")
             Button("Preset", systemImage: "camera.filters") { presetPicking = true }
                 .disabled(selection.isEmpty)
+            Button("Export", systemImage: "square.and.arrow.up") { exporting = true }
+                .disabled(selection.isEmpty)
+                .accessibilityIdentifier("library.export")
             Spacer()
             Button("Reset", systemImage: "arrow.counterclockwise", role: .destructive) {
                 app.bulkApply(.reset, to: selectedAssets, label: "Resetting \(selection.count) photos")
@@ -278,6 +302,7 @@ struct AccessView: View {
     let app: AppModel
     @State private var showingDevices = false
     @State private var showingSettings = false
+    @State private var addingFolder = false
 
     var body: some View {
         VStack(spacing: 20) {
@@ -299,6 +324,11 @@ struct AccessView: View {
             }
             Button("Edit Photos on Another Device…", systemImage: "ipad.and.iphone") { showingDevices = true }
                 .accessibilityIdentifier("access.devices")
+            Button("Edit RAWs in a Folder…", systemImage: "folder") { addingFolder = true }
+                .accessibilityIdentifier("access.addFolder")
+            ForEach(app.locations) { location in
+                Button("Open “\(location.name)”", systemImage: "folder") { app.open(location) }
+            }
             Button("About and Licenses") { showingSettings = true }
                 .font(.footnote)
                 .foregroundStyle(Theme.textSecondary)
@@ -306,8 +336,156 @@ struct AccessView: View {
         }
         .sheet(isPresented: $showingDevices) { DevicesSheet(remote: app.remote) }
         .sheet(isPresented: $showingSettings) { SettingsSheet() }
+        .fileImporter(isPresented: $addingFolder, allowedContentTypes: [.folder]) { result in
+            if case .success(let url) = result { app.addFolder(url) }
+        }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.ground)
     }
 }
+
+/// Photos and the folders added from Files, to switch the library, plus Add Folder.
+/// Used in the iPhone and iPad album menu and the Mac sidebar.
+struct LibraryChoices: View {
+    let app: AppModel
+    let addFolder: () -> Void
+
+    var body: some View {
+        Button {
+            if app.filesLibrary != nil { app.useLocalLibrary() }
+        } label: {
+            Label(app.photosLibrary.displayName, systemImage: app.filesLibrary == nil ? "checkmark" : "photo.on.rectangle")
+        }
+        .accessibilityIdentifier("library.usePhotos")
+        ForEach(app.locations) { location in
+            Button {
+                if app.currentLocationID != location.id { app.open(location) }
+            } label: {
+                Label(location.name, systemImage: app.currentLocationID == location.id ? "checkmark" : "folder")
+            }
+            .contextMenu {
+                Button("Remove Folder", systemImage: "folder.badge.minus", role: .destructive) { app.remove(location) }
+            }
+            .accessibilityIdentifier("library.folder.\(location.name)")
+        }
+        if let current = app.locations.first(where: { $0.id == app.currentLocationID }) {
+            Button("Remove “\(current.name)”", systemImage: "folder.badge.minus", role: .destructive) { app.remove(current) }
+        }
+        Button("Add Folder…", systemImage: "folder.badge.plus", action: addFolder)
+            .accessibilityIdentifier("library.addFolder")
+    }
+}
+
+/// Exports edited copies of a selection: to Photos, to a folder, or to share; for a
+/// folder in Files also into Photos as editable photos. Never the RAWs or their edits.
+struct BulkExportSheet: View {
+    let app: AppModel
+    let assets: [PhotoAsset]
+    let onDone: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("exportFormat") private var format: ExportFormat = .jpeg
+    @AppStorage("exportMegapixels") private var megapixels: Double = 0
+    @AppStorage("exportQuality") private var quality: Double = 0.9
+    @State private var choosingFolder = false
+    @State private var shared: [URL] = []
+    @State private var working = false
+    @State private var errorMessage: String?
+
+    private var options: ExportOptions {
+        ExportOptions(format: format, maxMegapixels: megapixels == 0 ? nil : megapixels, quality: quality)
+    }
+    private var noun: String { assets.count == 1 ? "1 Photo" : "\(assets.count) Photos" }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Picker("Format", selection: $format) {
+                    ForEach(ExportFormat.allCases) { Text($0.displayName).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Picker("Size", selection: $megapixels) {
+                    Text("Full size").tag(0.0)
+                    ForEach(ExportSizing.megapixelPresets, id: \.self) { Text("Up to \(Int($0)) MP").tag($0) }
+                }
+                HStack {
+                    Text("Quality")
+                    Slider(value: $quality, in: 0.5...1, step: 0.05)
+                    Text("\(Int((quality * 100).rounded()))%").monospacedDigit().foregroundStyle(Theme.textSecondary)
+                }
+                Section {
+                    Button("Save \(noun) to \(app.remoteLibrary?.displayName ?? app.photosLibrary.displayName)", systemImage: "photo.badge.plus") {
+                        app.export(assets, options: options, to: .photos)
+                        finish()
+                    }
+                    .accessibilityIdentifier("bulkExport.photos")
+                    if app.remoteLibrary == nil {
+                        Button("Save \(noun) to a Folder…", systemImage: "folder") { choosingFolder = true }
+                            .accessibilityIdentifier("bulkExport.folder")
+                    }
+                    if !shared.isEmpty {
+                        ShareLink(items: shared) { Label("Share \(noun)", systemImage: "square.and.arrow.up") }
+                            .accessibilityIdentifier("bulkExport.shareNow")
+                    } else {
+                        Button {
+                            share()
+                        } label: {
+                            HStack {
+                                Label(working ? "Rendering…" : "Export to Share…", systemImage: "square.and.arrow.up")
+                                Spacer()
+                                if working { ProgressView() }
+                            }
+                        }
+                        .disabled(working)
+                        .accessibilityIdentifier("bulkExport.share")
+                    }
+                } footer: {
+                    Text("Only the edited photos are exported, never the RAWs or their edits.")
+                }
+                if app.filesLibrary != nil, app.photosLibrary is any EditablePhotoImport {
+                    Section {
+                        Button("Add \(noun) to \(app.photosLibrary.displayName), Editable", systemImage: "plus.rectangle.on.rectangle") {
+                            app.export(assets, options: options, to: .editableInPhotos)
+                            finish()
+                        }
+                        .accessibilityIdentifier("bulkExport.editable")
+                    } footer: {
+                        Text("Adds the RAWs with their edits to \(app.photosLibrary.displayName), where you can keep editing them. The files here stay as they are.")
+                    }
+                }
+                if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
+            }
+            .navigationTitle("Export \(noun)")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+            }
+            .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
+                if case .success(let url) = result {
+                    app.export(assets, options: options, to: .folder(url))
+                    finish()
+                }
+            }
+            .onChange(of: options) { shared = [] }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func finish() {
+        onDone()
+        dismiss()
+    }
+
+    private func share() {
+        working = true
+        errorMessage = nil
+        let task = app.export(assets, options: options, to: .share)
+        Task {
+            do { shared = try await task.value } catch is CancellationError {} catch { errorMessage = error.localizedDescription }
+            working = false
+        }
+    }
+}
+

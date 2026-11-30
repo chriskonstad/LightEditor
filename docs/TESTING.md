@@ -4,12 +4,32 @@ How LightEditor is tested, which command to run for which change, and how to rea
 
 ## Which command
 
+**While iterating, run `just test-changed` (`scripts/test-changed.py`).** It looks at what the branch changed since `main`, plus uncommitted and untracked files, and runs only the slices those files need, one after another, cheapest first, stopping at the first failure. `just test-changed --plan` says what it would run and why, and runs nothing. A simulator boots only for a change to the app's screens (`App/`, `UITests/`), and then only for the UI tests aimed at that change, on one iPhone SE. EditorCore never needs one: its logic is tested by `swift test` on the Mac.
+
+**Before a merge to main or a release, run the full check: `just check` (`scripts/test-all.sh`).** It is also there whenever you want the whole picture before pushing a branch.
+
+| Slice | Runs when the change touches… | What runs | Time (M4 Pro) |
+| --- | --- | --- | --- |
+| core | anything in `Packages/EditorCore/` or `Fixtures/` | `scripts/test-fast.sh`: unit tests, goldens, stored edits, property tests | ~5 s warm, ~40 s cold |
+| raw | the RAW decoder, decode cache, lens corrections, auto straighten, Vision masks, camera looks, preview renderer, exporter, the RAW fixtures | the same, with the real-RAW tests (`EDITORCORE_RAW_FIXTURES`) | ~1.5 min |
+| models | inpainting, diffusion, depth, the model scripts | the LaMa, diffusion and depth model tests | ~40 s |
+| thread | `Remote/`, `Jobs/`, or a diff with locks, `@unchecked Sendable`, `nonisolated(unsafe)`, dispatch queues, continuations or `Task.detached` | EditorCore under the Thread Sanitizer | ~1 min |
+| memory | a diff with unsafe pointers, `Unmanaged`, vImage or pixel buffer base addresses | EditorCore under the Address and UB Sanitizers | ~1 min |
+| scripts | `scripts/`, `justfile` | syntax checks (`zsh -n`, Python compile, `just --summary`) | 1 s |
+| build | `App/`, `ShareExtension/`, a public API change in EditorCore; `project.yml`, `Config/` | `scripts/build.sh --ios-simulator` (`--mac` for Mac-only code, or shared code whose diff touches AppKit; all three platforms for the project) | ~3 min cold, seconds warm |
+| ui | the app's screens, `UITests/` | `scripts/test-ui.sh` on an iPhone SE: the default-size screen walk (with screenshots) plus the classes aimed at the change, e.g. `EditorBehaviorTests` for the Finish panel, `JourneyTests` for the library and sheets, `InterruptionTests` for the models and app lifecycle. The iPad mini too when the diff mentions size classes, iPads or landscape, or with `--ipad` | ~4–6 min |
+| mac-ui | `App/Mac/`, `MacUITests/` | named, not run: the Mac UI tests take over the mouse. `--mac-ui` runs them | ~3 min |
+
+The rules are one table at the top of `scripts/test-changed.py`. When you add a screen, a UI test class, or code with slow tests of its own, add its line there; a changed file no rule covers is listed as such. `--only <slice>` and `--add <slice>` narrow or widen a run, `--no-ui` compiles instead of booting a simulator, and `--base <ref>` compares with another ref (`--base HEAD`: only uncommitted work).
+
+Each layer also runs by hand:
+
 | Command | What runs | Time (M4 Pro) |
 | --- | --- | --- |
 | `scripts/test-fast.sh` | EditorCore unit tests, goldens and property tests. Prints only failures. | ~5 s warm, 1–2 min cold |
 | `scripts/test-fast.sh --filter <regex>` | One suite or test, e.g. `--filter RenderGolden` | seconds |
 | `scripts/test.sh --raw` | Unit tests plus the real-RAW tests on `Fixtures/`: decode, Vision masks, camera looks, RAW goldens, XCTest performance runs | ~1.5 min |
-| `scripts/test-ui.sh` | UI audits, journeys, behavior and interruption tests on iPhone SE and iPad mini, sharded across simulators, with the thread checkers | ~6 min (`--quick`), ~12 min |
+| `scripts/test-ui.sh` | UI audits, journeys, behavior and interruption tests on iPhone SE and iPad mini, sharded across pool simulators, with the thread checkers | ~6 min (`--quick`), ~12 min |
 | `scripts/test-sanitizers.sh` | EditorCore tests under the Thread Sanitizer, then Address and Undefined Behavior Sanitizers (`--models` adds the AI-model tests) | ~1 min |
 | `scripts/test-checkers.sh` | Behavior, interruption and tour UI tests with the Main Thread Checker and Thread Performance Checker in the app | ~6 min |
 | `scripts/test-mac-ui.sh` | The Mac app's UI tests: editing, each tab's audit, the watermark, interruptions and opening from Photos, with the checkers (`--perf` adds the performance tests) | ~3 min |
@@ -17,18 +37,19 @@ How LightEditor is tested, which command to run for which change, and how to rea
 
 A unit run that prints nothing for 5 minutes (`TEST_STALL_SECONDS`) is stopped as hung and lists the tests that started but never finished. Tests that set process-wide state (`RawDecoder.remote`, peer links) nest under the serialized `RemoteSuites`; put any new one there too, or it can deadlock other suites behind `RenderGate.fullSize`.
 
-**The inner loop is `scripts/test-fast.sh` (`just test-fast`).** `just test-sanitizers`, `just test-checkers` and `just test-mac-ui` wrap the three scripts above. Run `scripts/test-all.sh` (`just check`) before merging or shipping a feature. `just test-ui` wraps `scripts/test-ui.sh`.
+`just test-changed`, `just test-fast`, `just test-ui`, `just test-sanitizers`, `just test-checkers`, `just test-mac-ui` and `just check` wrap these scripts.
 
-| You changed… | Run |
-| --- | --- |
-| Recipe model, codec, paste, presets, XMP, `.cube` | `scripts/test-fast.sh` |
-| Grading, kernels, masks, retouch, geometry | `scripts/test-fast.sh --filter "Render\|Mask\|Retouch"`, then the whole fast suite |
-| RAW decoding, `RawDecoder`, camera looks, lens corrections | `scripts/test.sh --raw` |
-| Anything on a hot path (decode, grade, display, export) | `EDITORCORE_PERF_BUDGETS=1 EDITORCORE_RAW_FIXTURES=$PWD/Fixtures scripts/test-fast.sh --filter PerformanceBudget`, and real-device timings |
-| SwiftUI views, layout, text, controls | `scripts/test-ui.sh`, then look at the screenshots |
-| Threads, locks, `@unchecked Sendable`, async code | `scripts/test-sanitizers.sh`; for the app's main thread, `scripts/test-checkers.sh` |
-| Mac-specific UI, menus, keyboard shortcuts | `scripts/test-mac-ui.sh` |
-| `project.yml`, entitlements, the app target | `scripts/build.sh` |
+### Simulators
+
+A booted iOS simulator is a few hundred processes, and several agents testing at once used to boot six each and leak them when a run was killed: 22 were once found booted, the oldest for a month, with the load average near 500. Every script that needs a simulator now leases one from a machine-wide pool (`scripts/lib/simpool.py`, through `scripts/lib/simulators.sh`):
+
+- **Slots.** At most `LIGHTEDITOR_SIM_SLOTS` (3) LightEditor test simulators are booted at once, across every worktree. A run takes between one and the number it asks for (`UI_SIMS`, 3; `just test-changed` asks for 2) and otherwise waits its turn, first come first served, saying once a minute who holds the slots. `just sims` shows the pool.
+- **Reuse.** Slot K of a device type is one simulator, "LightEditor UITest <device> · slot K", created once and shut down between runs, so a run pays neither for a first boot nor for `simctl create` and `delete`, which hung under load. Isolation comes from the tests: each starts from a fresh copy of the fixture library with `-ResetState YES`. `just sim-clean` deletes the idle ones (they're recreated on demand, and replaced when Xcode brings a newer runtime).
+- **No leaks.** A run's simulators shut down when it ends, however it ends: its exit trap stops its workers and releases its slots on success, failure or Ctrl-C, and a guard process, detached from the run's process group, does it within seconds if the run is killed outright (tried with `kill -9` mid-test: the simulator was shut down, the slot freed and the orphaned `xcodebuild` gone within 10 s). Every run first sweeps: slots whose owner is gone (or held over 3 hours) are reclaimed, pool simulators booted without a lease are shut down, simulators from the old one-per-run scheme older than 3 hours are deleted, and so are the `/private/tmp` work folders of runs that are gone.
+- **Timeouts.** Every `simctl` call gives up after a few minutes instead of hanging, since CoreSimulator stops answering when the machine is overloaded.
+- **One folder per run.** What a simulator reads and writes is under `/private/tmp/LightEditorUITests-<kind>-<pid>`, so runs in different worktrees don't delete each other's fixture libraries.
+
+The pool never touches simulators you made yourself; `just sims` lists them separately. The Mac UI tests aren't simulators but take over the mouse, so they hold a machine-wide lock (`mac-ui`) the same way: a second run waits for the first.
 
 ### The parallel check and the hang detector
 
@@ -36,7 +57,7 @@ A unit run that prints nothing for 5 minutes (`TEST_STALL_SECONDS`) is stopped a
 
 Every stage runs under `scripts/lib/watchdog.sh`: a stage counts as stuck when for its stall time its log hasn't grown and its whole process tree has used no CPU (a deadlock sits at 0% CPU; a quiet build doesn't). It's then stopped with every process it started, and reported as HUNG with its last output, within minutes, not at a 90-minute timeout. With `WATCH_SAMPLE` set, the stuck app is sampled first (`<log>.sample-<pid>.txt`); `scripts/test-mac-ui.sh` samples the app after a minute without test output. A UI query that never returns usually means the app's main thread is stuck, and the sample shows where.
 
-`scripts/test-ui.sh` splits the tests into shards (each audit configuration, the journeys, behavior and interruptions) and runs them through a pool of `UI_SIMS_PER_DEVICE` (3) simulators per device, booted while the app builds. A shard with no progress for `UI_STALL_SECONDS` (120; the slowest single query seen under full load took 27 s) or past `UI_SHARD_LIMIT` (900) is stopped. A failed or hung shard is retried once, alone, after the rest, and the summary says so (the first try's log is `shard-N.first-try.log`), so a retried pass is visible rather than hidden. The hang the retries absorb so far was sampled (2026-11-28): the app's `Kernels.compiled` waited on a synchronous XPC reply from the simulator's Metal compiler service, which stopped answering while six simulators launched the app at once, so the editor never finished decoding. Run alone, the same shard passes. Compiling the kernels ahead of time into a metallib would avoid the runtime compile (and shorten a cold launch on devices); that's an open question in `docs/DESIGN.md`, not done.
+`scripts/test-ui.sh` splits the tests into shards (each audit configuration, the journeys, behavior and interruptions) and runs them on up to `UI_SIMS` (3) simulators leased from the pool and booted while the app builds. Each simulator works through the shards longest first, its own device type's first, and switches device type when those run out, reading the app's checker reports from its log before it shuts down. A shard with no progress for `UI_STALL_SECONDS` (120; the slowest single query seen under full load took 27 s) or past `UI_SHARD_LIMIT` (900) is stopped. A failed or hung shard is retried once, alone, after the rest, and the summary says so (the first try's log is `shard-N.first-try.log`), so a retried pass is visible rather than hidden. The hang the retries absorb so far was sampled (2026-11-28): the app's `Kernels.compiled` waited on a synchronous XPC reply from the simulator's Metal compiler service, which stopped answering while six simulators launched the app at once, so the editor never finished decoding. Run alone, the same shard passes. Compiling the kernels ahead of time into a metallib would avoid the runtime compile (and shorten a cold launch on devices); that's an open question in `docs/DESIGN.md`, not done.
 
 Simulators read and write only under `/private/tmp/LightEditorUITests-*`: the repo usually lives in `~/Desktop`, which macOS guards with a privacy prompt that a simulator waits on silently (the library came up empty and the run stalled). The test runner gets its paths as `TEST_RUNNER_UITEST_*` variables, and results are copied back to `build/`.
 
@@ -113,11 +134,12 @@ scripts/test-ui.sh                        # iPhone SE (3rd generation) and iPad 
 scripts/test-ui.sh --all                  # plus iPhone 18 Pro Max and iPad Pro 13-inch
 scripts/test-ui.sh --devices "iPhone 17e"
 scripts/test-ui.sh --only testScreensAtDefaultTextSize
-scripts/test-ui.sh --keep --no-build      # reuse the simulators and the last build
+scripts/test-ui.sh --only JourneyTests --only EditorBehaviorTests   # a shard each
+scripts/test-ui.sh --no-build             # reuse the last build
 scripts/test-ui.sh --record-baseline      # accept the current findings as known
 ```
 
-Only re-record the baseline when a finding is accepted on purpose (say so in the commit), never to make a regression go away. The script creates its own simulators (named "LightEditor UITest …", on the newest iOS runtime that supports each device) and deletes them afterwards unless `--keep`, so it never disturbs a simulator you're using. A failed run doesn't collect simulator diagnostics, which took ten minutes.
+Only re-record the baseline when a finding is accepted on purpose (say so in the commit), never to make a regression go away. The simulators come from the pool (see "Simulators" above), on the newest iOS runtime that supports each device, so the script never disturbs a simulator you're using. A failed run doesn't collect simulator diagnostics, which took ten minutes.
 
 `EditorBehaviorTests` checks behavior only the running app shows, on every device `scripts/test-ui.sh` tests: so far, that every character typed into the watermark field lands and survives Return (`--only EditorBehaviorTests/<method>` runs one). XCUITest drops keystrokes typed before the keyboard has appeared, so wait for `app.keyboards` first.
 
@@ -141,6 +163,8 @@ Both iOS scripts check `xcodebuild`'s own exit status before testing; a failed b
 When you add a screen, add it to the walk and give its controls accessibility identifiers (`area.control`, as in `editor.export`). For anything the walk can't reach, the Mac's `-SnapshotTo` and the iOS tooling in `docs/spikes/simulator-tooling.md` still work.
 
 ## Before merging
+
+While iterating, `just test-changed` is enough. Before a merge to main or a release:
 
 1. `scripts/test-all.sh` passes. It prints a PASS/FAIL table with times and logs in `build/test-all/`.
 2. After a UI change, look at the screenshots in `build/ui-screenshots/` for the screens you touched, at both text sizes.

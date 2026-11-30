@@ -13,7 +13,7 @@ import SwiftUI
 ///   `-OpenAssetIndex <n>` the n-th;
 /// - then `-SetParams "effects.vignette.amount=100,light.exposure=0.5"` sets scalar
 ///   parameters, as if each slider had been moved;
-/// - then `-AutoTone YES`, `-ApplyPreset <name>` and `-EditorTab <presets|light|color|effects|detail|masks|finish>`;
+/// - then `-AutoTone YES`, `-MatchCameraJPEG YES`, `-ApplyPreset <name>` and `-EditorTab <presets|light|color|effects|detail|masks|finish>`;
 /// - `-OpenWheel <shadows|midtones|highlights|global>` opens that color wheel, and
 ///   `-ScrollTo <view id>` scrolls the panel to a section (`section.grading`);
 /// - `-HideSidebar YES` collapses the sidebar;
@@ -24,6 +24,8 @@ import SwiftUI
 /// - `-DebugCheckerViolation YES` makes one UI call off the main thread, to test the checkers;
 /// - `-OpenURL <link or file>` opens a share link or a photo file as if handed to the app;
 /// - on iOS, the Darwin notification `memoryWarningNotification` simulates a memory warning;
+/// - `-ReopenEditor YES` then leaves the editor (saving), waits for the save and opens
+///   the photo again, logging `REOPEN` lines with the editor's phase (issue #3);
 /// - `-DemoMaskOverlay YES` walks through the mask overlay's auto-hide (add a radial
 ///   mask, raise its exposure, then move it), four seconds per step, for snapshots.
 enum DebugAutomation {
@@ -111,6 +113,7 @@ enum DebugAutomation {
                     editor.apply(match)
                 }
                 if defaults.bool(forKey: "AutoTone") { editor.autoTone() }
+                if defaults.bool(forKey: "MatchCameraJPEG") { editor.matchCameraJPEG() }
                 for pair in (defaults.string(forKey: "SetParams") ?? "").split(separator: ",") {
                     let parts = pair.split(separator: "=", maxSplits: 1)
                     guard parts.count == 2, let value = Double(parts[1]) else { continue }
@@ -123,6 +126,7 @@ enum DebugAutomation {
                 if let target = defaults.string(forKey: "ScrollTo") { editor.panelScrollTarget = target }
                 if let path = defaults.string(forKey: "WatermarkLogo") { await setWatermarkLogo(path, editor: editor) }
                 if defaults.bool(forKey: "DemoMaskOverlay") { await demoMaskOverlay(editor) }
+                if defaults.bool(forKey: "ReopenEditor") { await reopen(asset, app: app) }
             }
         }
         #if os(macOS)
@@ -172,6 +176,26 @@ enum DebugAutomation {
             }
         }
         #endif
+    }
+
+    /// Leaves the editor (which saves any edit), waits for the save, then opens the
+    /// same photo again and logs how that went: issue #3's steps, without taps.
+    /// `NSLog`, not `print`, so the lines reach `log show` from a simulator.
+    @MainActor
+    private static func reopen(_ asset: PhotoAsset, app: AppModel) async {
+        NSLog("REOPEN phase before closing: \(String(describing: app.activeEditor?.phase))")
+        app.editing = nil
+        try? await Task.sleep(for: .seconds(1))
+        for _ in 0..<600 where app.jobs.jobs.contains(where: \.isActive) { try? await Task.sleep(for: .milliseconds(200)) }
+        NSLog("REOPEN jobs done, opening again")
+        app.editing = asset
+        for _ in 0..<150 {
+            try? await Task.sleep(for: .milliseconds(200))
+            guard let phase = app.activeEditor?.phase else { continue }
+            if phase == .ready { break }
+            if case .failed = phase { break }
+        }
+        NSLog("REOPEN phase after reopening: \(String(describing: app.activeEditor?.phase))")
     }
 
     /// The same model calls the Masks panel and canvas make.

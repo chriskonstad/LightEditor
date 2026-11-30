@@ -26,6 +26,7 @@ struct LightEditorApp: App {
         #if DEBUG
         RemoveDiagnostic.runIfRequested()
         PhotosCopySpike.runIfRequested()
+        FilesToPhotosSpike.runIfRequested()
         DiffusionDiagnostic.runIfRequested()
         #endif
     }

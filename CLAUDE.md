@@ -1,6 +1,6 @@
 # LightEditor
 
-A subscription-free, Lightroom-style RAW editor for iPhone, iPad and Mac. It is for hobbyist travel editing: shoot RAW, make quick color-focused edits, and get photos to people fast. Apple Photos is the library. The code is open source, so keep it clean enough for strangers to read.
+A subscription-free, Lightroom-style RAW editor for iPhone, iPad and Mac. It is for hobbyist travel editing: shoot RAW, make quick color-focused edits, and get photos to people fast. Apple Photos is the main library; folders in Files are libraries too, edited in place with a `.lightedit` sidecar next to each photo (M5). The code is open source, so keep it clean enough for strangers to read.
 
 Maintainer-only notes (release workflow, test hardware) live in `CLAUDE.local.md`, which is git-ignored and may not exist in your checkout.
 
@@ -12,7 +12,7 @@ Read these before working:
 
 ## Current focus
 
-**The editing flow comes first.** M0 through M2 are built: spikes, the single-photo editor, copy/paste, bulk edit and presets. **Next is M3, masking and AI** (local adjustments, AI subject/sky/people/object masks, then retouch).
+**The editing flow comes first.** M0 through M2 are built: spikes, the single-photo editor, copy/paste, bulk edit and presets. M3 (masking, AI, retouch) and M4 (remote editing) are built; M4.5 still needs real devices. **Now: M5, RAWs in Files** (folders as libraries, sidecars, export of edited copies and editable RAWs to Photos), with the same features on iPhone, iPad and Mac.
 
 Multi-device sync is dropped: **remote editing (M4)** replaces it. The iPhone shares its library over peer-to-peer Wi-Fi and does the heavy work, and the iPad edits it (see "Remote editing" in `docs/DESIGN.md`). Don't build CloudKit or recipe sync. Recipes still carry a photo ID and per-parameter timestamps.
 
@@ -58,9 +58,11 @@ The views stay thin. Logic lives in `EditorCore` behind protocols so it can be u
 The `justfile` at the root holds the common tasks; `just` lists them by group. The recipes are thin wrappers around `scripts/` and the commands below.
 
 ```sh
-just test-fast              # inner loop: EditorCore tests, failures only (~5 s)
-just test-ui                # UI audits + screenshots in throwaway simulators
-just check                  # everything before a merge or ship, in parallel with hang detection (~15 min)
+just test-changed           # the everyday check: only the tests for what this branch changed
+just test-changed --plan    # what it would run, and why
+just test-fast              # EditorCore tests, failures only (~5 s)
+just test-ui                # UI audits + screenshots on simulators from the shared pool
+just check                  # everything before a merge or release, in parallel with hang detection (~15 min)
 just test-sanitizers        # EditorCore under Thread, Address and UB Sanitizers (~1 min)
 just test-checkers          # UI tests with the Main Thread Checker and Thread Performance Checker
 just test-mac-ui            # Mac app UI, interruption and performance tests (takes over the mouse)
@@ -71,6 +73,7 @@ just build                  # scripts/build.sh: macOS, iOS Simulator and iOS dev
 just build-mac              # or build-ios, build-sim
 just run-mac-fixtures       # the Mac app against Fixtures/, never the real Photos library
 just sim-import [folder] [device]   # import RAWs into a simulator's Photos library
+just sims                   # the machine-wide test simulator pool; `just sim-clean` deletes its idle ones
 just link-models            # in a git worktree: symlink Models/ from the main checkout
 just freeze-edits v<version>  # after tagging a release: freeze its stored edits for StoredEditsTests
 ```
@@ -86,7 +89,14 @@ xcodebuild -scheme LightEditor -destination 'generic/platform=iOS' build
 
 Performance numbers only count from real devices. The Simulator is fine for UI and logic, never for RAW 9 or render timing.
 
-`docs/TESTING.md` says which test to run for which change. In short: `just test-fast` (`scripts/test-fast.sh`) is the inner loop (about 5 s, prints only failures); `just test-ui` audits every main screen in fresh simulators for clipped text, small touch targets and off-screen layout, and saves screenshots to `build/ui-screenshots/` to look at after a UI change; `just check` runs everything before a merge, side by side; a stage that stops making progress is stopped and reported as HUNG within minutes. Render and recipe goldens fail on purpose when output or the stored format changes; re-record them only when the change is intended.
+`docs/TESTING.md` says which test covers what. In short:
+
+- **While iterating, run `just test-changed`.** It runs only the slices the branch's changes need (EditorCore unit tests in about 5 s, the RAW, model and sanitizer tiers when their code changed, an app build for app code), one at a time, and boots a simulator only for a change to the app's screens, then only for the UI tests aimed at it. Don't run `just test-ui` or `just check` by hand for a change it covers: several agents share this Mac.
+- **Before a merge to main or a release, run `just check`** (or whenever you want the full picture before a push): everything, side by side; a stage that stops making progress is stopped and reported as HUNG within minutes.
+- Simulators come from a machine-wide pool of 3 (`LIGHTEDITOR_SIM_SLOTS`), shared by every worktree: a run waits its turn, and its simulators shut down however it ends, even if killed. Never boot test simulators outside the scripts.
+- `just test-ui` audits every main screen for clipped text, small touch targets and off-screen layout, and saves screenshots to `build/ui-screenshots/` to look at after a UI change (`just test-changed` runs the default-size walk for screen changes).
+
+Render and recipe goldens fail on purpose when output or the stored format changes; re-record them only when the change is intended. When you add a screen, a UI test class, or code with slow tests of its own, add its rule to the table at the top of `scripts/test-changed.py`.
 
 ## Testing
 
@@ -114,6 +124,7 @@ Test in a simulator's local Photos library or a folder library, never a real one
 ## Don't
 
 - Build CloudKit or recipe sync; remote editing replaces it.
+- Write anything into a user's folder except `.lightedit` sidecars, or modify their photos.
 - Store masks as bitmaps in the recipe. Masks are recipes (shapes, strokes, AI model + seeds), regenerated on each device.
 - Use Catalyst, deprecated APIs, or compatibility shims for old OS versions.
 - Add dependencies, network calls or telemetry without asking.

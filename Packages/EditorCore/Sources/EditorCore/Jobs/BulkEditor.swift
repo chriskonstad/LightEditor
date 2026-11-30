@@ -129,7 +129,7 @@ public enum BulkEditor {
             let span = 0.75 / Double(total)
             progress(Progress(fraction: start, completed: index, total: total, rendering: index + 1))
             // The image saved to Photos shows the look, without border or watermark.
-            let data = try await Exporter.render(source: session.original, recipe: recipe.look, luts: luts, options: recipe.photosCopy().exportOptions(format: format), decoder: decoder, progress: { fraction in
+            let data = try await Exporter.render(source: session.original, recipe: recipe.look, luts: luts, options: library.savedImageOptions(for: recipe, format: format), decoder: decoder, progress: { fraction in
                 progress(Progress(fraction: start + fraction * span, completed: index, total: total, rendering: index + 1))
             })
             pending.append(PendingEdit(session: session, recipe: recipe, rendered: data, format: format))

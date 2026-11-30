@@ -14,6 +14,8 @@ It imports through the app's own `PhotoImporter`, the same path as the Import bu
 
 To open a photo and set sliders without taps, a Debug build also takes `-OpenAssetIndex <n>` and `-SetParams "effects.vignette.amount=100,light.dehaze=-100"` (scalar parameter keys; `DebugAutomation`). `-EditorTab finish` picks a tab, `-ScrollTo section.grading` (or `section.hsl`) scrolls the panel to a section, `-OpenWheel shadows` opens that color wheel, and `-WatermarkLogo <file>` imports a logo (an SVG is converted to PDF, as in the Finish tab) and makes it the photo's watermark. A launch argument like `-canvasBackground` overrides what the app saves for as long as it's passed, so set preferences with `defaults write` instead when a test also changes them in the UI. Viewing preferences can be set with `xcrun simctl spawn <udid> defaults write com.chriskonstad.lighteditor canvasBackground midGray` before launching.
 
+`-ReopenEditor YES` (after `-OpenAssetIndex` and optionally `-SetParams`) leaves the editor, which saves the edit to Photos, waits for the save, and opens the same photo again: the steps of issue #3. It logs `REOPEN` lines with the editor's phase; read them with `xcrun simctl spawn <udid> log show --last 3m --predicate 'eventMessage CONTAINS "REOPEN"'`. Originals the app copies out of Photos, and why one was fetched again or couldn't be decoded, are logged under the `originals` category.
+
 ## axe
 
 axe 1.5.2 looks for `SimulatorKit.framework` in `Xcode.app/Contents/Developer/Library/PrivateFrameworks`. Xcode 27 moved it to `Contents/SharedFrameworks`. A shim works without touching Xcode:

@@ -10,7 +10,7 @@ struct MacRootView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: Binding(get: { app.album }, set: { if let album = $0 { app.album = album; app.editing = nil } })) {
-                Section("Library") {
+                Section(app.library.displayName) {
                     ForEach(app.albums.filter { if case .user = $0 { false } else { true } }) { album in
                         Label(album.title, systemImage: album.systemImage).tag(album)
                     }
@@ -21,6 +21,12 @@ struct MacRootView: View {
                         ForEach(userAlbums) { album in
                             Label(album.title, systemImage: album.systemImage).tag(album)
                         }
+                    }
+                }
+                if app.remoteLibrary == nil {
+                    Section("Libraries") {
+                        LibraryChoices(app: app) { app.addFolderRequested = true }
+                            .buttonStyle(.plain)
                     }
                 }
                 if let editor {

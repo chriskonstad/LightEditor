@@ -55,6 +55,18 @@ final class AppModel {
     /// While editing another device's library, the remote library.
     var remoteLibrary: RemoteLibrary? { library as? RemoteLibrary }
 
+    /// The folders in Files added as libraries (`FilesLibrary`), kept on this device.
+    @ObservationIgnored let locationStore = LocationStore()
+    private(set) var locations: [Location] = []
+    /// While a folder is the library, the folder.
+    var filesLibrary: FilesLibrary? { library as? FilesLibrary }
+    /// Set by the Mac sidebar's Add Folder; the library view shows the folder picker.
+    var addFolderRequested = false
+    var currentLocationID: String? { filesLibrary?.locationID }
+    /// Where "Save to Photos" goes: Apple Photos (or the test folder that stands in
+    /// for it), also while a folder in Files is the library.
+    var photosLibrary: any PhotoLibrary { localLibrary }
+
     init(library: any PhotoLibrary) {
         self.library = library
         self.localLibrary = library
@@ -76,6 +88,7 @@ final class AppModel {
         }
         Task.detached(priority: .utility) { Kernels.warmUp() }
         remote.attach(self)
+        locations = locationStore.all
         FeedbackCenter.shared.context = { [weak self] in self?.feedbackContext() ?? [] }
         Log.app.notice("Launched \(AppInfo.version, privacy: .public)")
     }
@@ -113,6 +126,8 @@ final class AppModel {
                 try? FileManager.default.removeItem(at: drafts)
             }
             UserDefaults.standard.removeObject(forKey: "clipboard")
+            UserDefaults.standard.removeObject(forKey: "currentLocation")
+            try? FileManager.default.removeItem(at: LocationStore.defaultFile)
             for part in LastUsedFinishing.Part.allCases { part.clear() }
         }
         #endif
@@ -176,6 +191,18 @@ final class AppModel {
     // MARK: Library
 
     func start() async {
+        #if DEBUG
+        if let path = UserDefaults.standard.string(forKey: "FilesFolder"), !path.isEmpty {
+            // UI automation: `-FilesFolder <path>` opens a folder as the library.
+            addFolder(URL(fileURLWithPath: path, isDirectory: true))
+            return
+        }
+        #endif
+        // Reopen the folder that was the library when the app last closed.
+        if let id = UserDefaults.standard.string(forKey: Self.currentLocationKey),
+           let location = locations.first(where: { $0.id == id }), open(location) {
+            return
+        }
         if authorization == .notDetermined { return }
         await loadLibrary()
     }
@@ -213,6 +240,7 @@ final class AppModel {
         observing?.cancel()
         observing = nil
         library = newLibrary
+        album = .raw
         albums = []
         assets = .empty
         pendingThumbnails = [:]
@@ -221,7 +249,50 @@ final class AppModel {
         Task { await loadLibrary() }
     }
 
-    func useLocalLibrary() { use(localLibrary) }
+    func useLocalLibrary() {
+        UserDefaults.standard.removeObject(forKey: Self.currentLocationKey)
+        use(localLibrary)
+    }
+
+    // MARK: Folders in Files
+
+    private static let currentLocationKey = "currentLocation"
+
+    /// Adds a folder picked in the system folder picker and opens it.
+    func addFolder(_ url: URL) {
+        do {
+            let location = try locationStore.add(url)
+            locations = locationStore.all
+            open(location)
+        } catch {
+            showToast("Couldn't add \(url.lastPathComponent): \(error.localizedDescription)")
+        }
+    }
+
+    /// Makes a folder the library. False when it can't be found (a drive that isn't
+    /// plugged in).
+    @discardableResult
+    func open(_ location: Location) -> Bool {
+        if let remote = remoteLibrary {
+            showToast("Disconnect from \(remote.displayName) first")
+            return false
+        }
+        guard let resolved = locationStore.resolve(location) else {
+            showToast("“\(location.name)” isn't available · Connect the drive, or remove the folder and add it again")
+            return false
+        }
+        locations = locationStore.all
+        UserDefaults.standard.set(location.id, forKey: Self.currentLocationKey)
+        use(FilesLibrary(directory: resolved.url, locationID: location.id, displayName: location.name, luts: lutStore))
+        return true
+    }
+
+    /// Forgets a folder. Nothing in it is deleted.
+    func remove(_ location: Location) {
+        if currentLocationID == location.id { useLocalLibrary() }
+        try? locationStore.remove(location)
+        locations = locationStore.all
+    }
 
     // MARK: Opening photos from Apple Photos
 
@@ -371,6 +442,72 @@ final class AppModel {
             await MainActor.run {
                 for asset in assets { self?.pendingThumbnails[asset.id] = nil }
                 self?.libraryVersion += 1
+            }
+        }
+    }
+
+    // MARK: Exporting edited copies
+
+    enum ExportDestination {
+        /// Edited copies into Photos.
+        case photos
+        /// Each original with its edit, as photos that stay editable (folders only).
+        case editableInPhotos
+        /// Edited copies into a folder the user picked.
+        case folder(URL)
+        /// Edited copies in a temporary folder, to share.
+        case share
+    }
+
+    /// Renders edited copies of `assets` (never the originals or their edits) and
+    /// sends them to `destination`, as one job. Returns the files for `.share`.
+    @discardableResult
+    func export(_ assets: [PhotoAsset], options: ExportOptions, to destination: ExportDestination) -> Task<[URL], any Error> {
+        let library = self.library, photos = photosLibrary, luts = lutStore, remote = remoteLibrary
+        let count = assets.count, noun = count == 1 ? "photo" : "\(count) photos"
+        let label: String = switch destination {
+        case .photos: "Exporting \(noun) to \(remote?.displayName ?? photos.displayName)"
+        case .editableInPhotos: "Adding \(noun) to \(photos.displayName)"
+        case .folder(let url): "Exporting \(noun) to \(url.lastPathComponent)"
+        case .share: "Exporting \(noun) to share"
+        }
+        let background = BackgroundActivity.begin("Exporting")
+        return jobs.run(label, photos: count, started: Self.keepRunningInBackground) { reporter in
+            defer { background.end() }
+            let report: @Sendable (Double, Int) -> Void = { fraction, done in reporter.progress(fraction, remaining: count - done) }
+            switch destination {
+            case .editableInPhotos:
+                guard let folder = library as? FilesLibrary, let target = photos as? any EditablePhotoImport else { return [] }
+                try await BulkExporter.addEditable(assets, from: folder, to: target, luts: luts, progress: report)
+                return []
+            case .photos where remote != nil:
+                // The phone renders and adds each one to its own library.
+                for (index, asset) in assets.enumerated() {
+                    let session = try await remote!.beginEditing(asset) { _ in }
+                    let recipe = if case .ours(let stored) = session.stored { stored } else { Recipe() }
+                    try await remote!.exportToLibrary(session, recipe: recipe, options: options, luts: recipe.lutFiles(from: luts)) { fraction, _ in
+                        report((Double(index) + (fraction ?? 0)) / Double(count), index)
+                    }
+                }
+                return []
+            default:
+                let directory: URL
+                if case .folder(let url) = destination {
+                    directory = url
+                } else {
+                    directory = FileManager.default.temporaryDirectory.appending(path: "Exports/\(UUID().uuidString)", directoryHint: .isDirectory)
+                }
+                let scoped = directory.startAccessingSecurityScopedResource()
+                defer { if scoped { directory.stopAccessingSecurityScopedResource() } }
+                let files = try await BulkExporter.export(assets, from: library, options: options, luts: luts, into: directory, progress: report)
+                if case .photos = destination {
+                    for file in files {
+                        try await photos.addPhoto(fileAt: file)
+                        try? FileManager.default.removeItem(at: file)
+                    }
+                    return []
+                }
+                return files
             }
         }
     }

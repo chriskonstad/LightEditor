@@ -57,7 +57,7 @@ struct LightEditorApp: App {
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
         }
-        .defaultSize(width: 520, height: 680)
+        .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
 
         // LightEditor › Settings… (⌘,): about, privacy and licenses.

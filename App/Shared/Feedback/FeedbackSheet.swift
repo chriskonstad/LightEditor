@@ -13,6 +13,7 @@ struct FeedbackSheet: View {
     let onClose: () -> Void
     @Environment(\.openURL) private var openURL
     @State private var composingMail = false
+    @State private var previewing = false
     @State private var notice: Notice?
 
     struct Notice: Identifiable {
@@ -22,36 +23,61 @@ struct FeedbackSheet: View {
     }
 
     var body: some View {
+        layout
+            .alert(item: $notice) { notice in
+                Alert(title: Text(notice.title), message: Text(notice.message))
+            }
+            .task(id: draft.report) { draft.updateReportFile() }
+    }
+
+    private var kindPicker: some View {
+        Picker("Kind", selection: $draft.kind) {
+            ForEach(FeedbackReport.Kind.allCases, id: \.self) { kind in
+                Text(kind.title).tag(kind)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .accessibilityIdentifier("feedback.kind")
+    }
+
+    private var infoToggle: some View {
+        Toggle(isOn: $draft.includeInfo) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("App and Device Info")
+                Text("Version, device model, OS").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityIdentifier("feedback.info")
+    }
+
+    private var logsToggle: some View {
+        Toggle(isOn: $draft.includeLogs) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Logs from the Last 15 Minutes")
+                Text(logStatus).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityIdentifier("feedback.logs")
+    }
+
+    private var privacyNote: String {
+        "Nothing leaves this device until you send it. The logs record what LightEditor did, like errors and which camera's photo was open, never the photos themselves. A GitHub issue is public, needs a GitHub account and carries the newest log lines that fit; an email carries them all."
+    }
+
+    #if os(iOS)
+    private var layout: some View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Kind", selection: $draft.kind) {
-                        ForEach(FeedbackReport.Kind.allCases, id: \.self) { kind in
-                            Text(kind.title).tag(kind)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .accessibilityIdentifier("feedback.kind")
+                    kindPicker
                     TextField(prompt, text: $draft.text, axis: .vertical)
                         .lineLimit(4...12)
                         .accessibilityIdentifier("feedback.text")
                 }
                 Section {
-                    Toggle(isOn: $draft.includeInfo) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("App and Device Info")
-                            Text("Version, device model, OS").font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    .accessibilityIdentifier("feedback.info")
-                    Toggle(isOn: $draft.includeLogs) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Logs from the Last 15 Minutes")
-                            Text(logStatus).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    .accessibilityIdentifier("feedback.logs")
+                    infoToggle
+                    logsToggle
                     NavigationLink("Preview the Report") {
                         FeedbackPreview(text: draft.report.plainText)
                     }
@@ -59,26 +85,19 @@ struct FeedbackSheet: View {
                 } header: {
                     Text("Include")
                 } footer: {
-                    Text("Nothing leaves this device until you send it. The logs record what LightEditor did, like errors and which camera's photo was open, never the photos themselves. A GitHub issue is public, needs a GitHub account and carries the newest log lines that fit; an email carries them all.")
+                    Text(privacyNote)
                 }
             }
             .formStyle(.grouped)
             .safeAreaInset(edge: .bottom) { sendBar }
             .navigationTitle(draft.kind == .problem ? "Report a Problem" : "Share an Idea")
-            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", action: onClose)
                         .accessibilityIdentifier("feedback.cancel")
                 }
             }
-            .alert(item: $notice) { notice in
-                Alert(title: Text(notice.title), message: Text(notice.message))
-            }
-            .task(id: draft.report) { draft.updateReportFile() }
-            #if os(iOS)
             .sheet(isPresented: $composingMail) {
                 MailComposer(report: draft.report, attachments: draft.attachments) { sent in
                     composingMail = false
@@ -86,10 +105,88 @@ struct FeedbackSheet: View {
                 }
                 .ignoresSafeArea()
             }
-            #endif
         }
     }
+    #else
+    /// A Mac dialog: the text box, checkboxes, and the buttons along the bottom,
+    /// with Return for a GitHub issue and Escape to cancel.
+    private var layout: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            kindPicker
+                .fixedSize()
+                .frame(maxWidth: .infinity)
+            TextEditor(text: $draft.text)
+                .font(.body)
+                .scrollContentBackground(.hidden)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 6)
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
+                .overlay(alignment: .topLeading) {
+                    if draft.text.isEmpty {
+                        Text(prompt)
+                            .foregroundStyle(.tertiary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .frame(minHeight: 150)
+                .accessibilityIdentifier("feedback.text")
+            GroupBox("Include") {
+                VStack(alignment: .leading, spacing: 10) {
+                    infoToggle
+                    logsToggle
+                    Button("Preview Report…") { previewing = true }
+                        .accessibilityIdentifier("feedback.preview")
+                }
+                .toggleStyle(.checkbox)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(6)
+            }
+            Text(privacyNote)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Cancel", action: onClose)
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("feedback.cancel")
+                Spacer()
+                Group {
+                    ShareLink(items: draft.shareFiles) { Text("Share…") }
+                        .disabled(draft.shareFiles.isEmpty)
+                        .accessibilityIdentifier("feedback.share")
+                    Button("Email…", action: email)
+                        .accessibilityIdentifier("feedback.email")
+                    Button("Open GitHub Issue", action: openIssue)
+                        .keyboardShortcut(.defaultAction)
+                        .accessibilityIdentifier("feedback.github")
+                }
+                // Until the logs are read, when they're included.
+                .disabled(!draft.isReady)
+            }
+            .controlSize(.large)
+        }
+        .padding(20)
+        .frame(width: 540)
+        .sheet(isPresented: $previewing) {
+            VStack(spacing: 0) {
+                FeedbackPreview(text: draft.report.plainText)
+                Divider()
+                HStack {
+                    Spacer()
+                    Button("Done") { previewing = false }
+                        .keyboardShortcut(.defaultAction)
+                }
+                .padding(12)
+            }
+            .frame(width: 620, height: 520)
+        }
+    }
+    #endif
 
+    #if os(iOS)
     /// Always in view, so sending needs no scrolling on the smallest iPhone.
     private var sendBar: some View {
         HStack(spacing: 8) {
@@ -117,6 +214,7 @@ struct FeedbackSheet: View {
         }
         .frame(maxWidth: .infinity, minHeight: Theme.minTouch + 8)
     }
+    #endif
 
     private var prompt: String {
         switch draft.kind {
@@ -245,12 +343,11 @@ struct FeedbackWindow: View {
             if let draft = center.draft {
                 FeedbackSheet(draft: draft) { dismissWindow(id: FeedbackCenter.windowID) }
             } else {
-                // Reopened by state restoration, with no report behind it.
-                ContentUnavailableView("No Report", systemImage: "exclamationmark.bubble")
-                    .onAppear { dismissWindow(id: FeedbackCenter.windowID) }
+                // For the moment before `windowAppeared` makes the report.
+                ProgressView().frame(width: 540, height: 400)
             }
         }
-        .frame(minWidth: 460, idealWidth: 520, minHeight: 560, idealHeight: 680)
+        .onAppear { center.windowAppeared() }
         .onDisappear { center.windowClosed() }
     }
 }

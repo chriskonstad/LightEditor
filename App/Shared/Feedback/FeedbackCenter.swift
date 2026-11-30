@@ -39,7 +39,9 @@ final class FeedbackCenter {
     /// Opens a new report.
     func present() {
         #if os(macOS)
-        if draft == nil { draft = makeDraft() }
+        // The window makes its report when it appears (`windowAppeared`), so this
+        // only has to open it, or bring it to the front with the report in progress.
+        Log.app.notice("Report a Problem requested (window open: \(self.windowOpen, privacy: .public))")
         openWindow?(id: Self.windowID)
         #else
         guard draft == nil, let presenter = Self.topViewController() else { return }
@@ -115,8 +117,20 @@ final class FeedbackCenter {
     }
 
     #else
-    /// The window closed (its close button, or after sending).
+    /// Whether the report window is on screen.
+    @ObservationIgnored private var windowOpen = false
+
+    /// The window appeared: start a report, unless one is in progress.
+    func windowAppeared() {
+        windowOpen = true
+        if draft == nil { draft = makeDraft() }
+    }
+
+    /// The window closed (Cancel, its close button, or after sending): the next one
+    /// starts a new report.
     func windowClosed() {
+        Log.app.notice("Report a Problem window closed")
+        windowOpen = false
         draft?.discard()
         draft = nil
     }

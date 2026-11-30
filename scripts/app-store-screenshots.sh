@@ -126,17 +126,19 @@ if (( mac )); then
     shots=(
         "01-light|-OpenAsset DSCF2030.raf -AutoTone YES -EditorTab light"
         "02-color|-OpenAsset DSC04921.ARW -EditorTab color -ScrollTo section.hsl -SetParams color.hsl.red.hue=12,color.hsl.red.saturation=-18,color.hsl.red.luminance=10,color.hsl.orange.saturation=25,color.vibrance=15"
-        "03-grading|-OpenAsset DSCF2030.raf -ApplyPreset Teal&orange -EditorTab color -ScrollTo section.grading -OpenWheel shadows"
+        "03-grading|-OpenAsset DSCF2030.raf -ApplyPreset TealAndOrange -EditorTab color -ScrollTo section.grading -OpenWheel shadows"
         "04-presets|-OpenAsset DSCF2030.raf -ApplyPreset Velvia -AutoTone YES -EditorTab presets"
-        "05-effects|-OpenAsset DSC04921.ARW -ApplyPreset B&W -EditorTab effects -SetParams effects.vignette.amount=-35,effects.grain.amount=30"
+        "05-effects|-OpenAsset DSC04921.ARW -ApplyPreset BlackAndWhite -EditorTab effects -SetParams effects.vignette.amount=-35,effects.grain.amount=30"
         "06-masks|-OpenAsset DSCF2030.raf -AutoTone YES -EditorTab masks"
         "07-finish|-OpenAsset DSC04921.ARW -ApplyPreset ClassicChrome -EditorTab finish -SetParams finish.border.width=5,finish.border.bottom=12"
     )
     for shot in $shots; do
         name=${shot%%|*}
         args=(${(z)${shot#*|}})
-        # Preset names with spaces are written without them above.
-        args=(${args//Teal&orange/Teal & orange})
+        # Preset names are written above without spaces, and without "&",
+        # which (z) would lex into a token of its own and drop from the name.
+        args=(${args//TealAndOrange/Teal & orange})
+        args=(${args//BlackAndWhite/B&W})
         args=(${args//ClassicChrome/Classic Chrome})
         snaps=$container/tmp/snaps-$name
         rm -rf $snaps && mkdir -p $snaps
@@ -146,7 +148,9 @@ if (( mac )); then
         pid=$!
         sleep 25
         kill $pid 2>/dev/null; wait $pid 2>/dev/null || true
-        latest=$(ls -t $snaps/snapshot-*.png 2>/dev/null | head -1)
+        # (N) so a shot that wrote nothing is reported and the rest still run,
+        # instead of zsh aborting the whole set on the unmatched glob.
+        latest=$(ls -t $snaps/snapshot-*.png(N) 2>/dev/null | head -1)
         [[ -n $latest ]] && cp $latest $dest/$name.png || echo "  no snapshot for $name" >&2
     done
 fi

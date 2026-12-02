@@ -290,3 +290,11 @@ Shared by iOS and the Mac. The shake bullet says where shaking applies.
 • Fixed: a RAW opened from your library could fail to open, saying it got an unreadable copy.
 • Fixed: any change to your library reloaded every thumbnail on screen. Now only the photos that actually changed reload.
 ```
+
+## What's New (1.0.8)
+
+Shared by iOS and the Mac.
+
+```
+• Fixed: on screens that can show HDR, the editor could show bright highlights that saved photos can't hold, so thumbnails and exports looked overexposed next to it. The editor now shows exactly what gets saved. For a photo edited before this update, open it and bring Whites or Highlights down until the bright areas look right.
+```

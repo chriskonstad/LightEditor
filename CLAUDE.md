@@ -29,7 +29,7 @@ Models aren't in git; `scripts/fetch-models.sh` rebuilds them.
 
 - Swift 6 language mode with strict concurrency.
 - One native SwiftUI multiplatform app target. No Mac Catalyst.
-- `CIRAWFilter` with the RAW 9 decoder, Core Image for grading, and Metal for custom kernels and display (`MTKView`, extended range / EDR).
+- `CIRAWFilter` with the RAW 9 decoder, Core Image for grading, and Metal for custom kernels and display (`MTKView`, in standard range like the saved files, so the editor shows what exports hold).
 - PhotoKit for the library and for non-destructive edits (`PHContentEditingOutput` + `PHAdjustmentData`).
 - GRDB (SQLite) for any local index, only when needed.
 - No other third-party dependencies without asking first.

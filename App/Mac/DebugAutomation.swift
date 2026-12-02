@@ -1,9 +1,9 @@
 #if DEBUG
 #if os(macOS)
 import AppKit
-import MetalKit
 #endif
 import EditorCore
+import MetalKit
 import SwiftUI
 
 /// Development-only hooks for driving the app (the photo, tab and demo hooks also
@@ -28,6 +28,10 @@ import SwiftUI
 ///   the photo again, logging `REOPEN` lines with the editor's phase (issue #3);
 /// - `-DemoMaskOverlay YES` walks through the mask overlay's auto-hide (add a radial
 ///   mask, raise its exposure, then move it), four seconds per step, for snapshots.
+/// - `-LogDisplayRange YES` logs a `DISPLAY` line every two seconds while a photo is
+///   open: the screen's current EDR headroom, whether the canvas asks for EDR, and how
+///   much of the frame it draws is brighter than SDR white, which no saved or exported
+///   file can hold (the overexposed-exports report).
 enum DebugAutomation {
     /// The Finish tab's logo import, without the file picker.
     @MainActor
@@ -98,6 +102,7 @@ enum DebugAutomation {
         #if os(iOS)
         listenForSimulatedMemoryWarnings()
         #endif
+        if defaults.bool(forKey: "LogDisplayRange") { logDisplayRange(app: app) }
         let name = defaults.string(forKey: "OpenAsset")
         let index = defaults.object(forKey: "OpenAssetIndex") != nil ? defaults.integer(forKey: "OpenAssetIndex") : nil
         if defaults.bool(forKey: "OpenFirstAsset") || name != nil || index != nil {
@@ -196,6 +201,71 @@ enum DebugAutomation {
             if case .failed = phase { break }
         }
         NSLog("REOPEN phase after reopening: \(String(describing: app.activeEditor?.phase))")
+    }
+
+    /// Every two seconds while a photo is open, logs what the canvas puts on screen:
+    /// the screen's EDR headroom now (how far past SDR white it can show), whether the
+    /// canvas's layer asks for EDR, and the share of the last frame's pixels brighter
+    /// than SDR white, with the brightest. `NSLog`, so the lines reach `log show`.
+    @MainActor
+    private static func logDisplayRange(app: AppModel) {
+        Task {
+            while true {
+                try? await Task.sleep(for: .seconds(2))
+                guard let renderer = app.activeEditor?.renderer, let frame = renderer.lastFrame,
+                      let view = metalView(of: renderer) else { continue }
+                let wantsEDR = (view.layer as? CAMetalLayer)?.wantsExtendedDynamicRangeContent ?? false
+                #if os(macOS)
+                let headroom = view.window?.screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1
+                #else
+                let headroom = view.window?.screen.currentEDRHeadroom ?? 1
+                #endif
+                let (overWhite, brightest) = brightness(of: frame)
+                NSLog("DISPLAY headroom=%.2f wantsEDR=%@ overWhite=%.2f%% brightest=%.3f",
+                      Double(headroom), wantsEDR ? "yes" : "no", overWhite * 100, brightest)
+            }
+        }
+    }
+
+    /// The share of `frame`'s pixels with a channel above 1 in extended linear
+    /// Display P3, the drawable's space, and the largest channel value, from a copy
+    /// at most 512 pixels across.
+    private static func brightness(of frame: CIImage) -> (overWhite: Double, brightest: Float) {
+        let scale = min(1, 512 / max(frame.extent.width, frame.extent.height))
+        let small = frame.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        let bounds = small.extent.integral
+        let width = Int(bounds.width), height = Int(bounds.height)
+        guard width > 0, height > 0 else { return (0, 0) }
+        var pixels = [Float](repeating: 0, count: width * height * 4)
+        RenderContext.shared.render(small, toBitmap: &pixels, rowBytes: width * 16, bounds: bounds,
+                                    format: .RGBAf, colorSpace: RenderContext.linearP3)
+        var over = 0
+        var brightest: Float = 0
+        for index in 0..<(width * height) {
+            let value = max(pixels[index * 4], pixels[index * 4 + 1], pixels[index * 4 + 2])
+            if value > 1.001 { over += 1 }
+            brightest = max(brightest, value)
+        }
+        return (Double(over) / Double(width * height), brightest)
+    }
+
+    /// The Metal view the renderer draws into.
+    @MainActor
+    private static func metalView(of renderer: PreviewRenderer) -> MTKView? {
+        #if os(macOS)
+        let roots = NSApp.windows.compactMap(\.contentView)
+        func find(_ view: NSView) -> MTKView? {
+            if let metal = view as? MTKView, metal.delegate === renderer { return metal }
+            return view.subviews.lazy.compactMap(find).first
+        }
+        #else
+        let roots: [UIView] = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        func find(_ view: UIView) -> MTKView? {
+            if let metal = view as? MTKView, metal.delegate === renderer { return metal }
+            return view.subviews.lazy.compactMap(find).first
+        }
+        #endif
+        return roots.lazy.compactMap(find).first
     }
 
     /// The same model calls the Masks panel and canvas make.

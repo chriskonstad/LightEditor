@@ -11,7 +11,12 @@ public enum PreviewZoom: Hashable, Sendable {
     case actual(scale: CGFloat)
 }
 
-/// Draws the graded image into an EDR-capable `MTKView`.
+/// Draws the graded image into an `MTKView`, in standard dynamic range.
+///
+/// The preview shows what saving and exporting produce: 8-bit Display P3 HEIC and
+/// JPEG files can't hold anything brighter than white, so neither does the canvas.
+/// Drawing extended range let an EDR screen show highlights past white that every
+/// saved copy, Photos thumbnail and export clipped (the overexposed-exports report).
 ///
 /// Rendering is pull-based: setting `image` only marks the view dirty, and the view
 /// draws at most once per display refresh. At most one frame is in flight; if a new
@@ -72,7 +77,9 @@ public final class PreviewRenderer: NSObject, MTKViewDelegate {
         view.clearColor = clearColor
         if let layer = view.layer as? CAMetalLayer {
             layer.colorspace = colorSpace
-            layer.wantsExtendedDynamicRangeContent = true
+            // Frames stay within SDR white (`frame`), so there's no headroom to ask
+            // for; asking makes the screen raise its backlight for nothing.
+            layer.wantsExtendedDynamicRangeContent = false
             layer.isOpaque = true
         }
         requestDraw()
@@ -116,7 +123,8 @@ public final class PreviewRenderer: NSObject, MTKViewDelegate {
     }
 
     /// One frame: `image` scaled into `rect` (drawable pixels, top-left origin)
-    /// over the background, with `before` left of the split. Pure, for tests.
+    /// over the background, with `before` left of the split, limited to what a
+    /// saved file holds (`limitedToOutputRange`). Pure, for tests.
     ///
     /// The photo is clipped to `rect`. Once a graph is scaled and offset like
     /// this, Core Image (27) also runs its color kernels outside their extent,
@@ -148,7 +156,21 @@ public final class PreviewRenderer: NSObject, MTKViewDelegate {
         guard !visible.isNull, !visible.isEmpty else { return output }
         let clip = CIImage(color: .white).cropped(to: visible)
         placed = placed.applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: clip])
-        return placed.composited(over: output)
+        return limitedToOutputRange(placed.composited(over: output))
+    }
+
+    /// `image` as saving and exporting store it: each channel clamped to 0...1 in
+    /// Display P3, the files' color space (`Exporter`). Clamping in linear P3 is the
+    /// same as in the files' gamma-encoded P3, since both map 0 and 1 to themselves;
+    /// clamping in the sRGB working space instead would also clip the P3 colors
+    /// the files keep.
+    public nonisolated static func limitedToOutputRange(_ image: CIImage) -> CIImage {
+        guard let p3 = image.matchedFromWorkingSpace(to: RenderContext.linearP3) else { return image }
+        let clamped = p3.applyingFilter("CIColorClamp", parameters: [
+            "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 0),
+            "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1),
+        ])
+        return clamped.matchedToWorkingSpace(from: RenderContext.linearP3) ?? image
     }
 
     public func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {

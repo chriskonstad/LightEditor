@@ -2,7 +2,7 @@ import EditorCore
 import MetalKit
 import SwiftUI
 
-/// Hosts the EDR `MTKView` the preview renderer draws into.
+/// Hosts the `MTKView` the preview renderer draws into.
 struct MetalPreview {
     let renderer: PreviewRenderer
     var background = CanvasBackground.default

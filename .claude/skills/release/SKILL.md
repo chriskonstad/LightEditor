@@ -81,7 +81,15 @@ scripts/submit-app-store.py macos 2611232015
 Each run waits for processing, creates that platform's version if needed, sets its
 "What's New" from the listing, attaches the build and submits it. The release type is
 "after approval", so an approved version goes live on its own. The script is safe to
-re-run and refuses a version that is already in review or on sale.
+re-run, and leaves alone a version on sale or already in review with this build.
+
+**A new build always replaces a queued one** (maintainer's rule, 2026-12-02): don't wait
+for an older version to clear review. If the platform has a version waiting for or in
+review, the script withdraws it, renumbers that version record to the new version (App
+Store Connect allows one version in progress per platform) and submits it with the new
+build. Its "What's New" then covers every version since the one on sale for that
+platform, so the replaced version's notes aren't lost (it stops if that passes 4000
+characters).
 
 ## 6. Tag it on GitHub
 

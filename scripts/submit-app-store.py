@@ -5,18 +5,25 @@
     scripts/submit-app-store.py macos 2611232015 1.0.5
 
 Creates the App Store version for that platform if it doesn't exist yet, sets its
-"What's New" from docs/app-store/listing.md (the same text scripts/tag-release.sh
-puts in the GitHub release), attaches the build, and submits it for review. The
-version releases automatically once Apple approves it.
+"What's New" from docs/app-store/listing.md, attaches the build, and submits it for
+review. The version releases automatically once Apple approves it.
+
+A new build always replaces a version still waiting for or in review (the
+maintainer's rule): that version is withdrawn from review, renumbered to this
+version, since App Store Connect allows one version in progress per platform, and
+submitted again with the new build. "What's New" covers every version since the one
+on sale for that platform, so what a replaced version brought isn't dropped from the
+notes. When nothing was skipped it's exactly the version's own block, the text
+scripts/tag-release.sh puts in the GitHub release.
 
 Run it after scripts/testflight.sh has uploaded the build; it waits for App Store
 Connect to finish processing. Safe to re-run: it reuses a version that is still
-editable and never resubmits one that is already in review or on sale.
+editable, and leaves alone one already in review with this build or on sale.
 
 Authenticates with the App Store Connect API key from Config/AppStoreConnect.env
 (ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH). Needs python3 with `cryptography`.
 """
-import pathlib, re, sys
+import pathlib, re, sys, time
 
 from asc import APP_ID, call, check, load_env, wait_for_build
 
@@ -25,6 +32,12 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # States a version can still be edited and submitted in.
 EDITABLE = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED",
             "INVALID_BINARY", "DEVELOPER_REMOVED_FROM_SALE"}
+# Submitted but not yet approved: a newer build replaces these.
+QUEUED = {"WAITING_FOR_REVIEW", "IN_REVIEW"}
+# Never shipped, so free to take the new version's number.
+UNSHIPPED = EDITABLE - {"DEVELOPER_REMOVED_FROM_SALE"}
+WHATS_NEW = re.compile(r"^## What's New \((first release|[\d.]+)\)[ \t]*$", re.M)
+WHATS_NEW_LIMIT = 4000  # characters App Store Connect accepts
 
 
 def project_version() -> str:
@@ -34,17 +47,103 @@ def project_version() -> str:
     return match.group(1) if match else sys.exit("No MARKETING_VERSION in project.yml")
 
 
-def release_notes(version: str) -> str:
-    """The fenced block under "## What's New (<version>)" in the listing."""
-    heading = "## What's New (first release)" if version == "1.0" else f"## What's New ({version})"
+def parse(version: str) -> tuple:
+    return tuple(int(part) for part in version.split("."))
+
+
+def listing_notes() -> dict:
+    """Each version's fenced block under "## What's New (<version>)" in the listing."""
     text = (ROOT / "docs/app-store/listing.md").read_text()
-    if heading not in text:
-        sys.exit(f'No "{heading}" in docs/app-store/listing.md')
-    after = text.split(heading, 1)[1]
-    blocks = after.split("```")
-    if len(blocks) < 2:
-        sys.exit(f'No fenced notes under "{heading}" in docs/app-store/listing.md')
-    return blocks[1].strip()
+    headings = list(WHATS_NEW.finditer(text))
+    notes = {}
+    for i, heading in enumerate(headings):
+        end = headings[i + 1].start() if i + 1 < len(headings) else len(text)
+        blocks = text[heading.end():end].split("```")
+        if len(blocks) >= 3:
+            notes["1.0" if heading.group(1) == "first release" else heading.group(1)] = blocks[1].strip()
+    return notes
+
+
+def release_notes(version: str, on_sale: str | None) -> str:
+    """What's New for `version`: its own notes, plus those of any versions this
+    platform skipped since `on_sale`, features first and fixes last."""
+    notes = listing_notes()
+    covered = [v for v in notes if on_sale and parse(on_sale) < parse(v) < parse(version)]
+    if not covered:
+        return notes[version]
+    covered = sorted(covered + [version], key=parse, reverse=True)
+    print(f"What's New covers {', '.join(covered)}: the versions since {on_sale}, the one on sale.")
+    lines = [line for v in covered for line in notes[v].splitlines() if line.strip()]
+    fixes = [line for line in lines if line.startswith("• Fixed:")]
+    text = "\n".join([line for line in lines if line not in fixes] + fixes)
+    if len(text) > WHATS_NEW_LIMIT:
+        sys.exit(f"What's New for {', '.join(covered)} is {len(text)} characters, over App Store Connect's "
+                 f"{WHATS_NEW_LIMIT}; shorten those notes in docs/app-store/listing.md")
+    return text
+
+
+def platform_versions(platform: str) -> list:
+    status, body = call("GET", f"/v1/apps/{APP_ID}/appStoreVersions?filter[platform]={platform}&limit=50"
+                               f"&fields[appStoreVersions]=versionString,appStoreState")
+    return check(status, body, "Listing the versions").get("data", [])
+
+
+def on_sale_version(platform: str) -> str | None:
+    live = [v["attributes"]["versionString"] for v in platform_versions(platform)
+            if v["attributes"]["appStoreState"] == "READY_FOR_SALE"]
+    return max(live, key=parse) if live else None
+
+
+def attached_build(version_id: str) -> str | None:
+    status, body = call("GET", f"/v1/appStoreVersions/{version_id}/build?fields[builds]=version")
+    build = check(status, body, "Reading the attached build").get("data")
+    return build["attributes"]["version"] if build else None
+
+
+def version_state(version_id: str) -> str:
+    status, body = call("GET", f"/v1/appStoreVersions/{version_id}?fields[appStoreVersions]=appStoreState")
+    return check(status, body, "Reading the version")["data"]["attributes"]["appStoreState"]
+
+
+def withdraw(version: dict, platform: str, timeout=10 * 60):
+    """Cancels the platform's review submission, leaving the version editable
+    (DEVELOPER_REJECTED)."""
+    name = f"{version['attributes']['versionString']} ({platform})"
+    status, body = call("GET", f"/v1/reviewSubmissions?filter[app]={APP_ID}&filter[platform]={platform}"
+                               f"&filter[state]=WAITING_FOR_REVIEW,IN_REVIEW&fields[reviewSubmissions]=state")
+    for submission in check(status, body, "Looking for the submission in review").get("data", []):
+        check(*call("PATCH", f"/v1/reviewSubmissions/{submission['id']}", {"data": {
+            "type": "reviewSubmissions", "id": submission["id"], "attributes": {"canceled": True}}}),
+              f"Withdrawing {name} from review")
+    deadline = time.time() + timeout
+    while (state := version_state(version["id"])) not in EDITABLE:
+        if time.time() > deadline:
+            sys.exit(f"{name} is still {state} {timeout // 60} minutes after withdrawing it; run this script again later")
+        print(f"{name}: {state}, waiting for the withdrawal…", flush=True)
+        time.sleep(15)
+    version["attributes"]["appStoreState"] = state
+    print(f"Withdrew {name} from review; this build replaces it.")
+
+
+def make_room(version: str, platform: str, build: str):
+    """Clears the way for `version`: withdraws any version still in review with a
+    different build, and renumbers an unshipped one to `version`, since App Store
+    Connect allows only one version in progress per platform."""
+    versions = platform_versions(platform)
+    for v in versions:
+        same = v["attributes"]["versionString"] == version and attached_build(v["id"]) == build
+        if v["attributes"]["appStoreState"] in QUEUED and not same:
+            withdraw(v, platform)
+    if any(v["attributes"]["versionString"] == version for v in versions):
+        return
+    for v in versions:
+        if v["attributes"]["appStoreState"] in UNSHIPPED:
+            old = v["attributes"]["versionString"]
+            check(*call("PATCH", f"/v1/appStoreVersions/{v['id']}", {"data": {
+                "type": "appStoreVersions", "id": v["id"], "attributes": {"versionString": version}}}),
+                  f"Renumbering {old} to {version}")
+            print(f"Renumbered the unshipped {old} ({platform}) to {version}.")
+            return
 
 
 def find_version(version: str, platform: str):
@@ -119,9 +218,12 @@ def main():
     platform = PLATFORMS[sys.argv[1].lower()]
     build = sys.argv[2]
     version = sys.argv[3] if len(sys.argv) > 3 else project_version()
-    notes = release_notes(version)
+    if version not in listing_notes():
+        sys.exit(f"No fenced notes under \"## What's New ({version})\" in docs/app-store/listing.md")
 
     build_id = wait_for_build(build, platform)
+    make_room(version, platform, build)
+    notes = release_notes(version, on_sale_version(platform))
     existing = find_version(version, platform)
     if existing:
         state = existing["attributes"]["appStoreState"]

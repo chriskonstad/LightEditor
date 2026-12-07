@@ -1,3 +1,4 @@
+import CoreText
 import Foundation
 
 /// An sRGB color, components 0...1. Encoded as a compact `[r, g, b]` triple.
@@ -63,8 +64,9 @@ public enum WatermarkArea: String, Codable, Sendable, CaseIterable, Identifiable
     public var displayName: String { self == .photo ? "Photo" : "Frame" }
 }
 
-/// Built-in font choices for text watermarks, available on iOS, iPadOS and macOS.
-public enum WatermarkFont: String, Codable, Sendable, CaseIterable, Identifiable {
+/// Font choice for a text watermark: one of the quick built-in presets, or any
+/// font installed on the device (including user-installed fonts) by PostScript name.
+public enum WatermarkFont: Codable, Sendable, Hashable, Identifiable {
     case system
     case light
     case modern
@@ -72,18 +74,70 @@ public enum WatermarkFont: String, Codable, Sendable, CaseIterable, Identifiable
     case editorial
     case mono
     case script
+    /// Any installed font, stored by its Core Text PostScript name (e.g. "Futura-Medium").
+    case custom(String)
+
+    /// Quick built-in presets shown directly in the Finish panel.
+    public static let presets: [WatermarkFont] = [.system, .light, .modern, .serif, .editorial, .mono, .script]
 
     public var id: String { rawValue }
 
+    public var rawValue: String {
+        switch self {
+        case .system: "system"
+        case .light: "light"
+        case .modern: "modern"
+        case .serif: "serif"
+        case .editorial: "editorial"
+        case .mono: "mono"
+        case .script: "script"
+        case .custom(let name): name
+        }
+    }
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "system", "": self = .system
+        case "light": self = .light
+        case "modern": self = .modern
+        case "serif": self = .serif
+        case "editorial": self = .editorial
+        case "mono": self = .mono
+        case "script": self = .script
+        default:
+            if let preset = Self.presets.first(where: { $0.postScriptName == rawValue }) {
+                self = preset
+            } else {
+                self = .custom(rawValue)
+            }
+        }
+    }
+
+    public init(from decoder: any Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
     public var displayName: String {
         switch self {
-        case .system: "System"
-        case .light: "Light"
-        case .modern: "Modern"
-        case .serif: "Serif"
-        case .editorial: "Editorial"
-        case .mono: "Mono"
-        case .script: "Signature"
+        case .system: return "System"
+        case .light: return "Light"
+        case .modern: return "Modern"
+        case .serif: return "Serif"
+        case .editorial: return "Editorial"
+        case .mono: return "Mono"
+        case .script: return "Signature"
+        case .custom(let psName):
+            let descriptor = CTFontDescriptorCreateWithNameAndSize(psName as CFString, 14)
+            if let matched = CTFontDescriptorCreateMatchingFontDescriptor(descriptor, nil) {
+                let font = CTFontCreateWithFontDescriptor(matched, 14, nil)
+                return CTFontCopyDisplayName(font) as String
+            }
+            return psName
         }
     }
 
@@ -97,7 +151,23 @@ public enum WatermarkFont: String, Codable, Sendable, CaseIterable, Identifiable
         case .editorial: "Didot"
         case .mono: "Menlo-Regular"
         case .script: "SnellRoundhand"
+        case .custom(let psName): psName
         }
+    }
+
+    /// Every installed font available on this device, sorted by display name.
+    public static func allInstalled() -> [(postScriptName: String, displayName: String)] {
+        let collection = CTFontCollectionCreateFromAvailableFonts(nil)
+        let descriptors = (CTFontCollectionCreateMatchingFontDescriptors(collection) as? [CTFontDescriptor]) ?? []
+        var seen = Set<String>()
+        var result: [(postScriptName: String, displayName: String)] = []
+        for descriptor in descriptors {
+            guard let psName = CTFontDescriptorCopyAttribute(descriptor, kCTFontNameAttribute) as? String,
+                  !psName.hasPrefix("."), seen.insert(psName).inserted else { continue }
+            let display = (CTFontDescriptorCopyAttribute(descriptor, kCTFontDisplayNameAttribute) as? String) ?? psName
+            result.append((psName, display))
+        }
+        return result.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
     }
 }
 

@@ -13,6 +13,7 @@ struct FinishPanel: View {
     /// Logo chosen in the Text/Logo switch before a file is picked.
     @State private var wantsLogo = false
     @State private var importingLogo = false
+    @State private var pickingFont = false
     @State private var logoError: String?
     /// Commits a color picker's changes once it stops moving: one undo step, not dozens.
     @State private var colorCommit: Task<Void, Never>?
@@ -232,13 +233,27 @@ struct FinishPanel: View {
         }
     }
 
-    /// Horizontal font chips for text watermarks, each rendered in its own typeface.
+    /// Horizontal font chips for quick presets plus a button to pick any installed font.
     private func fontPicker(_ selected: WatermarkFont) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Font").font(.subheadline).foregroundStyle(Theme.textPrimary).padding(.top, 6)
+        let choices: [WatermarkFont] = {
+            if case .custom = selected { return [selected] + WatermarkFont.presets }
+            return WatermarkFont.presets
+        }()
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text("Font").font(.subheadline).foregroundStyle(Theme.textPrimary)
+                Spacer()
+                Button("All Fonts…") { pickingFont = true }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Theme.accent)
+                    .buttonStyle(.plain)
+                    .touchTarget(layoutHeight: 20)
+                    .accessibilityIdentifier("watermark.font.all")
+            }
+            .padding(.top, 6)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(WatermarkFont.allCases) { choice in
+                    ForEach(choices) { choice in
                         let isSelected = choice == selected
                         Button { update { $0.font = choice } } label: {
                             Text(choice.displayName)
@@ -257,6 +272,12 @@ struct FinishPanel: View {
                         .accessibilityIdentifier("watermark.font.\(choice.rawValue)")
                     }
                 }
+            }
+        }
+        .sheet(isPresented: $pickingFont) {
+            InstalledFontPicker(selected: selected) { chosen in
+                update { $0.font = chosen }
+                pickingFont = false
             }
         }
     }
@@ -504,3 +525,91 @@ private struct LogoThumbnail: View {
         .accessibilityIdentifier("watermark.logoThumbnail")
     }
 }
+
+/// Picks from every font installed on the device (built-in and user-installed):
+/// Apple's native `UIFontPickerViewController` on iOS/iPadOS, and a searchable list
+/// of Core Text available fonts on macOS.
+private struct InstalledFontPicker: View {
+    let selected: WatermarkFont
+    let onSelect: (WatermarkFont) -> Void
+
+    #if os(iOS)
+    var body: some View {
+        SystemFontPickerRepresentable(onSelect: onSelect)
+            .ignoresSafeArea()
+    }
+    #else
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var fonts: [(postScriptName: String, displayName: String)] = []
+
+    private var filtered: [(postScriptName: String, displayName: String)] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return fonts }
+        return fonts.filter { $0.displayName.localizedCaseInsensitiveContains(trimmed) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List(filtered, id: \.postScriptName) { item in
+                let choice = WatermarkFont(rawValue: item.postScriptName)
+                Button {
+                    onSelect(choice)
+                } label: {
+                    HStack {
+                        Text(item.displayName)
+                            .font(.custom(item.postScriptName, size: 16))
+                            .foregroundStyle(Theme.textPrimary)
+                        Spacer()
+                        if choice == selected {
+                            Image(systemName: "checkmark").foregroundStyle(Theme.accent)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .searchable(text: $query, prompt: "Search installed fonts")
+            .navigationTitle("Fonts")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+            .onAppear {
+                if fonts.isEmpty { fonts = WatermarkFont.allInstalled() }
+            }
+        }
+        .frame(minWidth: 360, minHeight: 460)
+    }
+    #endif
+}
+
+#if os(iOS)
+private struct SystemFontPickerRepresentable: UIViewControllerRepresentable {
+    let onSelect: (WatermarkFont) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onSelect: onSelect) }
+
+    func makeUIViewController(context: Context) -> UIFontPickerViewController {
+        let config = UIFontPickerViewController.Configuration()
+        config.includeFaces = true
+        let picker = UIFontPickerViewController(configuration: config)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIFontPickerViewController, context: Context) {
+        context.coordinator.onSelect = onSelect
+    }
+
+    final class Coordinator: NSObject, UIFontPickerViewControllerDelegate {
+        var onSelect: (WatermarkFont) -> Void
+        init(onSelect: @escaping (WatermarkFont) -> Void) { self.onSelect = onSelect }
+
+        func fontPickerViewControllerDidPickFont(_ viewController: UIFontPickerViewController) {
+            guard let descriptor = viewController.selectedFontDescriptor else { return }
+            let font = UIFont(descriptor: descriptor, size: 14)
+            onSelect(WatermarkFont(rawValue: font.fontName))
+        }
+    }
+}
+#endif

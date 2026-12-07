@@ -180,7 +180,10 @@ final class TextImages: Sendable {
 
     private static func makeFont(_ choice: WatermarkFont, size: Double) -> CTFont {
         if let name = choice.postScriptName {
-            return CTFontCreateWithName(name as CFString, size, nil)
+            let descriptor = CTFontDescriptorCreateWithNameAndSize(name as CFString, size)
+            if let matched = CTFontDescriptorCreateMatchingFontDescriptor(descriptor, nil) {
+                return CTFontCreateWithFontDescriptor(matched, size, nil)
+            }
         }
         let system = CTFontCreateUIFontForLanguage(.emphasizedSystem, size, nil)
             ?? CTFontCreateWithName("Helvetica-Bold" as CFString, size, nil)

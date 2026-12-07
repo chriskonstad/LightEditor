@@ -359,12 +359,30 @@ import Testing
 
     @Test func everyWatermarkFontRendersDistinctText() throws {
         var widths: [WatermarkFont: Int] = [:]
-        for choice in WatermarkFont.allCases {
+        for choice in WatermarkFont.presets {
             let cg = try #require(TextImages.shared.image("© LightEditor 2026", height: 48, maxWidth: 800, color: .white, font: choice))
             #expect(cg.width > 50 && cg.height >= 40, "\(choice) produced \(cg.width)×\(cg.height)")
             widths[choice] = cg.width
         }
         // Distinct fonts produce genuinely different glyph layouts (not all falling back to one font).
         #expect(Set(widths.values).count >= 4, "font widths were too uniform: \(widths)")
+    }
+
+    @Test func installedCustomFontRoundTripsAndRendersAndMissingFontFallsBack() throws {
+        let installed = WatermarkFont.allInstalled()
+        #expect(installed.count > 20, "expected installed system fonts")
+
+        let custom = WatermarkFont.custom("Futura-Medium")
+        let mark = Watermark(text: "© Studio", font: custom)
+        let data = try JSONEncoder().encode(mark)
+        #expect(String(decoding: data, as: UTF8.self).contains(#""font":"Futura-Medium""#))
+        #expect(try JSONDecoder().decode(Watermark.self, from: data) == mark)
+        let rendered = try #require(TextImages.shared.image("© Studio", height: 48, maxWidth: 800, color: .white, font: custom))
+        #expect(rendered.width > 40 && rendered.height >= 40)
+
+        // A font installed on another device that isn't on this one still renders via system fallback.
+        let missing = WatermarkFont.custom("NonExistentFont-Regular-9999")
+        let fallback = try #require(TextImages.shared.image("© Studio", height: 48, maxWidth: 800, color: .white, font: missing))
+        #expect(fallback.width > 40 && fallback.height >= 40)
     }
 }

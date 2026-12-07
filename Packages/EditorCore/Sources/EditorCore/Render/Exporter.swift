@@ -128,6 +128,9 @@ public actor RenderGate {
 /// grade graph as the preview so colors match.
 public enum Exporter {
     /// Renders the recipe and returns encoded image data. Reports coarse progress.
+    /// When running in the background on iOS without GPU permission, pauses cleanly
+    /// until background GPU access activates or the app returns to the foreground
+    /// instead of failing with `DecodeError.renderFailed`.
     public static func render(
         source: PhotoSource,
         recipe: Recipe,
@@ -135,19 +138,32 @@ public enum Exporter {
         options: ExportOptions,
         decoder: RawDecoder = .shared,
         priority: RenderPriority = .background,
+        availability: RenderAvailability = .shared,
+        onPause: @Sendable () -> Void = {},
         queued: @Sendable () -> Void = {},
         progress: @Sendable (Double) -> Void = { _ in }
     ) async throws -> Data {
-        try await RenderGate.fullSize.run(priority: priority, queued: queued) {
+        var retriedForeground = false
+        while true {
+            try await availability.waitUntilGPUPermitted(onPause: onPause)
             do {
-                return try await renderNow(source: source, recipe: recipe, luts: luts, options: options, decoder: decoder, progress: progress)
+                return try await RenderGate.fullSize.run(priority: priority, queued: queued) {
+                    try await renderNow(source: source, recipe: recipe, luts: luts, options: options, decoder: decoder, progress: progress)
+                }
             } catch DecodeError.renderFailed {
+                // If the app entered standby/background mid-render without background
+                // GPU permission, wait until GPU access returns and retry this photo.
+                if await !availability.isGPUPermitted {
+                    try await availability.waitUntilGPUPermitted(onPause: onPause)
+                    continue
+                }
+                guard !retriedForeground else { throw DecodeError.renderFailed }
+                retriedForeground = true
                 // Core Image fails a render outright (in the RAW decoder, "Failed to
                 // submit async execution") when other GPU work leaves too little
                 // memory, as while the editor shows a big photo. It's usually gone a
                 // moment later.
                 try await Task.sleep(for: .seconds(1))
-                return try await renderNow(source: source, recipe: recipe, luts: luts, options: options, decoder: decoder, progress: progress)
             }
         }
     }

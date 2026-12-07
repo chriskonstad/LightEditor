@@ -392,10 +392,15 @@ final class RemoteModel {
     // MARK: Helpers
 
     /// The sharing device stays awake while another device edits it.
+    @ObservationIgnored private var awakeToken: ScreenAwake.Token?
+
     private func setScreenAwake(_ awake: Bool) {
-        #if os(iOS)
-        UIApplication.shared.isIdleTimerDisabled = awake
-        #endif
+        if awake {
+            if awakeToken == nil { awakeToken = ScreenAwake.acquire() }
+        } else {
+            awakeToken?.release()
+            awakeToken = nil
+        }
     }
 
     /// Lets work for the other device finish when this app goes to the background.

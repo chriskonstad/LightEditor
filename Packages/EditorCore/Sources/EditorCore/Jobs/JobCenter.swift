@@ -65,6 +65,16 @@ public struct JobReporter: Sendable {
             job.onChange?(job)
         }
     }
+
+    /// Updates only the job's subtitle without clearing its progress fraction.
+    public func detail(_ text: String) {
+        let job = self.job
+        Task { @MainActor in
+            guard job.isActive else { return }
+            job.detail = text
+            job.onChange?(job)
+        }
+    }
 }
 
 /// The observable model behind the job tray.

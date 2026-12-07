@@ -18,7 +18,11 @@
 			</array>
 		</dict>
 	</array>
-	<!-- Bulk edits and imports keep running in the background (ContinuedProcessing.swift). -->
+	<!-- Bulk edits, exports and imports keep running in the background (ContinuedProcessing.swift). -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>processing</string>
+	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).bulk.*</string>

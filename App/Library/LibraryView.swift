@@ -413,13 +413,18 @@ struct BulkExportSheet: View {
     @AppStorage("exportMegapixels") private var megapixels: Double = 0
     @AppStorage("exportQuality") private var quality: Double = 0.9
     @State private var choosingFolder = false
-    @State private var shared: [URL] = []
-    @State private var working = false
-    @State private var errorMessage: String?
 
     private var options: ExportOptions {
         ExportOptions(format: format, maxMegapixels: megapixels == 0 ? nil : megapixels, quality: quality)
     }
+    private var assetIDs: [String] { assets.map(\.id) }
+    private var activeShare: AppModel.BatchShare? {
+        guard let share = app.batchShare, share.assetIDs == assetIDs, share.options == options else { return nil }
+        return share
+    }
+    private var shared: [URL] { activeShare?.urls ?? [] }
+    private var working: Bool { activeShare?.isWorking ?? false }
+    private var errorMessage: String? { activeShare?.errorMessage }
     private var noun: String { assets.count == 1 ? "1 Photo" : "\(assets.count) Photos" }
 
     var body: some View {
@@ -455,10 +460,15 @@ struct BulkExportSheet: View {
                         Button {
                             share()
                         } label: {
-                            HStack {
-                                Label(working ? "Rendering…" : "Export to Share…", systemImage: "square.and.arrow.up")
-                                Spacer()
-                                if working { ProgressView() }
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Label(working ? (activeShare?.detail ?? "Rendering…") : "Export to Share…", systemImage: "square.and.arrow.up")
+                                    Spacer()
+                                    if working { ProgressView() }
+                                }
+                                if working, let progress = activeShare?.progress, progress > 0 {
+                                    ProgressView(value: progress).tint(Theme.accent)
+                                }
                             }
                         }
                         .disabled(working)
@@ -493,7 +503,9 @@ struct BulkExportSheet: View {
                     finish()
                 }
             }
-            .onChange(of: options) { shared = [] }
+            .onChange(of: options) {
+                if app.batchShare?.isWorking == false { app.batchShare = nil }
+            }
         }
         .presentationDetents([.medium, .large])
     }
@@ -504,13 +516,7 @@ struct BulkExportSheet: View {
     }
 
     private func share() {
-        working = true
-        errorMessage = nil
-        let task = app.export(assets, options: options, to: .share)
-        Task {
-            do { shared = try await task.value } catch is CancellationError {} catch { errorMessage = error.localizedDescription }
-            working = false
-        }
+        _ = app.export(assets, options: options, to: .share)
     }
 }
 

@@ -23,6 +23,12 @@ struct LightEditorApp: App {
             RenderContext.clearCaches()
             Task { await RawDecoder.shared.trimMemory() }
         }
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { _ in
+            Task { await RenderAvailability.shared.setInBackground(true) }
+        }
+        NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { _ in
+            Task { await RenderAvailability.shared.setInBackground(false) }
+        }
         #endif
         #if DEBUG
         RemoveDiagnostic.runIfRequested()

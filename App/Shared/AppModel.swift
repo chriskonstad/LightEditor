@@ -50,6 +50,18 @@ final class AppModel {
     @ObservationIgnored private var cloudWatcher: UbiquitousFolderWatcher?
     @ObservationIgnored private var identityObserver: Task<Void, Never>?
     var toast: String?
+    /// Tracks an in-progress or completed batch "Export to Share" so its progress
+    /// and rendered files survive the sheet dismissing or the phone going to standby.
+    struct BatchShare: Equatable {
+        let assetIDs: [String]
+        let options: ExportOptions
+        var urls: [URL] = []
+        var progress: Double = 0
+        var detail: String = "Starting…"
+        var isWorking: Bool = true
+        var errorMessage: String?
+    }
+    var batchShare: BatchShare?
 
     var presets: [Preset] { BuiltInPresets.all + FilmSimulations.presets + SonyLooks.presets + AdaptivePresets.all + userPresets }
 
@@ -480,43 +492,104 @@ final class AppModel {
         case .folder(let url): "Exporting \(noun) to \(url.lastPathComponent)"
         case .share: "Exporting \(noun) to share"
         }
+        let isShare = if case .share = destination { true } else { false }
+        let assetIDs = assets.map(\.id)
+        if isShare {
+            batchShare = BatchShare(assetIDs: assetIDs, options: options)
+        }
         let background = BackgroundActivity.begin("Exporting")
-        return jobs.run(label, photos: count, started: Self.keepRunningInBackground) { reporter in
+        return jobs.run(label, detail: "Preparing · \(count) \(count == 1 ? "photo" : "photos")", photos: count, started: Self.keepRunningInBackground) { [weak self] reporter in
             defer { background.end() }
-            let report: @Sendable (Double, Int) -> Void = { fraction, done in reporter.progress(fraction, remaining: count - done) }
-            switch destination {
-            case .editableInPhotos:
-                guard let folder = library as? FilesLibrary, let target = photos as? any EditablePhotoImport else { return [] }
-                try await BulkExporter.addEditable(assets, from: folder, to: target, luts: luts, progress: report)
-                return []
-            case .photos where remote != nil:
-                // The phone renders and adds each one to its own library.
-                for (index, asset) in assets.enumerated() {
-                    let session = try await remote!.beginEditing(asset) { _ in }
-                    let recipe = if case .ours(let stored) = session.stored { stored } else { Recipe() }
-                    try await remote!.exportToLibrary(session, recipe: recipe, options: options, luts: recipe.lutFiles(from: luts)) { fraction, _ in
-                        report((Double(index) + (fraction ?? 0)) / Double(count), index)
+            let report: @Sendable (Double, Int) -> Void = { [weak self] fraction, done in
+                reporter.progress(fraction, remaining: count - done)
+                if isShare {
+                    Task { @MainActor in
+                        guard var share = self?.batchShare, share.assetIDs == assetIDs, share.options == options else { return }
+                        share.progress = fraction
+                        self?.batchShare = share
                     }
                 }
-                return []
-            default:
-                let directory: URL
-                if case .folder(let url) = destination {
-                    directory = url
-                } else {
-                    directory = FileManager.default.temporaryDirectory.appending(path: "Exports/\(UUID().uuidString)", directoryHint: .isDirectory)
+            }
+            let reportDetail: @Sendable (String) -> Void = { [weak self] text in
+                reporter.detail(text)
+                if isShare {
+                    Task { @MainActor in
+                        guard var share = self?.batchShare, share.assetIDs == assetIDs, share.options == options else { return }
+                        share.detail = text
+                        self?.batchShare = share
+                    }
                 }
-                let scoped = directory.startAccessingSecurityScopedResource()
-                defer { if scoped { directory.stopAccessingSecurityScopedResource() } }
-                let files = try await BulkExporter.export(assets, from: library, options: options, luts: luts, into: directory, progress: report)
-                if case .photos = destination {
-                    for file in files {
-                        try await photos.addPhoto(fileAt: file)
-                        try? FileManager.default.removeItem(at: file)
+            }
+            do {
+                switch destination {
+                case .editableInPhotos:
+                    guard let folder = library as? FilesLibrary, let target = photos as? any EditablePhotoImport else { return [] }
+                    try await BulkExporter.addEditable(assets, from: folder, to: target, luts: luts, detail: reportDetail, progress: report)
+                    return []
+                case .photos where remote != nil:
+                    // The phone renders and adds each one to its own library.
+                    for (index, asset) in assets.enumerated() {
+                        try Task.checkCancellation()
+                        reportDetail(index == 0 ? "Exporting 1 of \(count)" : "Exporting \(index + 1) of \(count) · \(index) done")
+                        let session = try await remote!.beginEditing(asset) { _ in }
+                        let recipe = if case .ours(let stored) = session.stored { stored } else { Recipe() }
+                        try await remote!.exportToLibrary(session, recipe: recipe, options: options, luts: recipe.lutFiles(from: luts)) { fraction, _ in
+                            report((Double(index) + (fraction ?? 0)) / Double(count), index)
+                        }
                     }
                     return []
+                default:
+                    let directory: URL
+                    if case .folder(let url) = destination {
+                        directory = url
+                    } else {
+                        directory = FileManager.default.temporaryDirectory.appending(path: "Exports/\(UUID().uuidString)", directoryHint: .isDirectory)
+                    }
+                    let scoped = directory.startAccessingSecurityScopedResource()
+                    defer { if scoped { directory.stopAccessingSecurityScopedResource() } }
+                    if case .photos = destination {
+                        // Save each photo to Photos as soon as it finishes rendering so
+                        // temp disk usage stays small and completed photos are never lost.
+                        _ = try await BulkExporter.export(
+                            assets, from: library, options: options, luts: luts, into: directory,
+                            detail: reportDetail,
+                            onFile: { file, index in
+                                reportDetail("Saving \(index + 1) of \(count) to \(photos.displayName)")
+                                try await photos.addPhoto(fileAt: file)
+                                try? FileManager.default.removeItem(at: file)
+                            },
+                            progress: report
+                        )
+                        try? FileManager.default.removeItem(at: directory)
+                        return []
+                    }
+                    let files = try await BulkExporter.export(
+                        assets, from: library, options: options, luts: luts, into: directory,
+                        detail: reportDetail, progress: report
+                    )
+                    if isShare {
+                        await MainActor.run { [weak self] in
+                            guard var share = self?.batchShare, share.assetIDs == assetIDs, share.options == options else { return }
+                            share.urls = files
+                            share.progress = 1
+                            share.detail = "Ready to share"
+                            share.isWorking = false
+                            self?.batchShare = share
+                        }
+                    }
+                    return files
                 }
-                return files
+            } catch {
+                if isShare {
+                    let message = error is CancellationError ? nil : error.localizedDescription
+                    await MainActor.run { [weak self] in
+                        guard var share = self?.batchShare, share.assetIDs == assetIDs, share.options == options else { return }
+                        share.isWorking = false
+                        share.errorMessage = message
+                        self?.batchShare = share
+                    }
+                }
+                throw error
             }
         }
     }

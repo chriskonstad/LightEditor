@@ -230,7 +230,13 @@ public actor RawDecoder {
             raw.scaleFactor = downscaleAfterDecode ? 1 : Float(scale)
             guard var output = raw.outputImage else { throw DecodeError.renderFailed }
             if downscaleAfterDecode {
-                output = output.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: scale, kCIInputAspectRatioKey: 1])
+                let e = output.extent
+                let target = CGRect(x: 0, y: 0, width: (e.width * scale).rounded(), height: (e.height * scale).rounded())
+                output = output
+                    .transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
+                    .clampedToExtent()
+                    .applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: scale, kCIInputAspectRatioKey: 1])
+                    .cropped(to: target)
             }
             let info = entry.info
             var resolved = info
@@ -282,7 +288,16 @@ public actor RawDecoder {
 
     private static func isProRAW(_ raw: CIRAWFilter) -> Bool {
         let dng = raw.properties[kCGImagePropertyDNGDictionary as String] as? [String: Any]
-        return dng?["ProfileName"] as? String == "Apple Embedded Color Profile"
+        if let profile = dng?["ProfileName"] as? String,
+           profile == "Apple Embedded Color Profile" || profile.hasPrefix("Apple ProRAW") {
+            return true
+        }
+        let tiff = raw.properties[kCGImagePropertyTIFFDictionary as String] as? [String: Any]
+        if let make = tiff?[kCGImagePropertyTIFFMake as String] as? String,
+           make.caseInsensitiveCompare("Apple") == .orderedSame {
+            return true
+        }
+        return false
     }
 
     private func makeInfo(raw: CIRAWFilter, source: PhotoSource) -> SourceInfo {

@@ -20,6 +20,7 @@ struct LightEditorApp: App {
         // decodes a few hundred MB; let them go under memory pressure.
         NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil) { _ in
             DiffusionInpainter.shared.release()
+            RenderContext.clearCaches()
             Task { await RawDecoder.shared.trimMemory() }
         }
         #endif

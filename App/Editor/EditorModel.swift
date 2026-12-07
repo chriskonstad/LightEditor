@@ -2,6 +2,9 @@ import CoreImage
 import EditorCore
 import Foundation
 import Observation
+#if os(iOS)
+import UIKit
+#endif
 
 /// State for editing one photo.
 ///
@@ -214,12 +217,30 @@ final class EditorModel: Identifiable {
     private(set) var historyNotice: String?
     private var histogramPending = false
     private var dragStart: Recipe?
+    #if os(iOS)
+    @ObservationIgnored private nonisolated(unsafe) var memoryWarningObserver: (any NSObjectProtocol)?
+    #endif
 
     init(app: AppModel, asset: PhotoAsset) {
         self.app = app
         self.asset = asset
         self.id = asset.id
         renderer.onFrame = { [weak self] in self?.frameDrawn($0) }
+        #if os(iOS)
+        memoryWarningObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.trimPreviewMemory() }
+        }
+        #endif
+    }
+
+    deinit {
+        #if os(iOS)
+        if let observer = memoryWarningObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        #endif
     }
 
     var defaults: PhotoDefaults { info?.defaults ?? .generic }
@@ -677,6 +698,22 @@ final class EditorModel: Identifiable {
 
     /// The image to grade: the smallest one that's sharp at the current zoom.
     /// While dragging, if full-quality frames are slow, one a step smaller.
+    /// Releases zoom tiles under memory pressure (keeps the 2560 px base so editing continues).
+    private func trimPreviewMemory() {
+        dropTiles()
+        if base != nil { render() }
+    }
+
+    private func dropTiles() {
+        for cache in tiles.values { cache.cancelAll(); cache.trim() }
+        staleTiles?.cancelAll()
+        staleTiles?.trim()
+        staleTiles = nil
+        tiles = [:]
+        loadingTiles = []
+        visibleTiles = nil
+    }
+
     /// Zoomed in past the 2560 px decode, tiles of the original over it.
     private func previewSource(_ decoded: DecodedImage) -> (CIImage, TileCache?, reduced: Bool) {
         let needed = neededLongEdge
@@ -685,20 +722,32 @@ final class EditorModel: Identifiable {
         if tiled, needed > baseLong * 1.05 {
             let half = nativeLongEdge * 0.5
             let level = (half > baseLong * 1.2 && needed <= half * 1.05) ? 0.5 : 1
-            // Sharper tiles over coarser ones over the decode, so zooming in shows
-            // something at once.
-            var image = decoded.image
-            for coarser in [0.5, 1.0] where coarser < level {
-                if let cache = tiles[coarser] { image = cache.image(over: image) }
-            }
-            if let staleTiles, staleTiles.level == level { image = staleTiles.image(over: image) }
+            // Never decode two tile levels concurrently: cancel inactive levels right away.
+            for (other, cache) in tiles where other != level { cache.cancelAll() }
             if let cache = tiles[level] {
+                if cache.cachedCount > 0 {
+                    // Drop coarser levels once the active level has tiles ready, keeping
+                    // peak tile memory bounded and avoiding deep nested composite graphs.
+                    for other in Array(tiles.keys) where other != level {
+                        tiles[other]?.trim()
+                        tiles.removeValue(forKey: other)
+                    }
+                    let baseImage = (staleTiles?.level == level ? staleTiles?.image(over: decoded.image) : nil) ?? decoded.image
+                    return (cache.image(over: baseImage), cache, false)
+                }
+                var image = decoded.image
+                if let coarser = tiles[0.5], level > 0.5 { image = coarser.image(over: image) }
+                if let staleTiles, staleTiles.level == level { image = staleTiles.image(over: image) }
                 return (cache.image(over: image), cache, false)
             }
+            var image = decoded.image
+            if let coarser = tiles[0.5], level > 0.5 { image = coarser.image(over: image) }
+            if let staleTiles, staleTiles.level == level { image = staleTiles.image(over: image) }
             loadTiles(level: level)
             return (image, nil, true)
         }
-        staleTiles = nil
+        // Zoomed back to Fit / <= 2560 px: release zoom tiles so they don't hold RAM idle.
+        if !tiles.isEmpty || staleTiles != nil { dropTiles() }
         let slow = interacting && fullQualityFrameTime > Self.frameBudget
         let target = needed * (slow ? 0.5 : 1)
         let candidates = proxies + [decoded]
@@ -720,13 +769,20 @@ final class EditorModel: Identifiable {
         loadingTiles.insert(level)
         let source = session.original
         let longEdge = level < 1 ? Int(nativeLongEdge * level) : nil
+        #if os(iOS)
+        // An iPhone/iPad viewport shows 4–6 tiles at 1024 px; capping at 8 (~64 MB)
+        // keeps zoomed-in RAW editing comfortably inside iOS memory limits.
+        let tileLimit = 8
+        #else
+        let tileLimit = level < 1 ? 12 : 16
+        #endif
         Task { [weak self] in
             let loaded = try? await RawDecoder.shared.lazyImage(source, rawStage: rawStage, longEdge: longEdge)
             guard let self else { return }
             self.loadingTiles.remove(level)
             // A re-decode since started this has its own tiles.
             guard let (image, _) = loaded, self.baseRawStage == rawStage else { return }
-            self.tiles[level] = TileCache(source: image, level: level, limit: level < 1 ? 12 : 24) { [weak self] in
+            self.tiles[level] = TileCache(source: image, level: level, limit: tileLimit, gate: .fullSize) { [weak self] in
                 Task { @MainActor in self?.tileArrived() }
             }
             self.render()
@@ -1351,6 +1407,9 @@ final class EditorModel: Identifiable {
     func close() {
         decodeTask?.cancel()
         redecodeDebounce?.cancel()
+        proxyTask?.cancel()
+        histogramTask?.cancel()
+        dropTiles()
         saveIfNeeded()
     }
 }

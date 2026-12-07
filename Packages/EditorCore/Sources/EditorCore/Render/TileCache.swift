@@ -19,6 +19,9 @@ public final class TileCache: @unchecked Sendable {
     public let level: Double
     private let source: CIImage
     private let limit: Int
+    /// Optional gate serializing heavy RAW decodes so tiles never overlap a full-size
+    /// export or another full-resolution RAW decode in RAM.
+    private let gate: RenderGate?
 
     private struct Tile {
         var image: CIImage
@@ -43,16 +46,19 @@ public final class TileCache: @unchecked Sendable {
 
     /// `source` is a lazy RAW image (e.g. from `RawDecoder.lazyImage`); rendering
     /// a tile of it runs the decode for that area only.
-    public init(source: CIImage, level: Double, limit: Int = 16, onTile: @escaping @Sendable () -> Void) {
+    public init(source: CIImage, level: Double, limit: Int = 16, gate: RenderGate? = nil, onTile: @escaping @Sendable () -> Void) {
         self.source = source
-        self.extent = source.extent
+        self.extent = source.extent.integral
         self.level = level
         self.limit = limit
+        self.gate = gate
         self.onTile = onTile
     }
 
     /// Tiles still to decode for the last request.
     public var pendingCount: Int { state.withLock { $0.wanted.count + ($0.decoding == nil ? 0 : 1) } }
+    /// Number of tiles currently decoded and cached.
+    public var cachedCount: Int { state.withLock { $0.tiles.count } }
 
     public func cancelAll() {
         state.withLock {
@@ -70,6 +76,7 @@ public final class TileCache: @unchecked Sendable {
         let size = CGFloat(Self.tileSize)
         return CGRect(x: extent.minX + CGFloat(key.column) * size, y: extent.minY + CGFloat(key.row) * size, width: size, height: size)
             .intersection(extent)
+            .integral
     }
 
     func keys(covering rect: CGRect) -> [TileKey] {
@@ -79,6 +86,7 @@ public final class TileCache: @unchecked Sendable {
         let columns = Int(floor((area.minX - extent.minX) / size))...Int(floor((area.maxX - extent.minX - 0.001) / size))
         let rows = Int(floor((area.minY - extent.minY) / size))...Int(floor((area.maxY - extent.minY - 0.001) / size))
         return columns.flatMap { column in rows.map { TileKey(column: column, row: $0) } }
+            .filter { let r = self.rect(for: $0); return r.width >= 1 && r.height >= 1 }
     }
 
     /// The decoded tiles over `fallback`, which is enlarged to the full extent.
@@ -128,37 +136,66 @@ public final class TileCache: @unchecked Sendable {
                 return key
             }) else { return }
             do {
-                let tile = try await decode(key)
-                state.withLock { state in
+                let tile = try await decodeWithRetry(key)
+                let shouldNotify = state.withLock { state -> Bool in
                     state.decoding = nil
+                    guard !state.cancelled else { return false }
                     state.clock += 1
                     state.tiles[key] = Tile(image: tile, lastUsed: state.clock)
                     // Drop the least recently used beyond the limit.
                     while state.tiles.count > limit, let oldest = state.tiles.min(by: { $0.value.lastUsed < $1.value.lastUsed })?.key {
                         state.tiles[oldest] = nil
                     }
+                    return true
                 }
-                onTile()
+                if shouldNotify { onTile() }
             } catch {
+                // Skip the failed tile instead of leaving `wanted` stuck non-empty forever.
                 state.withLock {
                     $0.decoding = nil
-                    $0.working = false
+                    if $0.cancelled { $0.wanted.removeAll() }
                 }
-                return
+                onTile()
             }
         }
     }
 
-    private func decode(_ key: TileKey) async throws -> CIImage {
+    private func decodeWithRetry(_ key: TileKey) async throws -> CIImage {
+        do {
+            return try await decodeGated(key)
+        } catch {
+            guard !state.withLock({ $0.cancelled }) else { throw error }
+            // Transient GPU memory pressure during a zoom or save usually clears shortly.
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !state.withLock({ $0.cancelled }) else { throw error }
+            return try await decodeGated(key)
+        }
+    }
+
+    private func decodeGated(_ key: TileKey) async throws -> CIImage {
+        if let gate {
+            return try await gate.run(priority: .now) {
+                try self.decode(key)
+            }
+        }
+        return try decode(key)
+    }
+
+    private func decode(_ key: TileKey) throws -> CIImage {
         let rect = rect(for: key)
+        let width = Int(rect.width), height = Int(rect.height)
+        guard width >= 1, height >= 1 else { throw DecodeError.renderFailed }
         let signpostID = Signposts.decode.makeSignpostID()
         let interval = Signposts.decode.beginInterval("Tile", id: signpostID)
         defer { Signposts.decode.endInterval("Tile", interval) }
-        guard let buffer = PixelBuffers.make(width: Int(rect.width), height: Int(rect.height)) else { throw DecodeError.renderFailed }
-        let destination = CIRenderDestination(pixelBuffer: buffer)
-        destination.colorSpace = RenderContext.linearP3
-        _ = try RenderContext.shared.startTask(toRender: source, from: rect, to: destination, at: .zero).waitUntilCompleted()
-        return CIImage(cvPixelBuffer: buffer, options: [.colorSpace: RenderContext.linearP3])
-            .transformed(by: CGAffineTransform(translationX: rect.minX, y: rect.minY))
+        return try autoreleasepool {
+            guard let buffer = PixelBuffers.make(width: width, height: height) else { throw DecodeError.renderFailed }
+            let destination = CIRenderDestination(pixelBuffer: buffer)
+            destination.colorSpace = RenderContext.linearP3
+            destination.alphaMode = .none
+            _ = try RenderContext.background.startTask(toRender: source, from: rect, to: destination, at: .zero).waitUntilCompleted()
+            return CIImage(cvPixelBuffer: buffer, options: [.colorSpace: RenderContext.linearP3])
+                .transformed(by: CGAffineTransform(translationX: rect.minX, y: rect.minY))
+        }
     }
 }

@@ -42,6 +42,13 @@ public enum RenderContext {
         return CIContext(options: options)
     }()
 
+    /// Releases cached Core Image intermediates across all contexts under memory pressure.
+    public static func clearCaches() {
+        shared.clearCaches()
+        background.clearCaches()
+        fullSize.clearCaches()
+    }
+
     /// The color space of decoded intermediates: scene-linear, wide gamut, extended range.
     public static let linearP3 = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)!
     public static let displayP3 = CGColorSpace(name: CGColorSpace.displayP3)!
@@ -112,8 +119,11 @@ public enum GradeGraph {
         var image = base
         let retouches = recipe.retouches
         if !retouches.isEmpty {
-            // Retouch only changes when spots do; cached, slider moves don't redo it.
-            image = RetouchRenderer.apply(retouches, to: image, inpaints: inputs.inpaints).insertingIntermediate(cache: true)
+            let retouched = RetouchRenderer.apply(retouches, to: image, inpaints: inputs.inpaints)
+            // Cache the retouch intermediate only at preview sizes; at full-resolution
+            // tiled zoom (40–61 MP) caching the whole extent can allocate 200–480 MB.
+            let longEdge = max(image.extent.width, image.extent.height)
+            image = longEdge <= 3000 ? retouched.insertingIntermediate(cache: true) : retouched
         }
         image = LensCorrection.vignette(image, recipe)
         image = whiteBalance(image, recipe, inputs.defaults)

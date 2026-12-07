@@ -53,41 +53,98 @@ public enum WatermarkPosition: String, Codable, Sendable, CaseIterable, Identifi
     }
 }
 
+/// Whether a watermark's placement refers to the photo itself or the whole
+/// finished frame (photo plus border/canvas).
+public enum WatermarkArea: String, Codable, Sendable, CaseIterable, Identifiable {
+    case photo
+    case frame
+
+    public var id: String { rawValue }
+    public var displayName: String { self == .photo ? "Photo" : "Frame" }
+}
+
+/// Built-in font choices for text watermarks, available on iOS, iPadOS and macOS.
+public enum WatermarkFont: String, Codable, Sendable, CaseIterable, Identifiable {
+    case system
+    case light
+    case modern
+    case serif
+    case editorial
+    case mono
+    case script
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .system: "System"
+        case .light: "Light"
+        case .modern: "Modern"
+        case .serif: "Serif"
+        case .editorial: "Editorial"
+        case .mono: "Mono"
+        case .script: "Signature"
+        }
+    }
+
+    /// PostScript name for Core Text and SwiftUI, or nil for the emphasized system font.
+    public var postScriptName: String? {
+        switch self {
+        case .system: nil
+        case .light: "HelveticaNeue-Light"
+        case .modern: "AvenirNext-Medium"
+        case .serif: "Georgia"
+        case .editorial: "Didot"
+        case .mono: "Menlo-Regular"
+        case .script: "SnellRoundhand"
+        }
+    }
+}
+
 /// A watermark: text the user typed, or a logo image they imported. There's no
 /// default text: a watermark with neither draws nothing. Its size, opacity and
 /// margin are scalar parameters of their own, so they get the usual sliders.
 ///
-/// It sits at one of nine grid positions inside the margin, or, once dragged on the
-/// photo, wherever `center` puts it. It can be turned by `rotation`.
+/// It sits at one of nine grid positions inside the margin (on the photo or the
+/// whole frame when a border is present), or, once dragged, wherever `center`
+/// puts it — including in the border/frame space. It can be turned by `rotation`
+/// and set in any `WatermarkFont`.
 public struct Watermark: Codable, Sendable, Hashable {
     public var text: String
-    /// A logo in place of the text. When set, the text and color are unused.
+    /// A logo in place of the text. When set, the text, color and font are unused.
     public var logo: WatermarkLogo?
     public var position: WatermarkPosition
     /// The text's color. A logo keeps its own colors.
     public var color: SRGBColor
-    /// Where the watermark's center is on the photo (0...1 from the top left), set
-    /// by dragging it. Nil uses `position` and the margin.
+    /// Where the watermark's center is (0...1 from the top left of `area`), set
+    /// by dragging it; values outside 0...1 extend into the border/frame space.
+    /// Nil uses `position` and the margin.
     public var center: NormalizedPoint?
     /// Degrees, clockwise.
     public var rotation: Double
+    /// The text watermark's font.
+    public var font: WatermarkFont
+    /// Whether grid placement (and `center` coordinates) refer to the photo or the full frame.
+    public var area: WatermarkArea
 
     public init(text: String = "", logo: WatermarkLogo? = nil, position: WatermarkPosition = .bottomRight, color: SRGBColor = .white,
-                center: NormalizedPoint? = nil, rotation: Double = 0) {
+                center: NormalizedPoint? = nil, rotation: Double = 0, font: WatermarkFont = .system, area: WatermarkArea = .photo) {
         self.text = text
         self.logo = logo
         self.position = position
         self.color = color
         self.center = center
         self.rotation = rotation
+        self.font = font
+        self.area = area
     }
 
     /// Whether there's anything to draw.
     public var isEmpty: Bool { logo == nil && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-    // A watermark that was never dragged or turned encodes as it did before
-    // `center` and `rotation` existed.
-    private enum CodingKeys: String, CodingKey { case text, logo, position, color, center, rotation }
+    // A watermark using defaults encodes identically to before `center`, `rotation`,
+    // `font` and `area` existed.
+    private enum CodingKeys: String, CodingKey { case text, logo, position, color, center, rotation, font, area }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -97,6 +154,8 @@ public struct Watermark: Codable, Sendable, Hashable {
         color = try container.decode(SRGBColor.self, forKey: .color)
         center = try container.decodeIfPresent(NormalizedPoint.self, forKey: .center)
         rotation = try container.decodeIfPresent(Double.self, forKey: .rotation) ?? 0
+        font = try container.decodeIfPresent(WatermarkFont.self, forKey: .font) ?? .system
+        area = try container.decodeIfPresent(WatermarkArea.self, forKey: .area) ?? .photo
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -107,6 +166,8 @@ public struct Watermark: Codable, Sendable, Hashable {
         try container.encode(color, forKey: .color)
         try container.encodeIfPresent(center, forKey: .center)
         if rotation != 0 { try container.encode((rotation * 100).rounded() / 100, forKey: .rotation) }
+        if font != .system { try container.encode(font, forKey: .font) }
+        if area != .photo { try container.encode(area, forKey: .area) }
     }
 }
 

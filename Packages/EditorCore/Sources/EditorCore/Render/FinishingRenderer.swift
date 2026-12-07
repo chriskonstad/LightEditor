@@ -4,8 +4,9 @@ import CoreText
 import Foundation
 import Synchronization
 
-/// Draws the finishing stage (`Finishing`): the watermark onto the cropped photo,
-/// then the border and canvas around it. The result's extent starts at the origin.
+/// Draws the finishing stage (`Finishing`): the border and canvas around the
+/// cropped photo, and the watermark on the photo or in the frame space.
+/// The result's extent starts at the origin.
 public enum FinishingRenderer {
     /// `files` supplies a logo watermark's image; without it (or without the logo's
     /// file) a logo watermark is skipped.
@@ -15,30 +16,40 @@ public enum FinishingRenderer {
         guard hasFrame || mark != nil else { return image }
         let extent = image.extent
         guard extent.width > 0, extent.height > 0, extent.width.isFinite, extent.height.isFinite else { return image }
-        var photo = image.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
-        if let mark { photo = watermark(mark, recipe, on: photo, files: files) }
-        guard hasFrame else { return photo }
+        let photoSize = extent.size
+        let photo = image.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
+        let layout = Finishing.layout(photo: photoSize, recipe: recipe)
 
-        let layout = Finishing.layout(photo: extent.size, recipe: recipe)
-        let color = Finishing.borderColor(recipe)
-        let background = CIImage(color: CIColor(red: color.red, green: color.green, blue: color.blue, colorSpace: RenderContext.sRGB) ?? .white)
-            .cropped(to: CGRect(origin: .zero, size: layout.canvas))
-        return photo
-            .transformed(by: CGAffineTransform(translationX: layout.photo.minX, y: layout.photo.minY))
-            .composited(over: background)
+        var canvas: CIImage
+        if hasFrame {
+            let color = Finishing.borderColor(recipe)
+            let background = CIImage(color: CIColor(red: color.red, green: color.green, blue: color.blue, colorSpace: RenderContext.sRGB) ?? .white)
+                .cropped(to: CGRect(origin: .zero, size: layout.canvas))
+            canvas = photo
+                .transformed(by: CGAffineTransform(translationX: layout.photo.minX, y: layout.photo.minY))
+                .composited(over: background)
+        } else {
+            canvas = photo
+        }
+        if let mark {
+            canvas = watermark(mark, recipe, on: canvas, photoSize: photoSize, layout: layout, files: files)
+        }
+        return canvas
     }
 
-    /// Where the watermark goes on a photo of `size` pixels: its center (from the
-    /// top left), its size before rotation, and its rotation. Nil when there's no
-    /// watermark or it can't be drawn (a logo whose file is missing). The on-photo
-    /// handles use the same placement as the render.
+    /// Where the watermark goes on the finished canvas for a photo of `size` pixels:
+    /// its center (from the finished canvas's top left), its size before rotation,
+    /// and its rotation. Nil when there's no watermark or it can't be drawn (a logo
+    /// whose file is missing). The on-photo handles use the same placement as the render.
     public static func watermarkPlacement(_ recipe: Recipe, photo size: CGSize, files: (any LUTProvider)?) -> WatermarkPlacement? {
         guard let mark = Finishing.watermark(recipe) else { return nil }
-        return placement(mark, recipe, photo: size, files: files)?.placement
+        let layout = Finishing.layout(photo: size, recipe: recipe)
+        return placement(mark, recipe, photoSize: size, layout: layout, files: files)?.placement
     }
 
     public struct WatermarkPlacement: Sendable, Equatable {
-        /// The center, in pixels from the photo's top left.
+        /// The center, in pixels from the finished canvas's top left (which equals
+        /// the photo's top left when there is no border).
         public var center: CGPoint
         /// The watermark's size before rotation, in pixels.
         public var size: CGSize
@@ -47,10 +58,19 @@ public enum FinishingRenderer {
     }
 
     /// The placement, plus how to draw the art at a given scale (1 is the photo's pixels).
-    private static func placement(_ mark: Watermark, _ recipe: Recipe, photo size: CGSize, files: (any LUTProvider)?)
+    private static func placement(_ mark: Watermark, _ recipe: Recipe, photoSize: CGSize, layout: Finishing.Layout, files: (any LUTProvider)?)
         -> (placement: WatermarkPlacement, art: (Double) -> CGImage?)? {
-        let metrics = Finishing.watermarkMetrics(photo: size, recipe: recipe)
-        let maxWidth = Double(size.width) - 2 * metrics.margin
+        let metrics = Finishing.watermarkMetrics(photo: photoSize, recipe: recipe)
+        // Top-left coordinate rects for the canvas and the photo inside it.
+        let canvasRect = CGRect(origin: .zero, size: layout.canvas)
+        let photoRect = CGRect(
+            x: layout.photo.minX,
+            y: layout.canvas.height - layout.photo.maxY,
+            width: layout.photo.width,
+            height: layout.photo.height
+        )
+        let refRect = mark.area == .frame ? canvasRect : photoRect
+        let maxWidth = Double(refRect.width) - 2 * metrics.margin
         guard metrics.height >= 1, maxWidth > 1 else { return nil }
         let artSize: CGSize
         let art: (Double) -> CGImage?
@@ -67,50 +87,51 @@ public enum FinishingRenderer {
             art = { scale in files?.image(for: logo, size: CGSize(width: (logoSize.width * scale).rounded(), height: (logoSize.height * scale).rounded())) }
         } else {
             // Text is set in the font at its final pixel size, never scaled as a bitmap.
-            guard let text = TextImages.shared.image(mark.text, height: metrics.height, maxWidth: maxWidth, color: mark.color) else { return nil }
+            guard let text = TextImages.shared.image(mark.text, height: metrics.height, maxWidth: maxWidth, color: mark.color, font: mark.font) else { return nil }
             artSize = CGSize(width: text.width, height: text.height)
             art = { scale in
-                scale == 1 ? text : TextImages.shared.image(mark.text, height: metrics.height * scale, maxWidth: maxWidth * scale, color: mark.color)
+                scale == 1 ? text : TextImages.shared.image(mark.text, height: metrics.height * scale, maxWidth: maxWidth * scale, color: mark.color, font: mark.font)
             }
         }
         let w = Double(artSize.width), h = Double(artSize.height)
         let center: CGPoint
         if let free = mark.center {
-            center = CGPoint(x: free.x * Double(size.width), y: free.y * Double(size.height))
+            center = CGPoint(x: Double(refRect.minX) + free.x * Double(refRect.width),
+                             y: Double(refRect.minY) + free.y * Double(refRect.height))
         } else {
             let (column, row) = mark.position.cell
             let x: Double = switch column {
-            case 0: metrics.margin
-            case 1: (Double(size.width) - w) / 2
-            default: Double(size.width) - metrics.margin - w
+            case 0: Double(refRect.minX) + metrics.margin
+            case 1: Double(refRect.minX) + (Double(refRect.width) - w) / 2
+            default: Double(refRect.maxX) - metrics.margin - w
             }
             let top: Double = switch row {
-            case 0: metrics.margin
-            case 1: (Double(size.height) - h) / 2
-            default: Double(size.height) - metrics.margin - h
+            case 0: Double(refRect.minY) + metrics.margin
+            case 1: Double(refRect.minY) + (Double(refRect.height) - h) / 2
+            default: Double(refRect.maxY) - metrics.margin - h
             }
             center = CGPoint(x: x + w / 2, y: top + h / 2)
         }
         return (WatermarkPlacement(center: center, size: artSize, rotation: mark.rotation), art)
     }
 
-    /// The watermark over a photo whose extent starts at the origin.
-    static func watermark(_ mark: Watermark, _ recipe: Recipe, on photo: CIImage, files: (any LUTProvider)?) -> CIImage {
-        let size = photo.extent.size
-        guard let (placement, art) = placement(mark, recipe, photo: size, files: files) else { return photo }
-        let opacity = Finishing.watermarkMetrics(photo: size, recipe: recipe).opacity
+    /// The watermark over the finished canvas whose extent starts at the origin.
+    static func watermark(_ mark: Watermark, _ recipe: Recipe, on canvas: CIImage, photoSize: CGSize, layout: Finishing.Layout, files: (any LUTProvider)?) -> CIImage {
+        let canvasSize = canvas.extent.size
+        guard let (placement, art) = placement(mark, recipe, photoSize: photoSize, layout: layout, files: files) else { return canvas }
+        let opacity = Finishing.watermarkMetrics(photo: photoSize, recipe: recipe).opacity
         // Core Image's origin is at the bottom left.
-        let center = CGPoint(x: placement.center.x, y: Double(size.height) - placement.center.y)
+        let center = CGPoint(x: placement.center.x, y: Double(canvasSize.height) - placement.center.y)
         var overlay: CIImage
         if placement.rotation == 0 {
-            guard let image = art(1) else { return photo }
+            guard let image = art(1) else { return canvas }
             // Whole pixels, so text stays as crisp as it was set.
             let x = (center.x - placement.size.width / 2).rounded(), y = (center.y - placement.size.height / 2).rounded()
             overlay = CIImage(cgImage: image).transformed(by: CGAffineTransform(translationX: x, y: y))
         } else {
             // Turned: set at twice the size, rotate, then scale down with Lanczos, so
             // edges stay clean instead of picking up a bilinear blur.
-            guard let image = art(2) else { return photo }
+            guard let image = art(2) else { return canvas }
             let big = CIImage(cgImage: image)
             overlay = big
                 .transformed(by: CGAffineTransform(translationX: -big.extent.width / 2, y: -big.extent.height / 2))
@@ -123,7 +144,7 @@ public enum FinishingRenderer {
                 "inputAVector": CIVector(x: 0, y: 0, z: 0, w: opacity),
             ])
         }
-        return overlay.composited(over: photo).cropped(to: photo.extent)
+        return overlay.composited(over: canvas).cropped(to: canvas.extent)
     }
 }
 
@@ -137,15 +158,16 @@ final class TextImages: Sendable {
         var height: Int
         var maxWidth: Int
         var color: SRGBColor
+        var font: WatermarkFont
     }
 
     private let cache = Mutex<[(key: Key, image: CGImage)]>([])
-    private let limit = 6
+    private let limit = 12
 
-    /// `text` in the system font, about `height` pixels tall (ascent plus descent),
+    /// `text` in `font`, about `height` pixels tall (ascent plus descent),
     /// shrunk to fit `maxWidth`. White, black or any color, on transparency.
-    func image(_ text: String, height: Double, maxWidth: Double, color: SRGBColor) -> CGImage? {
-        let key = Key(text: text, height: Int(height.rounded()), maxWidth: Int(maxWidth.rounded()), color: color)
+    func image(_ text: String, height: Double, maxWidth: Double, color: SRGBColor, font: WatermarkFont = .system) -> CGImage? {
+        let key = Key(text: text, height: Int(height.rounded()), maxWidth: Int(maxWidth.rounded()), color: color, font: font)
         if let hit = cache.withLock({ entries in entries.first { $0.key == key }?.image }) { return hit }
         guard let image = Self.render(key) else { return nil }
         cache.withLock { entries in
@@ -156,14 +178,21 @@ final class TextImages: Sendable {
         return image
     }
 
+    private static func makeFont(_ choice: WatermarkFont, size: Double) -> CTFont {
+        if let name = choice.postScriptName {
+            return CTFontCreateWithName(name as CFString, size, nil)
+        }
+        let system = CTFontCreateUIFontForLanguage(.emphasizedSystem, size, nil)
+            ?? CTFontCreateWithName("Helvetica-Bold" as CFString, size, nil)
+        // A fixed optical size: the system font otherwise widens its glyphs at
+        // small sizes, so a preview's text would run longer than an export's.
+        let fixed = CTFontDescriptorCreateWithAttributes([kCTFontOpticalSizeAttribute: 28] as CFDictionary)
+        return CTFontCreateCopyWithAttributes(system, size, nil, fixed)
+    }
+
     private static func render(_ key: Key) -> CGImage? {
         func line(fontSize: Double) -> (CTLine, CTFont) {
-            let system = CTFontCreateUIFontForLanguage(.emphasizedSystem, fontSize, nil)
-                ?? CTFontCreateWithName("Helvetica-Bold" as CFString, fontSize, nil)
-            // A fixed optical size: the system font otherwise widens its glyphs at
-            // small sizes, so a preview's text would run longer than an export's.
-            let fixed = CTFontDescriptorCreateWithAttributes([kCTFontOpticalSizeAttribute: 28] as CFDictionary)
-            let font = CTFontCreateCopyWithAttributes(system, fontSize, nil, fixed)
+            let font = makeFont(key.font, size: fontSize)
             let color = CGColor(colorSpace: RenderContext.sRGB, components: [key.color.red, key.color.green, key.color.blue, 1])!
             let attributes: [CFString: Any] = [kCTFontAttributeName: font, kCTForegroundColorAttributeName: color]
             let string = CFAttributedStringCreate(nil, key.text as CFString, attributes as CFDictionary)!

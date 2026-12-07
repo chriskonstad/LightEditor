@@ -303,4 +303,68 @@ import Testing
         let unturned = try #require(FinishingRenderer.watermarkPlacement(recipe, photo: CGSize(width: 400, height: 400), files: nil))
         #expect(abs(bounds.height - unturned.size.width) < unturned.size.width * 0.15, "\(bounds) vs \(unturned.size)")
     }
+
+    // MARK: Frame watermarks and font choices
+
+    @Test func fontAndAreaRoundTripWhileDefaultsStayCompact() throws {
+        let plain = try JSONEncoder().encode(Watermark(text: "© Me"))
+        let plainJSON = String(decoding: plain, as: UTF8.self)
+        #expect(!plainJSON.contains("font"))
+        #expect(!plainJSON.contains("area"))
+
+        let framed = Watermark(text: "© Fabio", position: .bottom, color: .black, font: .serif, area: .frame)
+        let data = try JSONEncoder().encode(framed)
+        let json = String(decoding: data, as: UTF8.self)
+        #expect(json.contains(#""font":"serif""#))
+        #expect(json.contains(#""area":"frame""#))
+        #expect(try JSONDecoder().decode(Watermark.self, from: data) == framed)
+    }
+
+    @Test func watermarkDrawsInTheBottomFrameSpace() throws {
+        // Dark photo (400×400) inside a white border (width 5% = 20px, extra bottom 25% = 100px -> 120px bottom frame).
+        var recipe = Recipe()
+        recipe.setScalar(.borderWidth, 5, at: testClock.now())
+        recipe.setScalar(.borderBottom, 25, at: testClock.now())
+        recipe.set(.borderColor, .color(.white), at: testClock.now())
+        recipe.set(.watermark, .watermark(Watermark(text: "WWWW", position: .bottom, color: .black, area: .frame)), at: testClock.now())
+        recipe.setScalar(.watermarkSize, 8, at: testClock.now())
+        recipe.setScalar(.watermarkOpacity, 100, at: testClock.now())
+        recipe.setScalar(.watermarkMargin, 4, at: testClock.now())
+
+        let image = FinishingRenderer.apply(recipe, to: solid(0.5, 0.5, 0.5, size: 400))
+        // Canvas is 440 × 540; photo occupies y = 120...520 (CI bottom-left origin). Bottom frame is y = 0...120.
+        #expect(image.extent == CGRect(x: 0, y: 0, width: 440, height: 540))
+        let bottomFrame = pixels(image, rect: CGRect(x: 100, y: 0, width: 240, height: 110))
+        let darkestInFrame = bottomFrame.map(\.x).min() ?? 1
+        #expect(darkestInFrame < 0.1, "black watermark text should draw inside the white bottom frame (min=\(darkestInFrame))")
+        // Photo center stays untouched mid-gray.
+        #expect(abs(pixel(image, x: 220, y: 320).x - 0.5) < 0.02)
+    }
+
+    @Test func draggedWatermarkCanSitInTheFrameSpace() throws {
+        // Photo (400×400) with a 120px bottom white border; drag center below photo (y = 1.15 in photo coords -> inside bottom border).
+        var recipe = Recipe()
+        recipe.setScalar(.borderWidth, 5, at: testClock.now())
+        recipe.setScalar(.borderBottom, 25, at: testClock.now())
+        recipe.set(.borderColor, .color(.white), at: testClock.now())
+        recipe.set(.watermark, .watermark(Watermark(text: "WWWW", color: .black, center: NormalizedPoint(x: 0.5, y: 1.15), area: .photo)), at: testClock.now())
+        recipe.setScalar(.watermarkSize, 8, at: testClock.now())
+        recipe.setScalar(.watermarkOpacity, 100, at: testClock.now())
+
+        let image = FinishingRenderer.apply(recipe, to: solid(0.5, 0.5, 0.5, size: 400))
+        let bottomFrame = pixels(image, rect: CGRect(x: 100, y: 0, width: 240, height: 110))
+        let darkest = bottomFrame.map(\.x).min() ?? 1
+        #expect(darkest < 0.1, "watermark dragged into the frame should not be clipped by the photo edge")
+    }
+
+    @Test func everyWatermarkFontRendersDistinctText() throws {
+        var widths: [WatermarkFont: Int] = [:]
+        for choice in WatermarkFont.allCases {
+            let cg = try #require(TextImages.shared.image("© LightEditor 2026", height: 48, maxWidth: 800, color: .white, font: choice))
+            #expect(cg.width > 50 && cg.height >= 40, "\(choice) produced \(cg.width)×\(cg.height)")
+            widths[choice] = cg.width
+        }
+        // Distinct fonts produce genuinely different glyph layouts (not all falling back to one font).
+        #expect(Set(widths.values).count >= 4, "font widths were too uniform: \(widths)")
+    }
 }

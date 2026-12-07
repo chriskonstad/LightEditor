@@ -150,6 +150,28 @@ struct FinishPanel: View {
                 .onSubmit { model.commit(.watermark) }
                 .onChange(of: editingText) { _, editing in if !editing { model.commit(.watermark) } }
                 .accessibilityIdentifier("watermark.text")
+
+                fontPicker(mark.font)
+            }
+
+            if Finishing.hasFrame(model.recipe) {
+                HStack(spacing: 8) {
+                    Text("Place on").font(.subheadline).foregroundStyle(Theme.textPrimary)
+                    Spacer()
+                    Picker("Watermark area", selection: Binding(
+                        get: { mark.area },
+                        set: { area in update { $0.area = area; $0.center = nil } }
+                    )) {
+                        ForEach(WatermarkArea.allCases) { area in
+                            Text(area.displayName).tag(area)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(maxWidth: 180, minHeight: Theme.minTouch)
+                    .accessibilityIdentifier("watermark.area")
+                }
+                .padding(.top, 4)
             }
 
             // Grid beside its name and the text colors; in a narrow inspector (iPad
@@ -168,7 +190,7 @@ struct FinishPanel: View {
             }
             .padding(.vertical, 8)
 
-            Text("Drag it on the photo to move it, or its corner to resize and turn it. Double-tap it to straighten.")
+            Text("Drag it anywhere on the photo or frame to move it, or its corner to resize and turn it. Double-tap it to straighten.")
                 .font(.caption).foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             ParamSlider(model: model, key: .watermarkSize, label: isLogo ? "Height" : "Size")
@@ -208,6 +230,40 @@ struct FinishPanel: View {
             .accessibilityValue("\(Int(mark.rotation.rounded())) degrees")
             .accessibilityIdentifier("slider.finish.watermark.rotation")
         }
+    }
+
+    /// Horizontal font chips for text watermarks, each rendered in its own typeface.
+    private func fontPicker(_ selected: WatermarkFont) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Font").font(.subheadline).foregroundStyle(Theme.textPrimary).padding(.top, 6)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(WatermarkFont.allCases) { choice in
+                        let isSelected = choice == selected
+                        Button { update { $0.font = choice } } label: {
+                            Text(choice.displayName)
+                                .font(Self.previewFont(for: choice))
+                                .lineLimit(1)
+                                .fixedSize()
+                                .padding(.horizontal, 12)
+                                .frame(minWidth: Theme.minTouch, minHeight: 32)
+                                .background(isSelected ? Theme.accent : Theme.panelRaised, in: Capsule())
+                                .foregroundStyle(isSelected ? Theme.onAccent : Theme.textPrimary)
+                                .frame(minHeight: Theme.minTouch)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                        .accessibilityIdentifier("watermark.font.\(choice.rawValue)")
+                    }
+                }
+            }
+        }
+    }
+
+    private static func previewFont(for choice: WatermarkFont) -> Font {
+        guard let name = choice.postScriptName else { return .system(size: 14, weight: .semibold) }
+        return .custom(name, size: choice == .script ? 16 : choice == .mono ? 13 : 14)
     }
 
     /// White, Black and a custom color for text; nothing for a logo, which keeps its colors.

@@ -24,9 +24,10 @@ struct WatermarkOverlay: View {
     @State private var start: DragStart?
     @State private var snapped = false
 
-    /// Where things are on screen: the photo inside the finished canvas, and the
-    /// watermark on it, in view points.
+    /// Where things are on screen: the full finished canvas, the photo inside it,
+    /// and the watermark on either, in view points.
     private struct Geometry {
+        var canvas: CGRect
         var photo: CGRect
         var center: CGPoint
         var size: CGSize
@@ -50,8 +51,9 @@ struct WatermarkOverlay: View {
         let photo = CGRect(x: canvas.minX + layout.photo.minX * k, y: canvas.minY + (layout.canvas.height - layout.photo.maxY) * k,
                            width: layout.photo.width * k, height: layout.photo.height * k)
         return Geometry(
+            canvas: canvas,
             photo: photo,
-            center: CGPoint(x: photo.minX + placement.center.x * k, y: photo.minY + placement.center.y * k),
+            center: CGPoint(x: canvas.minX + placement.center.x * k, y: canvas.minY + placement.center.y * k),
             size: CGSize(width: placement.size.width * k, height: placement.size.height * k),
             rotation: placement.rotation,
             pixelsPerPoint: 1 / k
@@ -109,15 +111,21 @@ struct WatermarkOverlay: View {
             .onChanged { value in
                 if start == nil { start = DragStart(center: g.center, size: model.value(.watermarkSize), rotation: mark.rotation) }
                 guard let start else { return }
-                var x = (start.center.x + value.translation.width - g.photo.minX) / g.photo.width
-                var y = (start.center.y + value.translation.height - g.photo.minY) / g.photo.height
-                // Snap to the photo's center lines within a few points.
-                let snapX = abs(x - 0.5) * g.photo.width < 6, snapY = abs(y - 0.5) * g.photo.height < 6
-                if snapX { x = 0.5 }
-                if snapY { y = 0.5 }
+                // Allow dragging anywhere across the full finished canvas (both the photo
+                // and any border/frame space around it).
+                var screenX = min(max(start.center.x + value.translation.width, g.canvas.minX), g.canvas.maxX)
+                var screenY = min(max(start.center.y + value.translation.height, g.canvas.minY), g.canvas.maxY)
+                // Snap to the canvas or photo center lines within a few points.
+                let ref = mark.area == .frame ? g.canvas : g.photo
+                let snapX = abs(screenX - ref.midX) < 6
+                let snapY = abs(screenY - ref.midY) < 6
+                if snapX { screenX = ref.midX }
+                if snapY { screenY = ref.midY }
                 snapped = snapX || snapY
+                let x = (screenX - ref.minX) / max(ref.width, 1)
+                let y = (screenY - ref.minY) / max(ref.height, 1)
                 var updated = mark
-                updated.center = NormalizedPoint(x: min(max(x, 0), 1), y: min(max(y, 0), 1))
+                updated.center = NormalizedPoint(x: x, y: y)
                 model.setLive(.watermark, .watermark(updated))
             }
             .onEnded { _ in finish() }

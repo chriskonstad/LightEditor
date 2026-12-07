@@ -118,6 +118,7 @@ struct CompactEditorView: View {
                 HStack(spacing: 2) {
                     Image(systemName: "chevron.left")
                     Text("Library")
+                        .fixedSize(horizontal: roomy, vertical: false)
                 }
                 .frame(minHeight: Theme.minTouch)
             }
@@ -137,6 +138,8 @@ struct CompactEditorView: View {
             }
             .font(.subheadline.weight(.medium))
             .lineLimit(1)
+            .fixedSize(horizontal: roomy, vertical: false)
+            .layoutPriority(1)
             .foregroundStyle(Theme.textPrimary)
             .accessibilityIdentifier("editor.title")
             Spacer()
@@ -230,8 +233,10 @@ struct CompactEditorView: View {
                 model.showExport = true
             } label: {
                 Label("Export", systemImage: "square.and.arrow.up")
+                    .fixedSize()
             }
             .buttonStyle(AccentButtonStyle())
+            .fixedSize()
             .disabled(model.phase != .ready)
             .accessibilityIdentifier("editor.export")
         }
@@ -246,7 +251,9 @@ struct CompactEditorView: View {
         Button(action: action) {
             VStack(spacing: 2) {
                 Image(systemName: systemImage).font(.body)
-                Text(title).font(.caption2)
+                Text(title)
+                    .font(.caption2)
+                    .fixedSize(horizontal: roomy, vertical: false)
             }
             .frame(minWidth: Theme.minTouch, minHeight: Theme.minTouch)
         }
@@ -452,7 +459,8 @@ struct WorkspaceEditorView: View {
             .labelsHidden()
             .frame(width: compact ? 120 : 140)
             .accessibilityIdentifier("view.zoom")
-            Text("\(Int((model.zoomScale(drawableSize: model.renderer.lastDrawableSize) * 100).rounded()))%")
+            let drawableSize = model.viewport.drawableSize.width > 0 ? model.viewport.drawableSize : model.renderer.lastDrawableSize
+            Text("\(Int((model.zoomScale(drawableSize: drawableSize) * 100).rounded()))%")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(Theme.textSecondary)
                 .frame(minWidth: 40, alignment: .leading)

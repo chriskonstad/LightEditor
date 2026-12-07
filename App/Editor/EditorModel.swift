@@ -422,21 +422,34 @@ final class EditorModel: Identifiable {
             requestVisibleTiles()
         }
     }
-    /// Observable copy of the renderer's pan, so overlays redraw when it changes.
+    /// Observable copy of the renderer's pan and drawable size, so overlays and zoom
+    /// readouts redraw when the view resizes (keyboard, rotation, full screen) or pans.
     private(set) var viewport = Viewport()
-    struct Viewport: Equatable { var pan: CGPoint = .zero }
+    struct Viewport: Equatable {
+        var pan: CGPoint = .zero
+        var drawableSize: CGSize = .zero
+    }
 
     /// The photo's rect in a view of `viewSize` points, at the current zoom and pan.
     func photoFrame(in viewSize: CGSize) -> CGRect {
-        _ = viewport  // Observe pans.
-        _ = zoom
-        let drawable = renderer.lastDrawableSize
+        let viewport = self.viewport  // Observe pans and drawable resizes.
         let size = displayedImageSize
-        guard drawable.width > 0, viewSize.width > 0, size.width > 0 else {
-            guard size.width > 0, size.height > 0 else { return CGRect(origin: .zero, size: viewSize) }
+        guard viewSize.width > 0, viewSize.height > 0, size.width > 0, size.height > 0 else {
+            return CGRect(origin: .zero, size: viewSize)
+        }
+        // At Fit, the photo is centered and aspect-fitted inside `viewSize`; computing
+        // directly from `viewSize` keeps overlays aligned immediately on keyboard
+        // dismissal, rotation or window resize without waiting for a Metal frame.
+        if case .fit = zoom {
             let scale = min(viewSize.width / size.width, viewSize.height / size.height)
-            return CGRect(x: (viewSize.width - size.width * scale) / 2, y: (viewSize.height - size.height * scale) / 2,
-                          width: size.width * scale, height: size.height * scale)
+            let w = size.width * scale, h = size.height * scale
+            return CGRect(x: (viewSize.width - w) / 2, y: (viewSize.height - h) / 2, width: w, height: h)
+        }
+        let drawable = viewport.drawableSize.width > 0 ? viewport.drawableSize : renderer.lastDrawableSize
+        guard drawable.width > 0 else {
+            let scale = min(viewSize.width / size.width, viewSize.height / size.height)
+            let w = size.width * scale, h = size.height * scale
+            return CGRect(x: (viewSize.width - w) / 2, y: (viewSize.height - h) / 2, width: w, height: h)
         }
         let ratio = viewSize.width / drawable.width
         let rect = renderer.imageRect(in: drawable)
@@ -775,6 +788,9 @@ final class EditorModel: Identifiable {
 
     private func frameDrawn(_ time: Duration) {
         if !renderedReduced { fullQualityFrameTime = time }
+        if viewport.drawableSize != renderer.lastDrawableSize {
+            viewport.drawableSize = renderer.lastDrawableSize
+        }
     }
 
     private func scheduleHistogram() {

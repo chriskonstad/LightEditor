@@ -50,47 +50,54 @@ struct CompactEditorView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            VStack(spacing: 0) {
-                topBar
+            if model.fullScreen {
                 PhotoCanvas(model: model)
-                    .frame(height: proxy.size.height * photoFraction)
-                ProgressLine(active: model.isRedecoding || model.phase == .decoding)
-                if model.isCropping {
-                    CropTools(model: model) { model.isCropping = false }
-                        .padding()
-                        .frame(maxWidth: roomy ? 680 : .infinity)
-                        .frame(maxWidth: .infinity)
-                } else if model.isRetouching {
-                    ScrollView {
-                        RetouchTools(model: model) { model.isRetouching = false }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(spacing: 0) {
+                    topBar
+                    PhotoCanvas(model: model)
+                        .frame(height: proxy.size.height * photoFraction)
+                    ProgressLine(active: model.isRedecoding || model.phase == .decoding)
+                    if model.isCropping {
+                        CropTools(model: model) { model.isCropping = false }
                             .padding()
                             .frame(maxWidth: roomy ? 680 : .infinity)
                             .frame(maxWidth: .infinity)
-                    }
-                } else {
-                    tabPicker
-                    PanelScroller(model: model) {
-                        if let notice = model.foreignEdit {
-                            Label(notice, systemImage: "exclamationmark.triangle")
-                                .font(.footnote).foregroundStyle(Theme.textSecondary)
-                                .padding(10)
-                                .background(Theme.panelRaised, in: RoundedRectangle(cornerRadius: 8))
-                                .padding([.horizontal, .top])
+                    } else if model.isRetouching {
+                        ScrollView {
+                            RetouchTools(model: model) { model.isRetouching = false }
+                                .padding()
+                                .frame(maxWidth: roomy ? 680 : .infinity)
+                                .frame(maxWidth: .infinity)
                         }
-                        EditorPanel(model: model, tab: model.tab)
-                            .padding(.horizontal)
-                            .padding(.bottom, 12)
-                            .frame(maxWidth: roomy ? 680 : .infinity)
-                            .frame(maxWidth: .infinity)
+                    } else {
+                        tabPicker
+                        PanelScroller(model: model) {
+                            if let notice = model.foreignEdit {
+                                Label(notice, systemImage: "exclamationmark.triangle")
+                                    .font(.footnote).foregroundStyle(Theme.textSecondary)
+                                    .padding(10)
+                                    .background(Theme.panelRaised, in: RoundedRectangle(cornerRadius: 8))
+                                    .padding([.horizontal, .top])
+                            }
+                            EditorPanel(model: model, tab: model.tab)
+                                .padding(.horizontal)
+                                .padding(.bottom, 12)
+                                .frame(maxWidth: roomy ? 680 : .infinity)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .scrollDismissesKeyboard(.immediately)
+                        bottomBar
                     }
-                    .scrollDismissesKeyboard(.immediately)
-                    bottomBar
                 }
             }
         }
         .background(Theme.ground)
+        .animation(.easeInOut(duration: 0.2), value: model.fullScreen)
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
+        .statusBarHidden(model.fullScreen)
         #endif
         .overlay(alignment: .bottom) { ToastView(message: model.app.toast).padding(.bottom, 70) }
         .animation(.default, value: model.app.toast)
@@ -134,6 +141,33 @@ struct CompactEditorView: View {
             .accessibilityIdentifier("editor.title")
             Spacer()
             JobTrayPill(jobs: model.app.jobs)
+            if roomy && (model.isCropping || model.isRetouching) {
+                Button { model.undo() } label: {
+                    Image(systemName: "arrow.uturn.backward")
+                        .font(.body)
+                        .frame(width: Theme.minTouch, height: Theme.minTouch)
+                }
+                .disabled(!model.canUndo)
+                .accessibilityLabel("Undo")
+                .accessibilityIdentifier("editor.topUndo")
+                Button { model.redo() } label: {
+                    Image(systemName: "arrow.uturn.forward")
+                        .font(.body)
+                        .frame(width: Theme.minTouch, height: Theme.minTouch)
+                }
+                .disabled(!model.canRedo)
+                .accessibilityLabel("Redo")
+                .accessibilityIdentifier("editor.topRedo")
+            } else if !roomy {
+                Button { model.redo() } label: {
+                    Image(systemName: "arrow.uturn.forward")
+                        .font(.body)
+                        .frame(width: Theme.minTouch, height: Theme.minTouch)
+                }
+                .disabled(!model.canRedo)
+                .accessibilityLabel("Redo")
+                .accessibilityIdentifier("editor.redo")
+            }
             EditorMoreMenu(model: model, pasting: $model.showPaste)
         }
         .padding(.horizontal)
@@ -186,6 +220,11 @@ struct CompactEditorView: View {
             Spacer()
             bottomButton("Undo", systemImage: "arrow.uturn.backward", id: "undo") { model.undo() }
                 .disabled(!model.canUndo)
+            if roomy {
+                Spacer()
+                bottomButton("Redo", systemImage: "arrow.uturn.forward", id: "redo") { model.redo() }
+                    .disabled(!model.canRedo)
+            }
             Spacer()
             Button {
                 model.showExport = true
@@ -308,27 +347,35 @@ struct WorkspaceEditorView: View {
 
     var body: some View {
         Group {
-            switch filmstrip {
-            case .vertical:
-                HStack(spacing: 0) {
-                    Filmstrip(app: model.app, current: model.asset.id, axis: .vertical, onSelect: onSelect)
-                        .frame(width: 100)
-                    Divider()
-                    photoColumn
-                }
-            case .horizontal:
-                VStack(spacing: 0) {
-                    photoColumn
-                    Divider()
-                    Filmstrip(app: model.app, current: model.asset.id, axis: .horizontal, onSelect: onSelect)
-                        .frame(height: 88)
-                }
-            case nil:
+            if model.fullScreen {
                 photoColumn
+            } else {
+                switch filmstrip {
+                case .vertical:
+                    HStack(spacing: 0) {
+                        Filmstrip(app: model.app, current: model.asset.id, axis: .vertical, onSelect: onSelect)
+                            .frame(width: 100)
+                        Divider()
+                        photoColumn
+                    }
+                case .horizontal:
+                    VStack(spacing: 0) {
+                        photoColumn
+                        Divider()
+                        Filmstrip(app: model.app, current: model.asset.id, axis: .horizontal, onSelect: onSelect)
+                            .frame(height: 88)
+                    }
+                case nil:
+                    photoColumn
+                }
             }
         }
         .background(Theme.ground)
-        .inspector(isPresented: $showInspector) {
+        .animation(.easeInOut(duration: 0.2), value: model.fullScreen)
+        .inspector(isPresented: Binding(
+            get: { showInspector && !model.fullScreen },
+            set: { if !model.fullScreen { showInspector = $0 } }
+        )) {
             EditorInspector(model: model)
                 .inspectorColumnWidth(min: 320, ideal: 340, max: 360)
         }
@@ -336,6 +383,10 @@ struct WorkspaceEditorView: View {
         .navigationTitle(model.filename)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(model.fullScreen ? .hidden : .visible, for: .navigationBar)
+        .statusBarHidden(model.fullScreen)
+        #else
+        .onExitCommand { if model.fullScreen { model.fullScreen = false } }
         #endif
         .overlay(alignment: .bottom) { ToastView(message: model.app.toast).padding(.bottom, 60) }
         .animation(.default, value: model.app.toast)
@@ -352,19 +403,21 @@ struct WorkspaceEditorView: View {
     private var photoColumn: some View {
         VStack(spacing: 0) {
             PhotoCanvas(model: model)
-            ProgressLine(active: model.isRedecoding || model.phase == .decoding)
-            if model.isCropping {
-                // CropTools scrolls its own controls and keeps Reset and Done in view.
-                CropTools(model: model) { model.isCropping = false }
-                    .padding()
-                    .frame(maxWidth: 640)
-                    .frame(maxHeight: 340)
-            } else if model.isRetouching {
-                RetouchTools(model: model) { model.isRetouching = false }
-                    .padding()
-                    .frame(maxWidth: 640)
-            } else {
-                viewBar
+            if !model.fullScreen {
+                ProgressLine(active: model.isRedecoding || model.phase == .decoding)
+                if model.isCropping {
+                    // CropTools scrolls its own controls and keeps Reset and Done in view.
+                    CropTools(model: model) { model.isCropping = false }
+                        .padding()
+                        .frame(maxWidth: 640)
+                        .frame(maxHeight: 340)
+                } else if model.isRetouching {
+                    RetouchTools(model: model) { model.isRetouching = false }
+                        .padding()
+                        .frame(maxWidth: 640)
+                } else {
+                    viewBar
+                }
             }
         }
     }
@@ -457,6 +510,25 @@ struct WorkspaceEditorView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        #if os(iOS)
+        ToolbarItemGroup(placement: .topBarLeading) {
+            Button("Undo", systemImage: "arrow.uturn.backward") { model.undo() }
+                .disabled(!model.canUndo)
+                .accessibilityIdentifier("toolbar.undo")
+            Button("Redo", systemImage: "arrow.uturn.forward") { model.redo() }
+                .disabled(!model.canRedo)
+                .accessibilityIdentifier("toolbar.redo")
+        }
+        #else
+        ToolbarItemGroup(placement: .navigation) {
+            Button("Undo", systemImage: "arrow.uturn.backward") { model.undo() }
+                .disabled(!model.canUndo)
+                .accessibilityIdentifier("toolbar.undo")
+            Button("Redo", systemImage: "arrow.uturn.forward") { model.redo() }
+                .disabled(!model.canRedo)
+                .accessibilityIdentifier("toolbar.redo")
+        }
+        #endif
         ToolbarItem(placement: .principal) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 0) {

@@ -1,6 +1,9 @@
 import EditorCore
 import MetalKit
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 /// Hosts the `MTKView` the preview renderer draws into.
 struct MetalPreview {
@@ -60,6 +63,7 @@ struct PhotoCanvas: View {
     @State private var zoomLabel: String?
     @State private var zoomLabelTask: Task<Void, Never>?
     @State private var compareHold: Task<Void, Never>?
+    @State private var photoCompareHeld = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -68,6 +72,11 @@ struct PhotoCanvas: View {
                 MetalPreview(renderer: model.renderer, background: background)
                     .accessibilityLabel("Photo")
                     .accessibilityIdentifier("photoCanvas")
+
+                // Single-tap (full screen), double-tap (zoom) and long-press (before/after)
+                // live directly over the photo and behind every interactive overlay so
+                // handles, buttons and painting tools keep priority.
+                photoTouchLayer
 
                 if model.isCropping, model.phase == .ready {
                     if model.editingCorners {
@@ -86,11 +95,11 @@ struct PhotoCanvas: View {
                 }
 
                 if model.tab == .finish, model.phase == .ready, !model.isCropping, !model.isRetouching, !model.compare,
-                   !model.showsSplit, Finishing.watermark(model.recipe) != nil {
+                   !model.showsSplit, !model.fullScreen, Finishing.watermark(model.recipe) != nil {
                     WatermarkOverlay(model: model, viewSize: proxy.size)
                 }
 
-                if showOverlays {
+                if showOverlays && !model.fullScreen {
                     overlays
                 }
 
@@ -141,7 +150,12 @@ struct PhotoCanvas: View {
             .onAppear(perform: startScrollPanning)
             .onDisappear(perform: stopScrollPanning)
             #endif
-            .onTapGesture(count: 2) { toggleZoom() }
+            .onDisappear {
+                if photoCompareHeld {
+                    photoCompareHeld = false
+                    model.compare = false
+                }
+            }
             .overlay(alignment: .center) {
                 if let zoomLabel {
                     Text(zoomLabel)
@@ -230,6 +244,68 @@ struct PhotoCanvas: View {
     /// one finger and zooming with two itself (`CanvasInput`).
     private var paintsOnCanvas: Bool { model.isRetouching || model.maskToolPaints }
 
+    private var allowsPhotoTapAndHold: Bool {
+        model.phase == .ready && !model.isCropping && !model.isRetouching && !model.maskToolTakesTouches
+    }
+
+    private func toggleFullScreen() {
+        guard allowsPhotoTapAndHold else { return }
+        model.fullScreen.toggle()
+    }
+
+    private func setPhotoCompareHeld(_ held: Bool) {
+        if held {
+            guard allowsPhotoTapAndHold else { return }
+            photoCompareHeld = true
+            model.compare = true
+        } else if photoCompareHeld {
+            photoCompareHeld = false
+            model.compare = false
+        }
+    }
+
+    @ViewBuilder
+    private var photoTouchLayer: some View {
+        #if os(iOS)
+        PhotoCanvasTouchLayer(
+            allowsSingleTap: allowsPhotoTapAndHold,
+            allowsDoubleTap: !model.isRetouching && !model.maskToolTakesTouches,
+            allowsLongPress: allowsPhotoTapAndHold,
+            onSingleTap: { toggleFullScreen() },
+            onDoubleTap: { toggleZoom() },
+            onLongPressChanged: { setPhotoCompareHeld($0) }
+        )
+        #else
+        Color.clear
+            .contentShape(Rectangle())
+            .gesture(
+                TapGesture(count: 2).onEnded { toggleZoom() }
+                    .exclusively(before: TapGesture(count: 1).onEnded { toggleFullScreen() })
+            )
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        if hypot(drag.translation.width, drag.translation.height) > 4 {
+                            compareHold?.cancel()
+                            compareHold = nil
+                            setPhotoCompareHeld(false)
+                            return
+                        }
+                        guard allowsPhotoTapAndHold, compareHold == nil, !photoCompareHeld else { return }
+                        compareHold = Task {
+                            try? await Task.sleep(for: .milliseconds(350))
+                            if !Task.isCancelled { setPhotoCompareHeld(true) }
+                        }
+                    }
+                    .onEnded { _ in
+                        compareHold?.cancel()
+                        compareHold = nil
+                        setPhotoCompareHeld(false)
+                    }
+            )
+        #endif
+    }
+
     private func toggleZoom() {
         // Retouching and the brush, object and color masks use taps themselves.
         guard !model.isRetouching, !model.maskToolTakesTouches else { return }
@@ -271,6 +347,7 @@ struct PhotoCanvas: View {
         TwoFingerZoom(
             began: { center in
                 guard !paintsOnCanvas else { return }
+                setPhotoCompareHeld(false)
                 twoFingers = true
                 panStart = nil
                 model.beginCanvasZoom(at: center, displayScale: displayScale)
@@ -313,7 +390,7 @@ struct PhotoCanvas: View {
     private func panGesture(size: CGSize) -> some Gesture {
         DragGesture()
             .onChanged { drag in
-                guard case .actual = model.zoom, pinchStart == nil, !twoFingers else { return }
+                guard case .actual = model.zoom, pinchStart == nil, !twoFingers, !photoCompareHeld else { return }
                 let start = panStart ?? model.pan
                 if panStart == nil { panStart = start }
                 model.pan = CGPoint(x: start.x + drag.translation.width * displayScale, y: start.y + drag.translation.height * displayScale)
@@ -321,6 +398,112 @@ struct PhotoCanvas: View {
             .onEnded { _ in panStart = nil }
     }
 }
+
+#if os(iOS)
+/// Single-tap (full screen), double-tap (Fit / 100%) and long-press (before/after)
+/// on the bare photo, working with both fingers and Apple Pencil without fighting
+/// two-finger pinch or child handle overlays.
+private struct PhotoCanvasTouchLayer: UIViewRepresentable {
+    var allowsSingleTap: Bool
+    var allowsDoubleTap: Bool
+    var allowsLongPress: Bool
+    var onSingleTap: () -> Void
+    var onDoubleTap: () -> Void
+    var onLongPressChanged: (Bool) -> Void
+
+    func makeUIView(context: Context) -> TouchView {
+        let view = TouchView()
+        view.backgroundColor = .clear
+        apply(to: view)
+        return view
+    }
+
+    func updateUIView(_ view: TouchView, context: Context) {
+        apply(to: view)
+    }
+
+    private func apply(to view: TouchView) {
+        view.allowsSingleTap = allowsSingleTap
+        view.allowsDoubleTap = allowsDoubleTap
+        view.allowsLongPress = allowsLongPress
+        view.onSingleTap = onSingleTap
+        view.onDoubleTap = onDoubleTap
+        view.onLongPressChanged = onLongPressChanged
+    }
+
+    final class TouchView: UIView, UIGestureRecognizerDelegate {
+        var allowsSingleTap = true
+        var allowsDoubleTap = true
+        var allowsLongPress = true
+        var onSingleTap: (() -> Void)?
+        var onDoubleTap: (() -> Void)?
+        var onLongPressChanged: ((Bool) -> Void)?
+
+        private weak var singleTap: UITapGestureRecognizer?
+        private weak var doubleTap: UITapGestureRecognizer?
+        private weak var longPress: UILongPressGestureRecognizer?
+        private var holding = false
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap))
+            doubleTap.numberOfTapsRequired = 2
+            doubleTap.numberOfTouchesRequired = 1
+            doubleTap.delegate = self
+            addGestureRecognizer(doubleTap)
+            self.doubleTap = doubleTap
+
+            let singleTap = UITapGestureRecognizer(target: self, action: #selector(handleSingleTap))
+            singleTap.numberOfTapsRequired = 1
+            singleTap.numberOfTouchesRequired = 1
+            singleTap.require(toFail: doubleTap)
+            singleTap.delegate = self
+            addGestureRecognizer(singleTap)
+            self.singleTap = singleTap
+
+            let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress))
+            longPress.minimumPressDuration = 0.35
+            longPress.allowableMovement = 10
+            longPress.numberOfTouchesRequired = 1
+            longPress.delegate = self
+            addGestureRecognizer(longPress)
+            self.longPress = longPress
+        }
+
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        @objc private func handleSingleTap() {
+            onSingleTap?()
+        }
+
+        @objc private func handleDoubleTap() {
+            onDoubleTap?()
+        }
+
+        @objc private func handleLongPress(_ recognizer: UILongPressGestureRecognizer) {
+            switch recognizer.state {
+            case .began:
+                holding = true
+                onLongPressChanged?(true)
+            case .ended, .cancelled, .failed:
+                if holding {
+                    holding = false
+                    onLongPressChanged?(false)
+                }
+            default:
+                break
+            }
+        }
+
+        override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            if recognizer === singleTap { return allowsSingleTap }
+            if recognizer === doubleTap { return allowsDoubleTap }
+            if recognizer === longPress { return allowsLongPress }
+            return true
+        }
+    }
+}
+#endif
 
 /// Crop rectangle with corner handles over the straightened, uncropped frame.
 /// Zoomed in, it follows the photo, and drags move it by finer steps.

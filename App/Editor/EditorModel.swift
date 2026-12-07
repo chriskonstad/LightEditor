@@ -65,6 +65,9 @@ final class EditorModel: Identifiable {
 
     let renderer = PreviewRenderer()
     var compare = false { didSet { render() } }
+    /// Hides all editor HUD, bars, inspector, filmstrip and overlays for full-screen viewing.
+    /// Toggled by one tap on the photo.
+    var fullScreen = false
     var showClipping = false { didSet { render() } }
     /// Starts with the divider in the middle of what's on screen.
     var splitView = false { didSet { if splitView { splitPosition = 0.5 }; render() } }
@@ -119,7 +122,7 @@ final class EditorModel: Identifiable {
 
     // Retouch
     /// Retouch starts at Fit; pinch with two fingers to zoom in while painting.
-    var isRetouching = false { didSet { if isRetouching != oldValue { keepZoomIfSameFrame() }; render() } }
+    var isRetouching = false { didSet { if isRetouching { fullScreen = false }; if isRetouching != oldValue { keepZoomIfSameFrame() }; render() } }
     var retouchKind: RetouchSpot.Kind = Inpainter.shared.isAvailable ? .remove : .heal
     var retouchBrushSize = 0.03
     /// The engine new Remove spots use: the last one picked, else LaMa + diffusion when this
@@ -146,6 +149,7 @@ final class EditorModel: Identifiable {
     var showsOriginalFrame: Bool { isEditingMasks || isRetouching }
     var isCropping = false {
         didSet {
+            if isCropping { fullScreen = false }
             if isCropping != oldValue { keepZoomIfSameFrame() }
             if !isCropping { editingCorners = false }
             render()

@@ -178,6 +178,9 @@ struct EditorCommands: Commands {
             Button("Show Clipping") { editor?.showClipping.toggle() }
                 .keyboardShortcut("j", modifiers: [])
                 .disabled(editor == nil)
+            Button("Full Screen") { editor?.fullScreen.toggle() }
+                .keyboardShortcut("f", modifiers: [])
+                .disabled(editor == nil)
             CanvasBackgroundPicker()
                 .pickerStyle(.menu)
             Divider()

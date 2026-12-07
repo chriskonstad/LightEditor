@@ -172,6 +172,8 @@ public enum ParamCatalog {
             ParamSpec(key: .perspectiveCorners, label: "Corners", kind: .quad, group: .crop, stage: .grade),
             scalar(.perspectiveVertical, "Vertical", .crop),
             scalar(.perspectiveHorizontal, "Horizontal", .crop),
+            scalar(.perspectiveStretchHorizontal, "Horizontal stretch", .crop),
+            scalar(.perspectiveStretchVertical, "Vertical stretch", .crop),
             scalar(.borderWidth, "Border", .finishing, range: 0...25, stage: .finishing),
             scalar(.borderBottom, "Extra bottom", .finishing, range: 0...50, stage: .finishing),
             ParamSpec(key: .borderColor, label: "Border color", kind: .color, group: .finishing, stage: .finishing),

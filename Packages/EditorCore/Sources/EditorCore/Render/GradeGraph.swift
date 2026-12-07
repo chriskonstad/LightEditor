@@ -263,40 +263,84 @@ public enum GradeGraph {
         return graded.applyingFilter("CIMix", parameters: ["inputBackgroundImage": image, "inputAmount": amount])
     }
 
-    /// Lens distortion and fringing, perspective, straighten, then crop. The crop
-    /// rect is normalized to the corrected, straightened frame, which is scaled up
-    /// just enough that no empty corners show.
+    /// Lens distortion and fringing, perspective, stretch, straighten, then crop.
+    /// The crop rect is normalized to the corrected, stretched, straightened frame,
+    /// which is scaled up just enough that no empty corners show on straighten.
     public static func geometry(_ image: CIImage, _ recipe: Recipe) -> CIImage {
         var warped = LensCorrection.warp(image, recipe)
         if case .quad(let quad)? = recipe[.perspectiveCorners] { warped = corners(warped, quad) }
-        let corrected = perspective(
+        var corrected = perspective(
             warped,
             vertical: (recipe.scalar(.perspectiveVertical) ?? 0) / 100,
             horizontal: (recipe.scalar(.perspectiveHorizontal) ?? 0) / 100
+        )
+        corrected = stretch(
+            corrected,
+            horizontal: (recipe.scalar(.perspectiveStretchHorizontal) ?? 0) / 100,
+            vertical: (recipe.scalar(.perspectiveStretchVertical) ?? 0) / 100
         )
         guard case .crop(let geometry)? = recipe[.crop] else { return corrected }
         return applyGeometry(geometry, to: corrected)
     }
 
-    /// Four-corner correction: the quad becomes a rectangle filling the frame. Its
-    /// size follows the quad's edges (the average of opposite sides), so the result
-    /// keeps roughly the subject's real proportions. The result starts at the origin.
+    /// Four-corner correction: the quad becomes a rectangle. When `quad.crop` is
+    /// false, the full warped photo is kept uncropped so the user can cut in the
+    /// crop/rotate interface if desired; pre-1.0.9 edits (`quad.crop == true`) keep
+    /// cropping to the quad. The result starts at the origin.
     public static func corners(_ image: CIImage, _ quad: PerspectiveQuad) -> CIImage {
         guard quad.isValid else { return image }
         let e = image.extent
         func point(_ p: NormalizedPoint) -> CGPoint { CGPoint(x: e.minX + p.x * e.width, y: e.minY + (1 - p.y) * e.height) }
-        let corrected = image.applyingFilter("CIPerspectiveCorrection", parameters: [
+        func isUsable(_ rect: CGRect) -> Bool {
+            !rect.isNull && !rect.isEmpty && !rect.isInfinite
+                && rect.minX.isFinite && rect.minY.isFinite && rect.width.isFinite && rect.height.isFinite
+        }
+        let params: [String: Any] = [
             "inputTopLeft": CIVector(cgPoint: point(quad.topLeft)),
             "inputTopRight": CIVector(cgPoint: point(quad.topRight)),
             "inputBottomRight": CIVector(cgPoint: point(quad.bottomRight)),
             "inputBottomLeft": CIVector(cgPoint: point(quad.bottomLeft)),
-            "inputCrop": true,
-        ])
-        let out = corrected.extent
-        guard out.width.isFinite, out.height.isFinite, out.width >= 1, out.height >= 1 else { return image }
-        // Whole pixels from the origin, like every other stage's output.
-        return corrected.transformed(by: CGAffineTransform(translationX: -out.minX, y: -out.minY))
-            .cropped(to: CGRect(x: 0, y: 0, width: out.width.rounded(.down), height: out.height.rounded(.down)))
+            "inputCrop": quad.crop,
+        ]
+        let corrected = image.applyingFilter("CIPerspectiveCorrection", parameters: params)
+        var out = corrected.extent
+        if !quad.crop {
+            var croppedParams = params
+            croppedParams["inputCrop"] = true
+            let quadRect = image.applyingFilter("CIPerspectiveCorrection", parameters: croppedParams).extent
+            let maxW = e.width * 2.5
+            let maxH = e.height * 2.5
+            let center = isUsable(quadRect) ? CGPoint(x: quadRect.midX, y: quadRect.midY) : CGPoint(x: e.midX, y: e.midY)
+            let limit = CGRect(x: center.x - maxW / 2, y: center.y - maxH / 2, width: maxW, height: maxH)
+            out = isUsable(out) ? out.intersection(limit) : limit
+        }
+        guard isUsable(out), out.width >= 1, out.height >= 1 else { return image }
+        let width = out.width.rounded(.down), height = out.height.rounded(.down)
+        guard width >= 1, height >= 1 else { return image }
+        let target = CGRect(x: 0, y: 0, width: width, height: height)
+        var result = corrected.transformed(by: CGAffineTransform(translationX: -out.minX, y: -out.minY))
+        if !quad.crop {
+            // Opaque black behind the warped photo keeps downstream vignette, grain,
+            // borders and exports free of transparent wedges.
+            result = result.composited(over: CIImage(color: .black).cropped(to: target))
+        }
+        return result.cropped(to: target)
+    }
+
+    /// Horizontal and vertical stretch (-1...1, scaling by 2^amount: 0.5×...2×)
+    /// applied after perspective manipulation without cropping.
+    public static func stretch(_ image: CIImage, horizontal: Double, vertical: Double) -> CIImage {
+        guard abs(horizontal) > 1e-6 || abs(vertical) > 1e-6 else { return image }
+        let e = image.extent
+        guard e.width.isFinite, e.height.isFinite, e.width >= 1, e.height >= 1 else { return image }
+        let sx = pow(2, min(max(horizontal, -1), 1))
+        let sy = pow(2, min(max(vertical, -1), 1))
+        let stretched = image
+            .transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
+            .transformed(by: CGAffineTransform(scaleX: sx, y: sy))
+        let width = max((e.width * sx).rounded(), 1)
+        let height = max((e.height * sy).rounded(), 1)
+        return stretched.cropped(to: CGRect(x: 0, y: 0, width: width, height: height))
     }
 
     /// Keystone correction. Positive vertical widens the top (fixing verticals that

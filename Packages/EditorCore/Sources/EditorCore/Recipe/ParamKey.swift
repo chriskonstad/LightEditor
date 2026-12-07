@@ -134,6 +134,9 @@ extension ParamKey {
     /// `.quad`: four points that become a rectangle, before the keystone sliders.
     public static let perspectiveCorners = ParamKey("crop.perspective.corners")
     public static let perspectiveHorizontal = ParamKey("crop.perspective.horizontal")
+    /// Horizontal/vertical stretch (-100...100) applied after perspective manipulation.
+    public static let perspectiveStretchHorizontal = ParamKey("crop.perspective.stretchHorizontal")
+    public static let perspectiveStretchVertical = ParamKey("crop.perspective.stretchVertical")
 
     // The image saved to Photos with the edit (see `PhotosCopy`)
     /// The largest size in megapixels; 0 is full size.

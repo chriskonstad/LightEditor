@@ -184,7 +184,7 @@ final class EditorModel: Identifiable {
         if case .crop(let geometry)? = recipe[.crop], !geometry.isIdentity { return true }
         if Finishing.hasFrame(recipe) { return true }
         if perspectiveCorners != nil { return true }
-        return ([.perspectiveVertical, .perspectiveHorizontal] + LensCorrection.geometryKeys).contains { (recipe.scalar($0) ?? 0) != 0 }
+        return ([.perspectiveVertical, .perspectiveHorizontal, .perspectiveStretchHorizontal, .perspectiveStretchVertical] + LensCorrection.geometryKeys).contains { (recipe.scalar($0) ?? 0) != 0 }
     }
     var showExport = false
     var showSavedImage = false
@@ -394,7 +394,7 @@ final class EditorModel: Identifiable {
             copy.set(.crop, .crop(geometry), at: stamp)
         }
         if isCropping, editingCorners {
-            for key in [ParamKey.perspectiveCorners, .perspectiveVertical, .perspectiveHorizontal, .crop] { copy.set(key, nil, at: stamp) }
+            for key in [ParamKey.perspectiveCorners, .perspectiveVertical, .perspectiveHorizontal, .perspectiveStretchHorizontal, .perspectiveStretchVertical, .crop] { copy.set(key, nil, at: stamp) }
         }
         return copy
     }
@@ -553,7 +553,7 @@ final class EditorModel: Identifiable {
             // how on-screen pixels map back to tiles.
             var geometryOnly = Recipe()
             let stamp = HLCStamp(millis: 0, node: "display")
-            for key in [ParamKey.crop, .perspectiveCorners, .perspectiveVertical, .perspectiveHorizontal] + LensCorrection.geometryKeys + Finishing.frameKeys {
+            for key in [ParamKey.crop, .perspectiveCorners, .perspectiveVertical, .perspectiveHorizontal, .perspectiveStretchHorizontal, .perspectiveStretchVertical] + LensCorrection.geometryKeys + Finishing.frameKeys {
                 if let value = displayRecipe[key] { geometryOnly.set(key, value, at: stamp) }
             }
             geometry = GradeGraph.apply(geometryOnly, to: source, inputs: GradeInputs(defaults: defaults, applyGeometry: !showsOriginalFrame))
@@ -1107,9 +1107,23 @@ final class EditorModel: Identifiable {
     }
     func commitCrop() { commit(.crop) }
 
-    /// Aspect ratio of the straightened, uncropped frame, from the decoded image.
+    /// Aspect ratio of the perspective-corrected, stretched, uncropped frame.
     var frameAspect: Double {
+        if isCropping, !editingCorners, displayedImageSize.height > 0 {
+            return displayedImageSize.width / displayedImageSize.height
+        }
         guard let size = base?.size, size.height > 0 else { return 3 / 2 }
+        if perspectiveCorners != nil
+            || (recipe.scalar(.perspectiveStretchHorizontal) ?? 0) != 0
+            || (recipe.scalar(.perspectiveStretchVertical) ?? 0) != 0 {
+            var uncropped = recipe
+            if case .crop(var g)? = uncropped[.crop] {
+                g.rect = .full
+                uncropped.set(.crop, .crop(g), at: HLCStamp(millis: 0, node: "aspect"))
+            }
+            let frame = GradeGraph.geometry(CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: size)), uncropped).extent.size
+            if frame.width.isFinite, frame.height.isFinite, frame.height > 0 { return frame.width / frame.height }
+        }
         return size.width / size.height
     }
 
@@ -1286,9 +1300,11 @@ final class EditorModel: Identifiable {
     /// has the border, which is an output setting for exports.
     var savedImageFullSize: CGSize? {
         guard let native = info?.nativeSize, native.width > 0, native.height > 0 else { return nil }
-        if perspectiveCorners != nil {
-            // Corners change the frame's shape; measure it through the real geometry
-            // (extents only, nothing is rendered).
+        if perspectiveCorners != nil
+            || (recipe.scalar(.perspectiveStretchHorizontal) ?? 0) != 0
+            || (recipe.scalar(.perspectiveStretchVertical) ?? 0) != 0 {
+            // Corners and stretch change the frame's shape; measure it through the real
+            // geometry (extents only, nothing is rendered).
             let frame = GradeGraph.geometry(CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: native)), recipe).extent.size
             if frame.width.isFinite, frame.width >= 1 { return CGSize(width: frame.width.rounded(), height: frame.height.rounded()) }
         }

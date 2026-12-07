@@ -61,4 +61,65 @@ import Testing
         // The middle half of the frame, stretched to its own size: about 200 × 200.
         #expect(abs(out.extent.width - 200) < 4 && abs(out.extent.height - 200) < 4, "\(out.extent)")
     }
+
+    @Test func uncroppedFourCornersKeepsSurroundingPhotoUntilUserCrops() throws {
+        let quad = PerspectiveQuad(
+            topLeft: NormalizedPoint(x: 0.25, y: 0.2),
+            topRight: NormalizedPoint(x: 0.75, y: 0.2),
+            bottomRight: NormalizedPoint(x: 0.85, y: 0.8),
+            bottomLeft: NormalizedPoint(x: 0.15, y: 0.8),
+            crop: false
+        )
+        var recipe = Recipe()
+        recipe.set(.perspectiveCorners, .quad(quad), at: testClock.now())
+        let encoded = try RecipeCodec.encode(recipe)
+        #expect(String(decoding: encoded, as: UTF8.self).contains(#""uncropped":true"#))
+        #expect(try RecipeCodec.decode(encoded) == recipe)
+
+        let base = solid(0.5, 0.5, 0.5, size: 400)
+        let uncropped = GradeGraph.geometry(base, recipe)
+        let cropped = GradeGraph.corners(base, PerspectiveQuad(
+            topLeft: quad.topLeft, topRight: quad.topRight, bottomRight: quad.bottomRight, bottomLeft: quad.bottomLeft, crop: true
+        ))
+        // Uncropped keeps the whole warped photo around the quad, so it is significantly larger than the cropped quad.
+        #expect(uncropped.extent.origin == .zero)
+        #expect(uncropped.extent.width > cropped.extent.width * 1.4, "uncropped \(uncropped.extent) vs cropped \(cropped.extent)")
+        #expect(uncropped.extent.height > cropped.extent.height * 1.3, "uncropped \(uncropped.extent) vs cropped \(cropped.extent)")
+
+        // Explicitly cutting in Crop/Rotate crops the uncropped perspective result.
+        recipe.set(.crop, .crop(CropGeometry(rect: NormalizedRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5))), at: testClock.now())
+        let userCropped = GradeGraph.geometry(base, recipe)
+        #expect(abs(userCropped.extent.width - uncropped.extent.width * 0.5) <= 2)
+        #expect(abs(userCropped.extent.height - uncropped.extent.height * 0.5) <= 2)
+    }
+
+    @Test func uncroppedExtremeQuadStaysSafelyBounded() {
+        let extreme = PerspectiveQuad(
+            topLeft: NormalizedPoint(x: 0.45, y: 0.1),
+            topRight: NormalizedPoint(x: 0.55, y: 0.1),
+            bottomRight: NormalizedPoint(x: 0.98, y: 0.9),
+            bottomLeft: NormalizedPoint(x: 0.02, y: 0.9),
+            crop: false
+        )
+        let base = solid(0.5, 0.5, 0.5, size: 400)
+        let out = GradeGraph.corners(base, extreme)
+        #expect(out.extent.width.isFinite && out.extent.height.isFinite)
+        #expect(out.extent.width >= 1 && out.extent.width <= 1200)
+        #expect(out.extent.height >= 1 && out.extent.height <= 1200)
+    }
+
+    @Test func horizontalAndVerticalStretchApplyAfterPerspective() throws {
+        let base = solid(0.5, 0.5, 0.5, size: 400)
+        var recipe = Recipe()
+        recipe.setScalar(.perspectiveVertical, 20, at: testClock.now())
+        recipe.setScalar(.perspectiveStretchHorizontal, 100, at: testClock.now())
+        recipe.setScalar(.perspectiveStretchVertical, -100, at: testClock.now())
+        let stretched = GradeGraph.geometry(base, recipe)
+        // +100 horizontal = 2× width (800), -100 vertical = 0.5× height (200).
+        #expect(stretched.extent == CGRect(x: 0, y: 0, width: 800, height: 200))
+        #expect(ParamCatalog.spec(for: .perspectiveStretchHorizontal)?.group == .crop)
+        #expect(ParamCatalog.spec(for: .perspectiveStretchVertical)?.group == .crop)
+        let roundTripped = try RecipeCodec.decode(RecipeCodec.encode(recipe))
+        #expect(roundTripped == recipe)
+    }
 }

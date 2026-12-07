@@ -20,7 +20,7 @@ struct CropTools: View {
     /// While placing the four perspective corners.
     private var cornerTools: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Drag the four corners onto something that should be rectangular, like a building, a sign or a painting. The grid helps line them up.")
+            Text("Drag the four corners onto something that should be rectangular, like a building, a sign or a painting. Perspective straightens without cutting — crop afterward in Crop & Rotate if you like.")
                 .font(.caption).foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
@@ -32,8 +32,15 @@ struct CropTools: View {
                 .accessibilityIdentifier("corners.remove")
                 Spacer()
                 Button("Apply") {
-                    // Untouched handles still mean the starting shape.
-                    if model.perspectiveCorners == nil { model.set(.perspectiveCorners, .quad(CornersOverlay.startingQuad)) }
+                    // Untouched handles still mean the starting shape (uncropped).
+                    if var existing = model.perspectiveCorners {
+                        if existing.crop {
+                            existing.crop = false
+                            model.set(.perspectiveCorners, .quad(existing))
+                        }
+                    } else {
+                        model.set(.perspectiveCorners, .quad(CornersOverlay.startingQuad))
+                    }
                     model.editingCorners = false
                 }
                 .buttonStyle(AccentButtonStyle())
@@ -127,6 +134,8 @@ struct CropTools: View {
                     }
                     ParamSlider(model: model, key: .perspectiveVertical, label: "Vertical perspective")
                     ParamSlider(model: model, key: .perspectiveHorizontal, label: "Horizontal perspective")
+                    ParamSlider(model: model, key: .perspectiveStretchHorizontal, label: "Horizontal stretch")
+                    ParamSlider(model: model, key: .perspectiveStretchVertical, label: "Vertical stretch")
                     HStack {
                         Text("Four corners").foregroundStyle(model.perspectiveCorners != nil ? Theme.textPrimary : Theme.textSecondary)
                         if model.perspectiveCorners != nil {
@@ -139,7 +148,7 @@ struct CropTools: View {
                         Button(model.perspectiveCorners == nil ? "Set Corners…" : "Edit Corners…") { model.editingCorners = true }
                             .buttonStyle(.bordered)
                             .controlSize(.large)
-                            .accessibilityHint("Drag four corners onto a rectangle in the photo to correct its perspective")
+                            .accessibilityHint("Drag four corners onto a rectangle in the photo to correct its perspective without cropping")
                             .accessibilityIdentifier("corners.edit")
                     }
                     .font(.subheadline)
@@ -148,10 +157,7 @@ struct CropTools: View {
             .scrollBounceBehavior(.basedOnSize)
             HStack {
                 Button("Reset") {
-                    model.reset(.crop)
-                    model.reset(.perspectiveCorners)
-                    model.reset(.perspectiveVertical)
-                    model.reset(.perspectiveHorizontal)
+                    model.reset(group: .crop)
                 }
                 .disabled(!model.hasEdits(.crop))
                 Spacer()

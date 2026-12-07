@@ -137,18 +137,23 @@ public struct PerspectiveQuad: Codable, Sendable, Hashable {
     public var topRight: NormalizedPoint
     public var bottomRight: NormalizedPoint
     public var bottomLeft: NormalizedPoint
+    /// Whether four-corner correction crops to the quad (`true` for pre-1.0.9 edits)
+    /// or keeps the full uncropped frame (`false`, letting the Crop tool cut if wanted).
+    public var crop: Bool
 
-    public init(topLeft: NormalizedPoint, topRight: NormalizedPoint, bottomRight: NormalizedPoint, bottomLeft: NormalizedPoint) {
+    public init(topLeft: NormalizedPoint, topRight: NormalizedPoint, bottomRight: NormalizedPoint, bottomLeft: NormalizedPoint, crop: Bool = true) {
         self.topLeft = topLeft
         self.topRight = topRight
         self.bottomRight = bottomRight
         self.bottomLeft = bottomLeft
+        self.crop = crop
     }
 
     /// A rectangle inset from the photo's edges, to start dragging from.
-    public static func inset(_ fraction: Double) -> PerspectiveQuad {
+    public static func inset(_ fraction: Double, crop: Bool = true) -> PerspectiveQuad {
         PerspectiveQuad(topLeft: NormalizedPoint(x: fraction, y: fraction), topRight: NormalizedPoint(x: 1 - fraction, y: fraction),
-                        bottomRight: NormalizedPoint(x: 1 - fraction, y: 1 - fraction), bottomLeft: NormalizedPoint(x: fraction, y: 1 - fraction))
+                        bottomRight: NormalizedPoint(x: 1 - fraction, y: 1 - fraction), bottomLeft: NormalizedPoint(x: fraction, y: 1 - fraction),
+                        crop: crop)
     }
 
     public var corners: [NormalizedPoint] { [topLeft, topRight, bottomRight, bottomLeft] }
@@ -242,7 +247,7 @@ public enum ParamValue: Sendable, Hashable {
 
 extension ParamValue: Codable {
     private enum CodingKeys: String, CodingKey {
-        case x, y, curve, lut, name, amount, crop, angle, aspect, level, mask, retouch, rgb, canvas, watermark, quad
+        case x, y, curve, lut, name, amount, crop, angle, aspect, level, mask, retouch, rgb, canvas, watermark, quad, uncropped
     }
 
     public init(from decoder: any Decoder) throws {
@@ -277,7 +282,9 @@ extension ParamValue: Codable {
         } else if container.contains(.watermark) {
             self = .watermark(try container.decode(Watermark.self, forKey: .watermark))
         } else if container.contains(.quad) {
-            self = .quad(try container.decode(PerspectiveQuad.self, forKey: .quad))
+            var quad = try container.decode(PerspectiveQuad.self, forKey: .quad)
+            if try container.decodeIfPresent(Bool.self, forKey: .uncropped) == true { quad.crop = false }
+            self = .quad(quad)
         } else if container.contains(.x) {
             self = .point(x: try container.decode(Double.self, forKey: .x), y: try container.decode(Double.self, forKey: .y))
         } else {
@@ -326,6 +333,7 @@ extension ParamValue: Codable {
         case .quad(let quad):
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode(quad, forKey: .quad)
+            if !quad.crop { try container.encode(true, forKey: .uncropped) }
         }
     }
 }

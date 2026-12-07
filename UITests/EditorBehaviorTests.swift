@@ -78,6 +78,74 @@ final class EditorBehaviorTests: XCTestCase {
         XCTAssertFalse(button.exists, "still offered after applying it")
     }
 
+    /// Single-tapping the photo hides all HUD for full-screen viewing; tapping again restores it.
+    /// Undo and Redo controls are directly accessible on screen.
+    func testFullScreenTapAndUndoRedoControls() throws {
+        let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: UITestConfig.libraryPath), to: library)
+        app = UITestConfig.makeApp()
+        app.launchArguments = [
+            "-FixtureLibrary", library.path, "-ResetState", "YES", "-ApplePersistenceIgnoreState", "YES",
+            "-OpenAssetIndex", "0", "-SetParams", "light.exposure=0.5",
+        ]
+        app.launch()
+        XCTAssertTrue(waitUntilEnabled("editor.export", timeout: 120) || waitUntilEnabled("toolbar.export", timeout: 5), "the editor never finished decoding")
+
+        // Undo & Redo controls are directly reachable without opening a menu.
+        let undo = element("editor.undo").exists ? element("editor.undo") : element("toolbar.undo")
+        let redo = element("editor.redo").exists ? element("editor.redo") : element("toolbar.redo")
+        XCTAssertTrue(undo.waitForExistence(timeout: 3), "Undo button missing")
+        XCTAssertTrue(redo.waitForExistence(timeout: 3), "Redo button missing")
+        XCTAssertTrue(undo.isEnabled, "Undo should be enabled after an edit")
+        undo.tap()
+        pause(0.6)
+        XCTAssertTrue(redo.isEnabled, "Redo should enable after Undo")
+        redo.tap()
+        pause(0.6)
+
+        // One tap on the photo hides all HUD; tapping again brings it back.
+        let canvas = element("photoCanvas")
+        XCTAssertTrue(canvas.waitForExistence(timeout: 3))
+        let compare = element("compareToggle")
+        XCTAssertTrue(compare.waitForExistence(timeout: 3))
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        pause(0.8)
+        XCTAssertFalse(compare.exists, "HUD overlay should hide in full-screen mode")
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        pause(0.8)
+        XCTAssertTrue(compare.waitForExistence(timeout: 3), "HUD overlay should return after second tap")
+    }
+
+    /// Watermark font choices and frame placement are available when a border is active.
+    func testWatermarkFontAndFramePlacement() throws {
+        let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: UITestConfig.libraryPath), to: library)
+        app = UITestConfig.makeApp()
+        app.launchArguments = [
+            "-FixtureLibrary", library.path, "-ResetState", "YES", "-ApplePersistenceIgnoreState", "YES",
+            "-OpenAssetIndex", "0", "-EditorTab", "finish", "-SetParams", "finish.border.width=6,finish.border.bottom=12",
+        ]
+        app.launch()
+        XCTAssertTrue(waitUntilEnabled("editor.export", timeout: 120) || waitUntilEnabled("toolbar.export", timeout: 5), "the editor never finished decoding")
+        XCTAssertTrue(reveal(element("toggle.watermark"), label: "Watermark"))
+        element("toggle.watermark").tap()
+        let field = element("watermark.text")
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        field.tap()
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
+        field.typeText("© Studio\n")
+        pause(0.8)
+        let serif = element("watermark.font.serif")
+        XCTAssertTrue(serif.waitForExistence(timeout: 3), "watermark font picker missing")
+        serif.tap()
+        pause(0.4)
+        let area = element("watermark.area")
+        XCTAssertTrue(area.waitForExistence(timeout: 3), "Photo/Frame watermark placement picker missing")
+        area.buttons["Frame"].tap()
+        pause(0.4)
+        XCTAssertTrue(area.buttons["Frame"].isSelected, "Frame placement should be selected")
+    }
+
     // MARK: Helpers
 
     private func element(_ id: String) -> XCUIElement {

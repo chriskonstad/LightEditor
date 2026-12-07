@@ -157,12 +157,23 @@ public final class RemoteLibrary: PhotoLibrary, RemoteDecoding, @unchecked Senda
     public func thumbnail(for asset: PhotoAsset, pixelSize: CGSize) async -> CGImage? {
         let pixels = Int(max(pixelSize.width, pixelSize.height))
         let cacheKey = "\(asset.id)|\(pixels)|\(asset.hasAdjustments)"
-        if case .image(let data?)? = await requestIfConnected(.thumbnail(assetID: asset.id, pixels: pixels)) {
-            thumbnails.withLock { cache in
-                if cache.count > 2000 { cache.removeAll() }
-                cache[cacheKey] = data
+        if case .image(let data?)? = await requestIfConnected(.thumbnail(assetID: asset.id, pixels: pixels)),
+           let decoded = Self.image(data) {
+            let assetSize = CGSize(width: asset.pixelWidth, height: asset.pixelHeight)
+            let sharp = ThumbnailQuality.isSharpEnough(
+                imageSize: CGSize(width: decoded.width, height: decoded.height),
+                requested: pixelSize,
+                assetSize: assetSize,
+                isDegraded: false
+            )
+            if sharp {
+                thumbnails.withLock { cache in
+                    if cache.count > 2000 { cache.removeAll() }
+                    cache[cacheKey] = data
+                }
+                return decoded
             }
-            return Self.image(data)
+            return nil
         }
         // Disconnected: what we saw last.
         return thumbnails.withLock { $0[cacheKey] }.flatMap(Self.image)

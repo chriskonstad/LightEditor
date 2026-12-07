@@ -148,6 +148,177 @@ public enum LibraryError: Error, LocalizedError {
     }
 }
 
+/// One thumbnail delivered for a grid or filmstrip tile.
+/// When `isDegraded` is true, it is a low-resolution stand-in while a sharp
+/// thumbnail is still being requested.
+public struct ThumbnailUpdate: @unchecked Sendable {
+    public var image: CGImage
+    public var isDegraded: Bool
+
+    public init(image: CGImage, isDegraded: Bool) {
+        self.image = image
+        self.isDegraded = isDegraded
+    }
+}
+
+/// Decides whether a delivered thumbnail is sharp enough to stand as a final
+/// tile rather than a blurry stand-in, and plans escalating retries when Photos
+/// stops early at a tiny stand-in.
+public enum ThumbnailQuality {
+    /// Minimum share of the requested short edge a final thumbnail must cover.
+    /// 68 px or 120 px for a 280 px request (24% / 43%) and 80–96 px for a
+    /// 168 px request (48%–57%) all fail this check.
+    public static let minimumFillFraction: CGFloat = 0.75
+
+    /// Whether `imageSize` is sharp enough to show as the final tile for a
+    /// `requested` aspect-fill size on an asset of `assetSize` pixels (0 when unknown).
+    public static func isSharpEnough(
+        imageSize: CGSize,
+        requested: CGSize,
+        assetSize: CGSize = .zero,
+        isDegraded: Bool
+    ) -> Bool {
+        guard !isDegraded else { return false }
+        let shortEdge = min(imageSize.width, imageSize.height)
+        let wanted = min(requested.width, requested.height)
+        guard shortEdge > 0, wanted > 0 else { return false }
+        let maxAvailable = (assetSize.width > 0 && assetSize.height > 0)
+            ? min(assetSize.width, assetSize.height)
+            : wanted
+        let target = min(wanted, maxAvailable)
+        return shortEdge >= target * minimumFillFraction
+    }
+
+    public struct AttemptPlan: Sendable, Equatable {
+        public enum Mode: Sendable, Equatable {
+            /// Fast path: opportunistic + fast resize (yields a stand-in immediately if needed).
+            case opportunistic
+            /// Forces high-quality, exact-size delivery instead of a tiny cached stand-in.
+            case highQualityExact
+            /// Requests a larger target size to bypass an undersized Photos thumbnail bucket.
+            case highQualityOversized
+        }
+        public var mode: Mode
+        public var targetSize: CGSize
+        public var delayBefore: Duration
+
+        public init(mode: Mode, targetSize: CGSize, delayBefore: Duration) {
+            self.mode = mode
+            self.targetSize = targetSize
+            self.delayBefore = delayBefore
+        }
+    }
+
+    /// Ordered attempts to get a sharp thumbnail before logging a failure.
+    public static func plan(for requested: CGSize, maxAttempts: Int = 6) -> [AttemptPlan] {
+        let overshot = CGSize(width: max(requested.width * 2, 512), height: max(requested.height * 2, 512))
+        let base: [AttemptPlan] = [
+            AttemptPlan(mode: .opportunistic, targetSize: requested, delayBefore: .zero),
+            AttemptPlan(mode: .highQualityExact, targetSize: requested, delayBefore: .zero),
+            AttemptPlan(mode: .highQualityOversized, targetSize: overshot, delayBefore: .milliseconds(250)),
+            AttemptPlan(mode: .highQualityExact, targetSize: requested, delayBefore: .milliseconds(750)),
+            AttemptPlan(mode: .highQualityOversized, targetSize: overshot, delayBefore: .seconds(2)),
+            AttemptPlan(mode: .highQualityExact, targetSize: requested, delayBefore: .seconds(4)),
+        ]
+        if maxAttempts <= base.count { return Array(base.prefix(max(maxAttempts, 1))) }
+        var result = base
+        for i in base.count..<maxAttempts {
+            let exact = i.isMultiple(of: 2)
+            result.append(AttemptPlan(mode: exact ? .highQualityExact : .highQualityOversized,
+                                      targetSize: exact ? requested : overshot,
+                                      delayBefore: .seconds(4)))
+        }
+        return result
+    }
+
+    /// One raw delivery from an underlying image loader (PhotoKit or a test fake).
+    public struct RawDelivery: @unchecked Sendable {
+        public var image: CGImage?
+        public var degraded: Bool
+        public var errorDomain: String?
+        public var errorCode: Int
+        public var cancelled: Bool
+
+        public init(image: CGImage?, degraded: Bool = false, errorDomain: String? = nil, errorCode: Int = 0, cancelled: Bool = false) {
+            self.image = image
+            self.degraded = degraded
+            self.errorDomain = errorDomain
+            self.errorCode = errorCode
+            self.cancelled = cancelled
+        }
+    }
+
+    /// Runs `plans` (and optionally keeps retrying with `keepRetryingDelay`) until
+    /// a sharp image arrives or the task is cancelled. Any undersized or degraded
+    /// image is yielded with `isDegraded: true`, never as the final sharp tile.
+    public static func run(
+        requested: CGSize,
+        assetSize: CGSize = .zero,
+        plans: [AttemptPlan],
+        keepRetryingDelay: Duration? = nil,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        attempt: @escaping @Sendable (AttemptPlan) -> AsyncStream<RawDelivery>,
+        onUpdate: @escaping @Sendable (ThumbnailUpdate) -> Void,
+        onUnresolved: @escaping @Sendable (_ bestWidth: Int, _ errorDomain: String?, _ errorCode: Int) -> Void = { _, _, _ in }
+    ) async -> CGImage? {
+        var bestStandIn: CGImage?
+        var bestStandInShortEdge = 0
+        var lastFailure: (domain: String, code: Int)?
+        var reportedUnresolved = false
+
+        func runAttempt(_ plan: AttemptPlan) async -> (sharp: CGImage?, cancelled: Bool) {
+            if plan.delayBefore > .zero {
+                do { try await sleep(plan.delayBefore) } catch { return (nil, true) }
+            }
+            if Task.isCancelled { return (nil, true) }
+            var attemptCancelled = false
+            for await delivery in attempt(plan) {
+                if let domain = delivery.errorDomain { lastFailure = (domain, delivery.errorCode) }
+                if delivery.cancelled { attemptCancelled = true }
+                guard let image = delivery.image else { continue }
+                let size = CGSize(width: image.width, height: image.height)
+                if isSharpEnough(imageSize: size, requested: requested, assetSize: assetSize, isDegraded: delivery.degraded) {
+                    onUpdate(ThumbnailUpdate(image: image, isDegraded: false))
+                    return (image, false)
+                }
+                let shortEdge = min(image.width, image.height)
+                if shortEdge > bestStandInShortEdge {
+                    bestStandIn = image
+                    bestStandInShortEdge = shortEdge
+                    onUpdate(ThumbnailUpdate(image: image, isDegraded: true))
+                }
+            }
+            return (nil, attemptCancelled || Task.isCancelled)
+        }
+
+        for plan in plans {
+            let (sharp, cancelled) = await runAttempt(plan)
+            if let sharp { return sharp }
+            if cancelled { return nil }
+        }
+
+        if !reportedUnresolved && !Task.isCancelled {
+            reportedUnresolved = true
+            onUnresolved(bestStandIn?.width ?? 0, lastFailure?.domain, lastFailure?.code ?? 0)
+        }
+
+        if let delay = keepRetryingDelay {
+            let overshot = CGSize(width: max(requested.width * 2, 512), height: max(requested.height * 2, 512))
+            var toggle = false
+            while !Task.isCancelled {
+                toggle.toggle()
+                let plan = AttemptPlan(mode: toggle ? .highQualityExact : .highQualityOversized,
+                                       targetSize: toggle ? requested : overshot,
+                                       delayBefore: delay)
+                let (sharp, cancelled) = await runAttempt(plan)
+                if let sharp { return sharp }
+                if cancelled { return nil }
+            }
+        }
+        return nil
+    }
+}
+
 /// The photo library: Apple Photos in the app, or a folder in tests and demos.
 public protocol PhotoLibrary: AnyObject, Sendable {
     var displayName: String { get }
@@ -157,6 +328,9 @@ public protocol PhotoLibrary: AnyObject, Sendable {
     func assets(in album: LibraryAlbum) async -> AssetList
     /// A small square-ish thumbnail for grids and filmstrips.
     func thumbnail(for asset: PhotoAsset, pixelSize: CGSize) async -> CGImage?
+    /// Progressive thumbnails for grids and filmstrips: may yield a low-res stand-in
+    /// (`isDegraded: true`) before the sharp tile (`isDegraded: false`) arrives.
+    func thumbnails(for asset: PhotoAsset, pixelSize: CGSize) -> AsyncStream<ThumbnailUpdate>
     /// The asset's current rendition, shown instantly while the original loads.
     func quickPreview(for asset: PhotoAsset, maxPixelSize: Int) async -> CGImage?
     /// Fetches the original (downloading it from iCloud if needed) and the stored edit.
@@ -186,6 +360,18 @@ public protocol PhotoLibrary: AnyObject, Sendable {
 }
 
 extension PhotoLibrary {
+    public func thumbnails(for asset: PhotoAsset, pixelSize: CGSize) -> AsyncStream<ThumbnailUpdate> {
+        AsyncStream { continuation in
+            let task = Task {
+                if let image = await thumbnail(for: asset, pixelSize: pixelSize) {
+                    continuation.yield(ThumbnailUpdate(image: image, isDegraded: false))
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { @Sendable _ in task.cancel() }
+        }
+    }
+
     public func discardLocalCopy(of asset: PhotoAsset) async {}
 
     public func addPhoto(fileAt url: URL) async throws {

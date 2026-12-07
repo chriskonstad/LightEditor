@@ -135,11 +135,72 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
             Log.library.error("A photo in the list is no longer in the library, so it has no thumbnail")
             return nil
         }
+        let assetSize = CGSize(width: phAsset.pixelWidth, height: phAsset.pixelHeight)
+        let wanted = Int(pixelSize.width.rounded())
+        return await ThumbnailQuality.run(
+            requested: pixelSize,
+            assetSize: assetSize,
+            plans: ThumbnailQuality.plan(for: pixelSize),
+            attempt: { [self] plan in
+                self.requestImageStream(phAsset, size: plan.targetSize, contentMode: .aspectFill, options: Self.thumbnailOptions(for: plan.mode))
+            },
+            onUpdate: { _ in },
+            onUnresolved: { bestWidth, domain, code in
+                Self.logUnresolvedThumbnail(bestWidth: bestWidth, wanted: wanted, domain: domain, code: code)
+            }
+        )
+    }
+
+    public func thumbnails(for asset: PhotoAsset, pixelSize: CGSize) -> AsyncStream<ThumbnailUpdate> {
+        AsyncStream { continuation in
+            let task = Task { [self] in
+                defer { continuation.finish() }
+                guard let phAsset = phAsset(asset) else {
+                    Log.library.error("A photo in the list is no longer in the library, so it has no thumbnail")
+                    return
+                }
+                let assetSize = CGSize(width: phAsset.pixelWidth, height: phAsset.pixelHeight)
+                let wanted = Int(pixelSize.width.rounded())
+                _ = await ThumbnailQuality.run(
+                    requested: pixelSize,
+                    assetSize: assetSize,
+                    plans: ThumbnailQuality.plan(for: pixelSize),
+                    keepRetryingDelay: .seconds(5),
+                    attempt: { [self] plan in
+                        self.requestImageStream(phAsset, size: plan.targetSize, contentMode: .aspectFill, options: Self.thumbnailOptions(for: plan.mode))
+                    },
+                    onUpdate: { update in continuation.yield(update) },
+                    onUnresolved: { bestWidth, domain, code in
+                        Self.logUnresolvedThumbnail(bestWidth: bestWidth, wanted: wanted, domain: domain, code: code)
+                    }
+                )
+            }
+            continuation.onTermination = { @Sendable _ in task.cancel() }
+        }
+    }
+
+    static func thumbnailOptions(for mode: ThumbnailQuality.AttemptPlan.Mode) -> PHImageRequestOptions {
         let options = PHImageRequestOptions()
-        options.deliveryMode = .opportunistic
-        options.resizeMode = .fast
         options.isNetworkAccessAllowed = true
-        return await requestImage(phAsset, size: pixelSize, contentMode: .aspectFill, options: options)
+        switch mode {
+        case .opportunistic:
+            options.deliveryMode = .opportunistic
+            options.resizeMode = .fast
+        case .highQualityExact, .highQualityOversized:
+            options.deliveryMode = .highQualityFormat
+            options.resizeMode = .exact
+        }
+        return options
+    }
+
+    private static func logUnresolvedThumbnail(bestWidth: Int, wanted: Int, domain: String?, code: Int) {
+        if bestWidth == 0 {
+            Log.library.error("No image at all for a \(wanted, privacy: .public) px request after retries: \(domain ?? "no error given", privacy: .public) \(code, privacy: .public)")
+        } else if let domain {
+            Log.library.error("Only a \(bestWidth, privacy: .public) px stand-in for a \(wanted, privacy: .public) px request after retries: \(domain, privacy: .public) \(code, privacy: .public)")
+        } else {
+            Log.library.error("Photos still returned only a \(bestWidth, privacy: .public) px stand-in for a \(wanted, privacy: .public) px request after retries; keeping loading state")
+        }
     }
 
     public func quickPreview(for asset: PhotoAsset, maxPixelSize: Int) async -> CGImage? {
@@ -151,22 +212,16 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         options.deliveryMode = .fastFormat
         options.isNetworkAccessAllowed = false
         let size = CGSize(width: maxPixelSize, height: maxPixelSize)
-        return await requestImage(phAsset, size: size, contentMode: .aspectFit, options: options)
+        var best: CGImage?
+        for await delivery in requestImageStream(phAsset, size: size, contentMode: .aspectFit, options: options) {
+            if let image = delivery.image { best = image }
+        }
+        return best
     }
 
-    /// One callback from Photos: what it handed over, and why it stopped.
-    private struct ImageDelivery: Sendable {
-        var image: CGImage?
-        /// A quick low-resolution stand-in; a better one is still coming.
-        var degraded = false
-        var errorDomain: String?
-        var errorCode = 0
-        var cancelled = false
-    }
-
-    private func requestImage(_ asset: PHAsset, size: CGSize, contentMode: PHImageContentMode, options: PHImageRequestOptions) async -> CGImage? {
+    private func requestImageStream(_ asset: PHAsset, size: CGSize, contentMode: PHImageContentMode, options: PHImageRequestOptions) -> AsyncStream<ThumbnailQuality.RawDelivery> {
         let manager = imageManager
-        let stream = AsyncStream<ImageDelivery> { continuation in
+        return AsyncStream<ThumbnailQuality.RawDelivery> { continuation in
             let id = manager.requestImage(for: asset, targetSize: size, contentMode: contentMode, options: options) { image, info in
                 #if os(macOS)
                 let cgImage = image?.cgImage(forProposedRect: nil, context: nil, hints: nil)
@@ -176,7 +231,7 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
                 let failure = info?[PHImageErrorKey] as? NSError
                 let degraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
                 let cancelled = (info?[PHImageCancelledKey] as? Bool) ?? false
-                continuation.yield(ImageDelivery(
+                continuation.yield(ThumbnailQuality.RawDelivery(
                     image: cgImage, degraded: degraded,
                     errorDomain: failure?.domain, errorCode: failure?.code ?? 0,
                     cancelled: cancelled
@@ -185,34 +240,6 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
             }
             continuation.onTermination = { @Sendable _ in manager.cancelImageRequest(id) }
         }
-
-        var best: CGImage?
-        var bestIsAStandIn = false
-        var failure: (domain: String, code: Int)?
-        var cancelled = false
-        for await delivery in stream {
-            if let image = delivery.image {
-                best = image
-                bestIsAStandIn = delivery.degraded
-            }
-            if let domain = delivery.errorDomain { failure = (domain, delivery.errorCode) }
-            cancelled = cancelled || delivery.cancelled
-        }
-
-        // A tile that stays blank or stays blurry is a bug worth seeing in a
-        // problem report. Cancelling is ordinary: the photo scrolled away.
-        // Nothing here names a photo.
-        let wanted = Int(size.width.rounded())
-        if !cancelled {
-            if best == nil {
-                Log.library.error("No image at all for a \(wanted, privacy: .public) px request: \(failure?.domain ?? "no error given", privacy: .public) \(failure?.code ?? 0, privacy: .public)")
-            } else if let failure {
-                Log.library.error("Only a \(best?.width ?? 0, privacy: .public) px image for a \(wanted, privacy: .public) px request: \(failure.domain, privacy: .public) \(failure.code, privacy: .public)")
-            } else if bestIsAStandIn {
-                Log.library.error("Photos stopped at a \(best?.width ?? 0, privacy: .public) px stand-in for a \(wanted, privacy: .public) px request, with no error, so the tile stays blurry")
-            }
-        }
-        return best
     }
 
     // MARK: Editing

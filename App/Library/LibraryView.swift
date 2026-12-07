@@ -8,6 +8,9 @@ struct AssetThumbnail: View {
     let side: CGFloat
     @Environment(\.displayScale) private var displayScale
     @State private var image: CGImage?
+    @State private var loadedAssetID: String?
+    /// True while showing a low-resolution stand-in and waiting for the sharp tile.
+    @State private var isDegraded = false
 
     var body: some View {
         // The color sets the size; the image fills it without ever growing the
@@ -20,6 +23,17 @@ struct AssetThumbnail: View {
                     Image(decorative: image, scale: 1).resizable().scaledToFill()
                 }
             }
+            .overlay {
+                if app.pendingThumbnails[asset.id] == nil && isDegraded {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(.white)
+                        .padding(6)
+                        .background(.black.opacity(0.45), in: Circle())
+                        .accessibilityLabel("Loading sharp thumbnail")
+                        .accessibilityIdentifier("thumbnail.loading")
+                }
+            }
             .overlay(alignment: .bottomTrailing) {
                 if app.pendingThumbnails[asset.id] != nil {
                     ProgressView().controlSize(.small).padding(4)
@@ -30,8 +44,17 @@ struct AssetThumbnail: View {
         // Keyed to the photo and its edit: a change to another photo, or a library
         // change that touched nothing here, never fetches this thumbnail again.
         .task(id: asset.thumbnailKey) {
+            if loadedAssetID != asset.id {
+                image = nil
+                loadedAssetID = asset.id
+            }
+            isDegraded = false
             let pixels = side * displayScale
-            image = await app.library.thumbnail(for: asset, pixelSize: CGSize(width: pixels, height: pixels))
+            let size = CGSize(width: pixels, height: pixels)
+            for await update in app.library.thumbnails(for: asset, pixelSize: size) {
+                image = update.image
+                isDegraded = update.isDegraded
+            }
         }
     }
 }

@@ -2,7 +2,9 @@
 # Builds LightEditor and uploads it to App Store Connect (TestFlight and the App Store).
 #
 #   scripts/testflight.sh                  archive the iOS app, upload, and send to the
-#                                          external "Friends" group (waits for processing)
+#                                          external "Friends" group (waits for processing),
+#                                          using the blue BETA TestFlight app icon
+#   scripts/testflight.sh --release-icon   use the standard amber AppIcon (for App Store releases)
 #   scripts/testflight.sh --internal-only  archive and upload for internal testers only
 #                                          (marked TestFlight-internal, so it can't go to the App Store)
 #   scripts/testflight.sh --no-upload      archive and export an .ipa only
@@ -26,11 +28,13 @@ upload=true
 external=true
 internal_only=false
 platform=iOS
+app_icon=AppIconBeta
 for arg in "$@"; do
     case "$arg" in
         --no-upload) upload=false ;;
         --internal-only) external=false; internal_only=true ;;
         --mac) platform=macOS; external=false ;;
+        --release-icon) app_icon=AppIcon ;;
     esac
 done
 
@@ -53,13 +57,14 @@ mkdir -p build/release
 [[ -d Models/LaMa.mlpackage ]] || echo "warning: Models/LaMa.mlpackage is missing, so AI removal will be off (run scripts/fetch-models.sh)"
 
 xcodegen generate --quiet
-echo "Archiving $platform build $build…"
+echo "Archiving $platform build $build (icon: $app_icon)…"
 xcodebuild archive -quiet \
     -scheme LightEditor -configuration Release \
     -destination "generic/platform=$platform" \
     -archivePath "$archive" \
     -allowProvisioningUpdates "${auth[@]}" \
-    CURRENT_PROJECT_VERSION="$build"
+    CURRENT_PROJECT_VERSION="$build" \
+    ASSETCATALOG_COMPILER_APPICON_NAME="$app_icon"
 
 destination=export
 $upload && destination=upload

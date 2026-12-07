@@ -1,6 +1,8 @@
 import CoreImage
 import Foundation
+import ImageIO
 import Testing
+import UniformTypeIdentifiers
 @testable import EditorCore
 
 /// Renders a mask layer's gray mask at (x, y) in a 200×100 frame, y measured from the top.
@@ -140,5 +142,40 @@ struct FixedAIMasks: AIMaskProvider {
         for (fx, fy) in [(0.3, 0.4), (0.4, 0.45), (0.2, 0.3)] {
             #expect(abs(sample(small, fx, fy) - sample(large, fx, fy)) < 0.05)
         }
+    }
+
+    @Test func missingOrEvictedAIMaskCacheFilesDoNotBreakRender() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "aimask-cache-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // 1. Missing cache file: returns nil cleanly and GradeGraph + border still render.
+        let store = AIMaskStore(photoKey: "missing-test", directory: dir)
+        #expect(store.mask(for: .ai(kind: .subject)) == nil)
+        #expect(store.mask(for: .ai(kind: .subject)) == nil) // Second lookup hits negative cache.
+        var recipe = Recipe()
+        recipe.setMask(layer([MaskComponent(shape: .ai(kind: .subject))], adjustments: [.exposure: 1]), at: testClock.now())
+        recipe.setScalar(.borderWidth, 5, at: testClock.now())
+        let base = solid(0.2, 0.2, 0.2, size: 100)
+        let rendered = GradeGraph.apply(recipe, to: base, inputs: GradeInputs(defaults: .generic, aiMasks: store))
+        #expect(rendered.extent == CGRect(x: 0, y: 0, width: 110, height: 110))
+        #expect(abs(pixel(rendered, x: 55, y: 55).x - 0.2) < 1e-2)
+
+        // 2. Loaded from disk, then cache file deleted (OS cache purge): render still succeeds.
+        let white = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: 32, height: 32))
+        let cg = try #require(RenderContext.shared.createCGImage(white, from: white.extent, format: .L8, colorSpace: CGColorSpace(name: CGColorSpace.linearGray)))
+        let png = NSMutableData()
+        let dest = try #require(CGImageDestinationCreateWithData(png, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(dest, cg, nil)
+        #expect(CGImageDestinationFinalize(dest))
+        store.insert(png: png as Data, for: .ai(kind: .subject))
+
+        let reloaded = AIMaskStore(photoKey: "missing-test", directory: dir)
+        #expect(reloaded.mask(for: .ai(kind: .subject)) != nil)
+        // Evict every cached PNG on disk, as iPadOS can do under storage pressure.
+        for file in try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+            try FileManager.default.removeItem(at: file)
+        }
+        let afterEviction = GradeGraph.apply(recipe, to: base, inputs: GradeInputs(defaults: .generic, aiMasks: reloaded))
+        #expect(abs(pixel(afterEviction, x: 55, y: 55).x - 0.4) < 1e-2, "RAM-backed mask still applies +1 EV after disk cache purge")
     }
 }

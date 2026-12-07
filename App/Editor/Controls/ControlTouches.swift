@@ -64,6 +64,9 @@ private struct TouchLayer: UIViewRepresentable {
         }
         var handlers: ControlTouchHandlers?
         private weak var pan: DirectionalPan?
+        /// Anchored on pan begin so any vertical layout shift of an ancestor cannot
+        /// falsely push `point.y` off-track into fine precision mode.
+        private var panOrigin: CGPoint?
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -95,15 +98,19 @@ private struct TouchLayer: UIViewRepresentable {
         required init?(coder: NSCoder) { fatalError("not used") }
 
         @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
-            let location = pan.location(in: self)
+            let translation = pan.translation(in: self)
             switch pan.state {
             case .began:
-                let translation = pan.translation(in: self)
-                handlers?.began(CGPoint(x: location.x - translation.x, y: location.y - translation.y))
-                handlers?.moved(location, false)
+                let location = pan.location(in: self)
+                let origin = CGPoint(x: location.x - translation.x, y: location.y - translation.y)
+                panOrigin = origin
+                handlers?.began(origin)
+                handlers?.moved(CGPoint(x: origin.x + translation.x, y: origin.y + translation.y), false)
             case .changed:
-                handlers?.moved(location, false)
+                let origin = panOrigin ?? CGPoint(x: pan.location(in: self).x - translation.x, y: pan.location(in: self).y - translation.y)
+                handlers?.moved(CGPoint(x: origin.x + translation.x, y: origin.y + translation.y), false)
             case .ended, .cancelled, .failed:
+                panOrigin = nil
                 handlers?.ended()
             default:
                 break

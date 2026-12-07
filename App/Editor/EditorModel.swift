@@ -223,6 +223,10 @@ final class EditorModel: Identifiable {
     var canUndo: Bool { historyIndex > 0 }
     var canRedo: Bool { historyIndex < history.count - 1 }
     var badge: String { info?.badge ?? "" }
+    /// The last committed recipe (does not change mid-drag while a slider is live).
+    var committedRecipe: Recipe { history.indices.contains(historyIndex) ? history[historyIndex].recipe : recipe }
+    /// True while a live drag/scrub gesture is in progress before `commit`.
+    var isLiveEditing: Bool { dragStart != nil }
 
     /// Whether a recipe value for this tab's group differs from the default.
     func hasEdits(_ group: PasteGroup) -> Bool { recipe.hasEdits(in: group) }

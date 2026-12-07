@@ -16,6 +16,9 @@ struct FinishPanel: View {
     @State private var logoError: String?
     /// Commits a color picker's changes once it stops moving: one undo step, not dozens.
     @State private var colorCommit: Task<Void, Never>?
+    /// Snapshot of last-used border/watermark, updated only on committed changes so
+    /// the "Last used" button never flashes in/out above a slider while dragging.
+    @State private var savedFinishing: [LastUsedFinishing.Part: [ParamKey: ParamValue]] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -54,16 +57,23 @@ struct FinishPanel: View {
 
             watermarkSection
         }
-        // What's on the photo when the tab opens, and each change after, becomes
-        // what "Last used" offers on the next photo.
-        .onChange(of: LastUsedFinishing.Part.allCases.map { $0.values(in: model.recipe) }, initial: true) {
-            LastUsedFinishing.remember(model.recipe)
+        // Remember and refresh "Last used" only on committed changes (open, lift finger,
+        // chip tap, reset, undo/redo) — never mid-drag, so the button above the sliders
+        // never flashes or shifts the slider under the finger.
+        .onChange(of: LastUsedFinishing.Part.allCases.map { $0.values(in: model.committedRecipe) }, initial: true) {
+            LastUsedFinishing.remember(model.committedRecipe)
+            var next: [LastUsedFinishing.Part: [ParamKey: ParamValue]] = [:]
+            for part in LastUsedFinishing.Part.allCases {
+                if let saved = part.saved { next[part] = saved }
+            }
+            savedFinishing = next
         }
     }
 
     /// Applies the border or watermark last used on any photo, when it differs from this one's.
     @ViewBuilder private func lastUsedButton(_ part: LastUsedFinishing.Part) -> some View {
-        if let saved = part.saved, saved != part.values(in: model.recipe), let changes = part.changes {
+        if let saved = savedFinishing[part], saved != part.values(in: model.committedRecipe),
+           let changes = Optional(Dictionary(uniqueKeysWithValues: part.keys.map { ($0, saved[$0]) })) {
             Button {
                 model.set(changes, label: part.label)
                 wantsLogo = false

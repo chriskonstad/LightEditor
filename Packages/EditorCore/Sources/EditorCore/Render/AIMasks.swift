@@ -39,7 +39,12 @@ public final class AIMaskStore: AIMaskProvider, @unchecked Sendable {
     static let analysisEdge: CGFloat = 1536
 
     public let photoKey: String
-    private let cache = Mutex<[MaskShape: UncheckedBox<CIImage>]>([:])
+    private struct CacheState {
+        var images: [MaskShape: UncheckedBox<CIImage>] = [:]
+        /// Shapes known not to be on disk yet, cleared when computed or inserted.
+        var missing: Set<MaskShape> = []
+    }
+    private let cache = Mutex(CacheState())
     private let directory: URL?
 
     private static let stores = Mutex<[String: AIMaskStore]>([:])
@@ -69,10 +74,34 @@ public final class AIMaskStore: AIMaskProvider, @unchecked Sendable {
 
     public func mask(for shape: MaskShape) -> CIImage? {
         let key = Self.canonical(shape)
-        if let hit = cache.withLock({ $0[key] }) { return hit.value }
-        guard let url = fileURL(key), let image = CIImage(contentsOf: url) else { return nil }
-        cache.withLock { $0[key] = UncheckedBox(image) }
+        let cached: (image: CIImage?, missing: Bool) = cache.withLock { state in
+            if let hit = state.images[key] { return (hit.value, false) }
+            return (nil, state.missing.contains(key))
+        }
+        if let image = cached.image { return image }
+        if cached.missing { return nil }
+        guard let url = fileURL(key),
+              FileManager.default.fileExists(atPath: url.path),
+              let data = try? Data(contentsOf: url),
+              let image = Self.decodePNG(data)
+        else {
+            cache.withLock { _ = $0.missing.insert(key) }
+            return nil
+        }
+        cache.withLock { state in
+            state.missing.remove(key)
+            state.images[key] = UncheckedBox(image)
+        }
         return image
+    }
+
+    /// Eagerly decodes PNG bytes into a RAM-backed `CIImage` so OS eviction of
+    /// `Library/Caches/AIMasks` never breaks an in-flight Core Image render.
+    private static func decodePNG(_ data: Data) -> CIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else { return nil }
+        return CIImage(cgImage: cgImage)
     }
 
     public func hasMask(for shape: MaskShape) -> Bool { mask(for: shape) != nil }
@@ -162,7 +191,10 @@ public final class AIMaskStore: AIMaskProvider, @unchecked Sendable {
             throw DecodeError.renderFailed
         }
         let stored = CIImage(cgImage: rendered)
-        cache.withLock { $0[key] = UncheckedBox(stored) }
+        cache.withLock { state in
+            state.missing.remove(key)
+            state.images[key] = UncheckedBox(stored)
+        }
         if let url = fileURL(key), let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) {
             CGImageDestinationAddImage(destination, rendered, nil)
             CGImageDestinationFinalize(destination)
@@ -174,7 +206,7 @@ public final class AIMaskStore: AIMaskProvider, @unchecked Sendable {
     /// A computed mask as an 8-bit gray PNG, to send to a device editing remotely.
     public func pngData(for shape: MaskShape) -> Data? {
         let key = Self.canonical(shape)
-        if let url = fileURL(key), let data = try? Data(contentsOf: url) { return data }
+        if let url = fileURL(key), FileManager.default.fileExists(atPath: url.path), let data = try? Data(contentsOf: url) { return data }
         guard let mask = mask(for: key),
               let cgImage = RenderContext.shared.createCGImage(mask, from: mask.extent, format: .L8, colorSpace: CGColorSpace(name: CGColorSpace.linearGray))
         else { return nil }
@@ -187,8 +219,11 @@ public final class AIMaskStore: AIMaskProvider, @unchecked Sendable {
     /// Stores a mask computed on another device.
     public func insert(png: Data, for shape: MaskShape) {
         let key = Self.canonical(shape)
-        guard let image = CIImage(data: png) else { return }
-        cache.withLock { $0[key] = UncheckedBox(image) }
+        guard let image = Self.decodePNG(png) else { return }
+        cache.withLock { state in
+            state.missing.remove(key)
+            state.images[key] = UncheckedBox(image)
+        }
         if let url = fileURL(key) { try? png.write(to: url, options: .atomic) }
     }
 

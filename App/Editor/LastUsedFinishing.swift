@@ -43,8 +43,6 @@ enum LastUsedFinishing {
         func save(_ values: [ParamKey: ParamValue]) {
             guard let data = try? JSONEncoder().encode(values) else { return }
             UserDefaults.standard.set(data, forKey: defaultsKey)
-            // Written now: the app may be quit (or killed) right after a change.
-            UserDefaults.standard.synchronize()
         }
 
         /// The saved settings as changes to a recipe: every key of the part, nil

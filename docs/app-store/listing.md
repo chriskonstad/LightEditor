@@ -298,3 +298,19 @@ Shared by iOS and the Mac.
 ```
 • Fixed: on screens that can show HDR, the editor could show bright highlights that saved photos can't hold, so thumbnails and exports looked overexposed next to it. The editor now shows exactly what gets saved. For a photo edited before this update, open it and bring Whites or Highlights down until the bright areas look right.
 ```
+
+## What's New (1.0.9)
+
+Shared by iOS and the Mac, so iPhone/iPad-only items say so.
+
+```
+• Four-corner perspective no longer auto-crops your photo — straighten it first, then cut only if and how you want in Crop & Rotate.
+• Horizontal and vertical stretch sliders in Crop & Rotate to refine proportions after perspective corrections.
+• Watermarks can now be placed in the border and frame space too, with seven quick font presets plus every font installed on your device.
+• Tap the photo to hide all controls for full-screen viewing, press and hold the photo for before/after comparison, and reach Undo and Redo directly from the editor bars.
+• Fixed: library thumbnails on iPhone and iPad could stay on a blurry low-resolution stand-in; tiles now retry until sharp and show a loading indicator while sharpening.
+• Fixed: dragging the border slider on RAW photos could flash or jump.
+• Fixed: missing or evicted AI-mask cache files no longer interrupt rendering.
+• Fixed: zooming past 40% on high-resolution RAW photos stays sharp and stable without memory crashes or edge artifacts.
+• Fixed: batch exports and shares on iPhone and iPad keep the screen awake and continue through standby and background transitions instead of failing mid-batch.
+```

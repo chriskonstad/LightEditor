@@ -201,6 +201,23 @@ iPad mini (A17 Pro) | portrait-L | tab-presets | clipped text | "Warm travel"
 iPad mini (A17 Pro) | portrait-L | tab-presets | hit target under 44 pt | preset.shotAs (button)
 iPad mini (A17 Pro) | portrait-L | tab-presets-scrolled | clipped text | "Teal & orange"
 iPad mini (A17 Pro) | portrait-L | tab-presets-scrolled | hit target under 44 pt | preset.shotAs (button)
+iPhone 12 Pro | portrait-shapes-L | crop | hit target under 44 pt | aspect.16:9 (button)
+iPhone 12 Pro | portrait-shapes-L | crop | hit target under 44 pt | aspect.1:1 (button)
+iPhone 12 Pro | portrait-shapes-L | crop | hit target under 44 pt | aspect.3:2 (button)
+iPhone 12 Pro | portrait-shapes-L | crop | hit target under 44 pt | aspect.4:3 (button)
+iPhone 12 Pro | portrait-shapes-L | crop | hit target under 44 pt | aspect.5:4 (button)
+iPhone 12 Pro | portrait-shapes-L | crop | hit target under 44 pt | aspect.Free (button)
+iPhone 12 Pro | portrait-shapes-L | crop | hit target under 44 pt | aspect.Original (button)
+iPhone 12 Pro | portrait-shapes-L | crop | hit target under 44 pt | straighten.auto (button)
+iPhone 12 Pro | portrait-shapes-L | editor | hit target under 44 pt | light.auto (button)
+iPhone 12 Pro | portrait-shapes-L | mask-radial | hit target under 44 pt | mask.addPart (button)
+iPhone 12 Pro | portrait-shapes-L | mask-radial | hit target under 44 pt | mask.new (button)
+iPhone 12 Pro | portrait-shapes-L | mask-radial | hit target under 44 pt | unlabeled (button)
+iPhone 12 Pro | portrait-shapes-L | retouch | hit target under 44 pt | retouch.engine (button)
+iPhone 12 Pro | portrait-shapes-L | retouch | hit target under 44 pt | unlabeled (button)
+iPhone 12 Pro | portrait-shapes-L | tab-masks | clipped text | "Linear gradient"
+iPhone 12 Pro | portrait-shapes-L | tab-masks | clipped text | "Luminance range"
+iPhone 12 Pro | portrait-shapes-L | tab-masks | clipped text | "Radial gradient"
 iPhone SE (3rd generation) | portrait-AX5 | crop | clipped text | "Library"
 iPhone SE (3rd generation) | portrait-AX5 | crop | clipped text | editor.title
 iPhone SE (3rd generation) | portrait-AX5 | editor | clipped text | "Copy edits"
@@ -340,8 +357,6 @@ iPhone SE (3rd generation) | portrait-AX5 | tab-presets | laid out off screen | 
 iPhone SE (3rd generation) | portrait-AX5 | tab-presets | laid out off screen | square.and.arrow.up (image)
 iPhone SE (3rd generation) | portrait-AX5 | tab-presets | laid out off screen | square.split.2x1 (image)
 iPhone SE (3rd generation) | portrait-AX5 | tab-presets | laid out off screen | unlabeled (button)
-iPhone SE (3rd generation) | portrait-L | crop | clipped text | "Library"
-iPhone SE (3rd generation) | portrait-L | crop | clipped text | editor.title
 iPhone SE (3rd generation) | portrait-L | crop | hit target under 44 pt | aspect.1:1 (button)
 iPhone SE (3rd generation) | portrait-L | crop | hit target under 44 pt | aspect.3:2 (button)
 iPhone SE (3rd generation) | portrait-L | crop | hit target under 44 pt | aspect.4:3 (button)
@@ -353,47 +368,20 @@ iPhone SE (3rd generation) | portrait-L | devices | clipped text | "Let nearby d
 iPhone SE (3rd generation) | portrait-L | devices | clipped text | "Nearby"
 iPhone SE (3rd generation) | portrait-L | devices | clipped text | "Simulator on this Mac"
 iPhone SE (3rd generation) | portrait-L | devices | clipped text | "Turn this on on the device with the photos, usually your iPhone. It does the heavy work: RAW decodes, AI and saving to Photos. Devices connect directly over Wi-Fi, without a network or cellular."
-iPhone SE (3rd generation) | portrait-L | editor | clipped text | "Copy edits"
-iPhone SE (3rd generation) | portrait-L | editor | clipped text | "Export"
-iPhone SE (3rd generation) | portrait-L | editor | clipped text | "Library"
-iPhone SE (3rd generation) | portrait-L | editor | clipped text | "Retouch"
-iPhone SE (3rd generation) | portrait-L | editor | clipped text | editor.title
 iPhone SE (3rd generation) | portrait-L | editor | hit target under 44 pt | light.auto (button)
 iPhone SE (3rd generation) | portrait-L | library | clipped text | "RAW"
-iPhone SE (3rd generation) | portrait-L | mask-radial | clipped text | "Copy edits"
-iPhone SE (3rd generation) | portrait-L | mask-radial | clipped text | "Export"
-iPhone SE (3rd generation) | portrait-L | mask-radial | clipped text | "Library"
-iPhone SE (3rd generation) | portrait-L | mask-radial | clipped text | "Retouch"
-iPhone SE (3rd generation) | portrait-L | mask-radial | clipped text | editor.title
 iPhone SE (3rd generation) | portrait-L | mask-radial | hit target under 44 pt | mask.addPart (button)
 iPhone SE (3rd generation) | portrait-L | mask-radial | hit target under 44 pt | mask.new (button)
 iPhone SE (3rd generation) | portrait-L | mask-radial | hit target under 44 pt | mask.part.Radial gradient (button)
 iPhone SE (3rd generation) | portrait-L | mask-radial | hit target under 44 pt | unlabeled (button)
-iPhone SE (3rd generation) | portrait-L | mask-radial-scrolled | clipped text | "Copy edits"
-iPhone SE (3rd generation) | portrait-L | mask-radial-scrolled | clipped text | "Export"
-iPhone SE (3rd generation) | portrait-L | mask-radial-scrolled | clipped text | "Library"
-iPhone SE (3rd generation) | portrait-L | mask-radial-scrolled | clipped text | "Retouch"
-iPhone SE (3rd generation) | portrait-L | mask-radial-scrolled | clipped text | editor.title
 iPhone SE (3rd generation) | portrait-L | mask-radial-scrolled | hit target under 44 pt | mask.addPart (button)
 iPhone SE (3rd generation) | portrait-L | mask-radial-scrolled | hit target under 44 pt | mask.part.Radial gradient (button)
 iPhone SE (3rd generation) | portrait-L | mask-radial-scrolled | hit target under 44 pt | unlabeled (button)
-iPhone SE (3rd generation) | portrait-L | retouch | clipped text | "Library"
-iPhone SE (3rd generation) | portrait-L | retouch | clipped text | editor.title
 iPhone SE (3rd generation) | portrait-L | retouch | hit region | retouch.engine
 iPhone SE (3rd generation) | portrait-L | retouch | hit target under 44 pt | retouch.engine (button)
 iPhone SE (3rd generation) | portrait-L | retouch | hit target under 44 pt | unlabeled (button)
 iPhone SE (3rd generation) | portrait-L | settings | clipped text | "Report a Problem"
 iPhone SE (3rd generation) | portrait-L | settings | clipped text | "Source Code on GitHub"
-iPhone SE (3rd generation) | portrait-L | tab-color | clipped text | "Copy edits"
-iPhone SE (3rd generation) | portrait-L | tab-color | clipped text | "Export"
-iPhone SE (3rd generation) | portrait-L | tab-color | clipped text | "Library"
-iPhone SE (3rd generation) | portrait-L | tab-color | clipped text | "Retouch"
-iPhone SE (3rd generation) | portrait-L | tab-color | clipped text | editor.title
-iPhone SE (3rd generation) | portrait-L | tab-color-grading | clipped text | "Copy edits"
-iPhone SE (3rd generation) | portrait-L | tab-color-grading | clipped text | "Export"
-iPhone SE (3rd generation) | portrait-L | tab-color-grading | clipped text | "Library"
-iPhone SE (3rd generation) | portrait-L | tab-color-grading | clipped text | "Retouch"
-iPhone SE (3rd generation) | portrait-L | tab-color-grading | clipped text | editor.title
 iPhone SE (3rd generation) | portrait-L | tab-color-grading | hit target under 44 pt | swatch.aqua (button)
 iPhone SE (3rd generation) | portrait-L | tab-color-grading | hit target under 44 pt | swatch.blue (button)
 iPhone SE (3rd generation) | portrait-L | tab-color-grading | hit target under 44 pt | swatch.green (button)
@@ -402,11 +390,6 @@ iPhone SE (3rd generation) | portrait-L | tab-color-grading | hit target under 4
 iPhone SE (3rd generation) | portrait-L | tab-color-grading | hit target under 44 pt | swatch.purple (button)
 iPhone SE (3rd generation) | portrait-L | tab-color-grading | hit target under 44 pt | swatch.red (button)
 iPhone SE (3rd generation) | portrait-L | tab-color-grading | hit target under 44 pt | swatch.yellow (button)
-iPhone SE (3rd generation) | portrait-L | tab-color-scrolled | clipped text | "Copy edits"
-iPhone SE (3rd generation) | portrait-L | tab-color-scrolled | clipped text | "Export"
-iPhone SE (3rd generation) | portrait-L | tab-color-scrolled | clipped text | "Library"
-iPhone SE (3rd generation) | portrait-L | tab-color-scrolled | clipped text | "Retouch"
-iPhone SE (3rd generation) | portrait-L | tab-color-scrolled | clipped text | editor.title
 iPhone SE (3rd generation) | portrait-L | tab-color-scrolled | hit target under 44 pt | swatch.aqua (button)
 iPhone SE (3rd generation) | portrait-L | tab-color-scrolled | hit target under 44 pt | swatch.blue (button)
 iPhone SE (3rd generation) | portrait-L | tab-color-scrolled | hit target under 44 pt | swatch.green (button)
@@ -415,83 +398,18 @@ iPhone SE (3rd generation) | portrait-L | tab-color-scrolled | hit target under 
 iPhone SE (3rd generation) | portrait-L | tab-color-scrolled | hit target under 44 pt | swatch.purple (button)
 iPhone SE (3rd generation) | portrait-L | tab-color-scrolled | hit target under 44 pt | swatch.red (button)
 iPhone SE (3rd generation) | portrait-L | tab-color-scrolled | hit target under 44 pt | swatch.yellow (button)
-iPhone SE (3rd generation) | portrait-L | tab-detail | clipped text | "Copy edits"
-iPhone SE (3rd generation) | portrait-L | tab-detail | clipped text | "Export"
-iPhone SE (3rd generation) | portrait-L | tab-detail | clipped text | "Library"
-iPhone SE (3rd generation) | portrait-L | tab-detail | clipped text | "Retouch"
-iPhone SE (3rd generation) | portrait-L | tab-detail | clipped text | editor.title
-iPhone SE (3rd generation) | portrait-L | tab-detail-scrolled | clipped text | "Copy edits"
-iPhone SE (3rd generation) | portrait-L | tab-detail-scrolled | clipped text | "Export"
-iPhone SE (3rd generation) | portrait-L | tab-detail-scrolled | clipped text | "Library"
-iPhone SE (3rd generation) | portrait-L | tab-detail-scrolled | clipped text | "Retouch"
-iPhone SE (3rd generation) | portrait-L | tab-detail-scrolled | clipped text | editor.title
-iPhone SE (3rd generation) | portrait-L | tab-effects | clipped text | "Copy edits"
-iPhone SE (3rd generation) | portrait-L | tab-effects | clipped text | "Export"
-iPhone SE (3rd generation) | portrait-L | tab-effects | clipped text | "Library"
-iPhone SE (3rd generation) | portrait-L | tab-effects | clipped text | "Retouch"
-iPhone SE (3rd generation) | portrait-L | tab-effects | clipped text | editor.title
-iPhone SE (3rd generation) | portrait-L | tab-effects-scrolled | clipped text | "Copy edits"
-iPhone SE (3rd generation) | portrait-L | tab-effects-scrolled | clipped text | "Export"
-iPhone SE (3rd generation) | portrait-L | tab-effects-scrolled | clipped text | "Library"
-iPhone SE (3rd generation) | portrait-L | tab-effects-scrolled | clipped text | "Retouch"
-iPhone SE (3rd generation) | portrait-L | tab-effects-scrolled | clipped text | editor.title
-iPhone SE (3rd generation) | portrait-L | tab-finish | clipped text | "Copy edits"
-iPhone SE (3rd generation) | portrait-L | tab-finish | clipped text | "Export"
-iPhone SE (3rd generation) | portrait-L | tab-finish | clipped text | "Library"
-iPhone SE (3rd generation) | portrait-L | tab-finish | clipped text | "Retouch"
-iPhone SE (3rd generation) | portrait-L | tab-finish | clipped text | editor.title
-iPhone SE (3rd generation) | portrait-L | tab-finish-scrolled | clipped text | "Copy edits"
-iPhone SE (3rd generation) | portrait-L | tab-finish-scrolled | clipped text | "Export"
-iPhone SE (3rd generation) | portrait-L | tab-finish-scrolled | clipped text | "Library"
-iPhone SE (3rd generation) | portrait-L | tab-finish-scrolled | clipped text | "Retouch"
-iPhone SE (3rd generation) | portrait-L | tab-finish-scrolled | clipped text | editor.title
-iPhone SE (3rd generation) | portrait-L | tab-light | clipped text | "Copy edits"
-iPhone SE (3rd generation) | portrait-L | tab-light | clipped text | "Export"
-iPhone SE (3rd generation) | portrait-L | tab-light | clipped text | "Library"
-iPhone SE (3rd generation) | portrait-L | tab-light | clipped text | "Retouch"
-iPhone SE (3rd generation) | portrait-L | tab-light | clipped text | editor.title
 iPhone SE (3rd generation) | portrait-L | tab-light | hit target under 44 pt | light.auto (button)
-iPhone SE (3rd generation) | portrait-L | tab-light-scrolled | clipped text | "Copy edits"
-iPhone SE (3rd generation) | portrait-L | tab-light-scrolled | clipped text | "Export"
-iPhone SE (3rd generation) | portrait-L | tab-light-scrolled | clipped text | "Library"
-iPhone SE (3rd generation) | portrait-L | tab-light-scrolled | clipped text | "Retouch"
-iPhone SE (3rd generation) | portrait-L | tab-light-scrolled | clipped text | editor.title
 iPhone SE (3rd generation) | portrait-L | tab-light-scrolled | hit target under 44 pt | light.auto (button)
-iPhone SE (3rd generation) | portrait-L | tab-masks | clipped text | "Copy edits"
-iPhone SE (3rd generation) | portrait-L | tab-masks | clipped text | "Export"
-iPhone SE (3rd generation) | portrait-L | tab-masks | clipped text | "Library"
-iPhone SE (3rd generation) | portrait-L | tab-masks | clipped text | "Retouch"
-iPhone SE (3rd generation) | portrait-L | tab-masks | clipped text | editor.title
-iPhone SE (3rd generation) | portrait-L | tab-masks-scrolled | clipped text | "Copy edits"
-iPhone SE (3rd generation) | portrait-L | tab-masks-scrolled | clipped text | "Export"
-iPhone SE (3rd generation) | portrait-L | tab-masks-scrolled | clipped text | "Library"
 iPhone SE (3rd generation) | portrait-L | tab-masks-scrolled | clipped text | "Linear gradient"
 iPhone SE (3rd generation) | portrait-L | tab-masks-scrolled | clipped text | "Luminance range"
 iPhone SE (3rd generation) | portrait-L | tab-masks-scrolled | clipped text | "Radial gradient"
-iPhone SE (3rd generation) | portrait-L | tab-masks-scrolled | clipped text | "Retouch"
-iPhone SE (3rd generation) | portrait-L | tab-masks-scrolled | clipped text | editor.title
-iPhone SE (3rd generation) | portrait-L | tab-presets | clipped text | "Copy edits"
-iPhone SE (3rd generation) | portrait-L | tab-presets | clipped text | "Export"
-iPhone SE (3rd generation) | portrait-L | tab-presets | clipped text | "Library"
 iPhone SE (3rd generation) | portrait-L | tab-presets | clipped text | "Original"
-iPhone SE (3rd generation) | portrait-L | tab-presets | clipped text | "Retouch"
 iPhone SE (3rd generation) | portrait-L | tab-presets | clipped text | "Warm travel"
-iPhone SE (3rd generation) | portrait-L | tab-presets | clipped text | editor.title
 iPhone SE (3rd generation) | portrait-L | tab-presets | hit target under 44 pt | preset.shotAs (button)
-iPhone SE (3rd generation) | portrait-L | tab-presets-scrolled | clipped text | "Copy edits"
-iPhone SE (3rd generation) | portrait-L | tab-presets-scrolled | clipped text | "Export"
-iPhone SE (3rd generation) | portrait-L | tab-presets-scrolled | clipped text | "Library"
-iPhone SE (3rd generation) | portrait-L | tab-presets-scrolled | clipped text | "Retouch"
 iPhone SE (3rd generation) | portrait-L | tab-presets-scrolled | clipped text | "Sky: deep blue"
 iPhone SE (3rd generation) | portrait-L | tab-presets-scrolled | clipped text | "Sky: sunset glow"
 iPhone SE (3rd generation) | portrait-L | tab-presets-scrolled | clipped text | "Subject: pop"
-iPhone SE (3rd generation) | portrait-L | tab-presets-scrolled | clipped text | editor.title
 iPhone SE (3rd generation) | portrait-L | tab-presets-scrolled | hit target under 44 pt | preset.shotAs (button)
-iPhone SE (3rd generation) | portrait-L | wheel-open | clipped text | "Copy edits"
-iPhone SE (3rd generation) | portrait-L | wheel-open | clipped text | "Export"
-iPhone SE (3rd generation) | portrait-L | wheel-open | clipped text | "Library"
-iPhone SE (3rd generation) | portrait-L | wheel-open | clipped text | "Retouch"
-iPhone SE (3rd generation) | portrait-L | wheel-open | clipped text | editor.title
 iPhone SE (3rd generation) | portrait-L | wheel-open | hit target under 44 pt | swatch.aqua (button)
 iPhone SE (3rd generation) | portrait-L | wheel-open | hit target under 44 pt | swatch.blue (button)
 iPhone SE (3rd generation) | portrait-L | wheel-open | hit target under 44 pt | swatch.green (button)

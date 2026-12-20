@@ -134,22 +134,14 @@ struct PhotoCanvas: View {
 
                 if case .failed(let message) = model.phase {
                     background.color
-                    ContentUnavailableView {
-                        Label("Couldn't open photo", systemImage: "exclamationmark.triangle")
-                    } description: {
-                        Text(message)
-                    } actions: {
-                        Button("Try Again") { model.retryOpen() }
-                            .buttonStyle(AccentButtonStyle())
-                            .accessibilityIdentifier("editor.retry")
-                    }
+                    failedView(message: message, minHeight: proxy.size.height)
                 }
             }
             .contentShape(Rectangle())
             // Retouching and the mask brush paint with one finger and zoom with two
             // in their own canvas; elsewhere crop and mask handles take their
             // touches, and the rest of the photo pans and zooms.
-            .gesture(panGesture(size: proxy.size), including: paintsOnCanvas ? .subviews : .all)
+            .gesture(panGesture(size: proxy.size), including: (paintsOnCanvas || model.isFailed) ? .subviews : .all)
             #if os(iOS)
             .gesture(twoFingerZoom)
             #else
@@ -181,6 +173,46 @@ struct PhotoCanvas: View {
             .animation(.easeOut(duration: 0.15), value: zoomLabel)
         }
         .clipped()
+    }
+
+    @ViewBuilder
+    private func failedView(message: String, minHeight: CGFloat) -> some View {
+        let retry = Button("Try Again") { model.retryOpen() }
+            .buttonStyle(AccentButtonStyle())
+            .accessibilityIdentifier("editor.retry")
+        let compact = VStack(spacing: 10) {
+            Label("Couldn't open photo", systemImage: "exclamationmark.triangle")
+                .font(.headline)
+                .foregroundStyle(Theme.textPrimary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(Theme.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            retry
+                .padding(.top, 2)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity)
+
+        ViewThatFits(in: .vertical) {
+            ContentUnavailableView {
+                Label("Couldn't open photo", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(message)
+            } actions: {
+                retry
+            }
+            compact
+            ScrollView {
+                compact
+                    .frame(maxWidth: .infinity, minHeight: minHeight)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
     }
 
     private var overlays: some View {

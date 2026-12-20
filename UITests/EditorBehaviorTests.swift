@@ -96,6 +96,17 @@ final class EditorBehaviorTests: XCTestCase {
         let redo = element("editor.redo").exists ? element("editor.redo") : element("toolbar.redo")
         XCTAssertTrue(undo.waitForExistence(timeout: 3), "Undo button missing")
         XCTAssertTrue(redo.waitForExistence(timeout: 3), "Redo button missing")
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            // Issue #6: on iPhone, Undo sits directly left of Redo in the top bar,
+            // not in the bottom bar.
+            let export = element("editor.export")
+            XCTAssertTrue(export.exists)
+            XCTAssertLessThan(undo.frame.midY, export.frame.minY, "Undo should be in the top bar on iPhone, not the bottom bar")
+            XCTAssertEqual(undo.frame.midY, redo.frame.midY, accuracy: 4, "Undo and Redo should sit on the same row in the top bar")
+            XCTAssertLessThanOrEqual(undo.frame.maxX, redo.frame.minX + 4, "Undo should appear to the left of Redo")
+            XCTAssertGreaterThanOrEqual(undo.frame.width, 43.5, "Undo hit target under 44 pt")
+            XCTAssertGreaterThanOrEqual(redo.frame.width, 43.5, "Redo hit target under 44 pt")
+        }
         XCTAssertTrue(undo.isEnabled, "Undo should be enabled after an edit")
         undo.tap()
         pause(0.6)

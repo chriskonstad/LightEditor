@@ -107,7 +107,7 @@ struct FinishPanel: View {
             }
         )) {
             Text("Watermark").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary)
-                .fixedSize()
+                .fixedSize(horizontal: false, vertical: true)
         }
         .tint(Theme.accent)
         .padding(.top, 16)
@@ -156,21 +156,29 @@ struct FinishPanel: View {
             }
 
             if Finishing.hasFrame(model.recipe) {
-                HStack(spacing: 8) {
-                    Text("Place on").font(.subheadline).foregroundStyle(Theme.textPrimary)
-                    Spacer()
-                    Picker("Watermark area", selection: Binding(
-                        get: { mark.area },
-                        set: { area in update { $0.area = area; $0.center = nil } }
-                    )) {
-                        ForEach(WatermarkArea.allCases) { area in
-                            Text(area.displayName).tag(area)
-                        }
+                let areaPicker = Picker("Watermark area", selection: Binding(
+                    get: { mark.area },
+                    set: { area in update { $0.area = area; $0.center = nil } }
+                )) {
+                    ForEach(WatermarkArea.allCases) { area in
+                        Text(area.displayName).tag(area)
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(maxWidth: 180, minHeight: Theme.minTouch)
-                    .accessibilityIdentifier("watermark.area")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(minHeight: Theme.minTouch)
+                .accessibilityIdentifier("watermark.area")
+
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        Text("Place on").font(.subheadline).foregroundStyle(Theme.textPrimary).fixedSize()
+                        Spacer(minLength: 4)
+                        areaPicker.frame(maxWidth: 180)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Place on").font(.subheadline).foregroundStyle(Theme.textPrimary)
+                        areaPicker
+                    }
                 }
                 .padding(.top, 4)
             }
@@ -290,7 +298,7 @@ struct FinishPanel: View {
     /// White, Black and a custom color for text; nothing for a logo, which keeps its colors.
     @ViewBuilder private func watermarkColors(_ mark: Watermark, isLogo: Bool) -> some View {
         if !isLogo {
-            HStack(spacing: 8) {
+            let controls = HStack(spacing: 8) {
                 chip("White", selected: mark.color == .white, id: "watermark.white") { update { $0.color = .white } }
                 chip("Black", selected: mark.color == .black, id: "watermark.black") { update { $0.color = .black } }
                 colorPicker(mark.color, isCustom: mark.color != .white && mark.color != .black, id: "watermark.custom") { color in
@@ -298,6 +306,10 @@ struct FinishPanel: View {
                     updated.color = color
                     model.setLive(.watermark, .watermark(updated))
                 } onEnd: { model.commit(.watermark) }
+            }
+            ViewThatFits(in: .horizontal) {
+                controls
+                ScrollView(.horizontal, showsIndicators: false) { controls }
             }
         }
     }
@@ -393,10 +405,18 @@ struct FinishPanel: View {
     // MARK: Controls
 
     private func row(_ title: String, @ViewBuilder content: () -> some View) -> some View {
-        HStack(spacing: 8) {
-            Text(title).font(.subheadline).foregroundStyle(Theme.textPrimary)
-            Spacer()
-            content()
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                Text(title).font(.subheadline).foregroundStyle(Theme.textPrimary).fixedSize()
+                Spacer(minLength: 4)
+                content()
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.subheadline).foregroundStyle(Theme.textPrimary)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) { content() }
+                }
+            }
         }
         .frame(minHeight: Theme.minTouch)
     }

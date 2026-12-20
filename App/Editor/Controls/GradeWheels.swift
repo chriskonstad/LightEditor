@@ -70,7 +70,7 @@ struct GradeWheelsSection: View {
     private var sideBySide: Bool {
         if dynamicTypeSize.isAccessibilitySize { return false }
         #if os(iOS)
-        if sizeClass == .compact { return true }
+        if sizeClass == .compact { return width == 0 || width >= 330 }
         #endif
         return width >= 560
     }

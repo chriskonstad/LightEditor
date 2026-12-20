@@ -133,6 +133,10 @@ struct MaskRow: View {
             } label: {
                 Image(systemName: "ellipsis").frame(width: Theme.minTouch, height: Theme.minTouch).contentShape(Rectangle())
             }
+            #if os(iOS)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            #endif
             .accessibilityLabel("\(layer.name) options")
         }
         .padding(.horizontal, 10)

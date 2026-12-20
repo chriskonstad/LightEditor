@@ -117,6 +117,7 @@ struct RootView: View {
                 AccessView(app: app)
             }
         }
+        .debugViewportWidth()
         .background(Theme.ground)
         #if os(macOS)
         .onAppear { FeedbackCenter.shared.openWindow = openWindow }
@@ -137,6 +138,7 @@ struct RootView: View {
         }
     }
 
+    #if os(iOS)
     @ViewBuilder
     private func editor(for asset: PhotoAsset) -> some View {
         EditorContainer(app: app, asset: asset) { model in
@@ -160,6 +162,7 @@ struct RootView: View {
             }
         }
     }
+    #endif
 }
 
 /// Menu commands and keyboard shortcuts, routed to the focused editor.
@@ -221,5 +224,28 @@ struct EditorCommands: Commands {
         CommandGroup(replacing: .help) {
             Button("Report a Problem…") { FeedbackCenter.shared.present() }
         }
+    }
+}
+
+private extension View {
+    /// Debug-only width override (`-DebugViewportWidth 320`) for testing narrow
+    /// layouts such as 320 pt Display Zoom on devices iOS 27 doesn't simulate directly.
+    @ViewBuilder
+    func debugViewportWidth() -> some View {
+        #if DEBUG && os(iOS)
+        let width = UserDefaults.standard.double(forKey: "DebugViewportWidth")
+        if width > 0 {
+            self
+                .frame(width: CGFloat(width))
+                .clipped()
+                .environment(\.horizontalSizeClass, width < 600 ? .compact : .regular)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
     }
 }

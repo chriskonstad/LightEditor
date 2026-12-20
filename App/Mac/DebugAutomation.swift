@@ -14,6 +14,8 @@ import SwiftUI
 /// - then `-SetParams "effects.vignette.amount=100,light.exposure=0.5"` sets scalar
 ///   parameters, as if each slider had been moved;
 /// - then `-AutoTone YES`, `-MatchCameraJPEG YES`, `-ApplyPreset <name>` and `-EditorTab <presets|light|color|effects|detail|masks|finish>`;
+/// - `-EditorMode <crop|retouch>` enters Crop or Retouch mode, and `-DebugViewportWidth <pt>`
+///   constrains the iOS root view width for testing narrow layouts (e.g. 320 pt);
 /// - `-OpenWheel <shadows|midtones|highlights|global>` opens that color wheel, and
 ///   `-ScrollTo <view id>` scrolls the panel to a section (`section.grading`);
 /// - `-HideSidebar YES` collapses the sidebar;
@@ -151,6 +153,10 @@ enum DebugAutomation {
                 }
                 if let range = defaults.string(forKey: "OpenWheel").flatMap(ToneRange.init(rawValue:)) { editor.wheelToOpen = range }
                 if let tab = defaults.string(forKey: "EditorTab").flatMap(EditorModel.Tab.init(rawValue:)) { editor.tab = tab }
+                if let mode = defaults.string(forKey: "EditorMode") {
+                    if mode == "crop" { editor.isCropping = true }
+                    else if mode == "retouch" { editor.isRetouching = true }
+                }
                 if let target = defaults.string(forKey: "ScrollTo") { editor.panelScrollTarget = target }
                 if let path = defaults.string(forKey: "WatermarkLogo") { await setWatermarkLogo(path, editor: editor) }
                 if defaults.bool(forKey: "DemoMaskOverlay") { await demoMaskOverlay(editor) }

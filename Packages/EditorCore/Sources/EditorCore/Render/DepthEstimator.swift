@@ -113,7 +113,11 @@ public final class DepthEstimator: Sendable {
         let low = sorted[Int(Double(sorted.count - 1) * 0.01)], high = sorted[Int(Double(sorted.count - 1) * 0.99)]
         let span = high - low > 1e-6 ? high - low : max(last - first, 1e-6)
         // 16-bit gray, rows top first, as a CGImage (which has no doubt about which row is the top).
-        let distance = values.map { UInt16((1 - min(max(($0 - low) / span, 0), 1)) * 65535) }
+        let distance = values.map { value -> UInt16 in
+            guard value.isFinite else { return 0 }
+            let normalized = min(max((value - low) / span, 0), 1)
+            return UInt16((1 - normalized) * 65535)
+        }
         let data = distance.withUnsafeBufferPointer { Data(buffer: $0) } as CFData
         guard let provider = CGDataProvider(data: data),
               let gray = CGColorSpace(name: CGColorSpace.linearGray),

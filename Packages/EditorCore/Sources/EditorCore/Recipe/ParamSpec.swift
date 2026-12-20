@@ -102,6 +102,10 @@ public struct ParamSpec: Sendable, Identifiable {
     }
 
     public func clamp(_ value: Double) -> Double {
+        guard value.isFinite else {
+            if let fixedDefault { return fixedDefault }
+            return range.map { min(max(0, $0.lowerBound), $0.upperBound) } ?? 0
+        }
         guard let range else { return value }
         return min(max(value, range.lowerBound), range.upperBound)
     }

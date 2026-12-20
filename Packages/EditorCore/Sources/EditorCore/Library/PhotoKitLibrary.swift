@@ -457,13 +457,15 @@ extension PhotoKitLibrary: SharedPhotoLookup {
     public func candidates(for photo: SharedPhoto) async -> [HandoffCandidate] {
         guard let range = photo.searchRange else { return [] }
         let options = PHFetchOptions()
+        options.includeAssetSourceTypes = Self.ownSources
         options.predicate = NSPredicate(format: "creationDate >= %@ AND creationDate <= %@", range.lowerBound as NSDate, range.upperBound as NSDate)
         let result = PHAsset.fetchAssets(with: .image, options: options)
         var candidates: [HandoffCandidate] = []
         result.enumerateObjects { asset, _, _ in
             guard photo.couldBeTaken(at: asset.creationDate) else { return }
             let resources = PHAssetResource.assetResources(for: asset)
-            let names = resources.compactMap(\.filename)
+            let originals = resources.filter { [.photo, .alternatePhoto].contains($0.type) }
+            let names = (originals.isEmpty ? resources : originals).compactMap(\.filename)
             candidates.append(HandoffCandidate(asset: Self.makeAsset(asset), filenames: names))
         }
         return candidates

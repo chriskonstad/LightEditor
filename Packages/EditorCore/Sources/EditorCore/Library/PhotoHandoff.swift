@@ -1,5 +1,6 @@
 import Foundation
 import ImageIO
+import UniformTypeIdentifiers
 
 // "Edit in LightEditor" from Apple Photos (docs/spikes/open-from-photos.md).
 //
@@ -12,9 +13,13 @@ import ImageIO
 /// What identifies a photo shared from Apple Photos: the original's filename, its
 /// capture time from EXIF, and its pixel size.
 public struct SharedPhoto: Sendable, Hashable {
-    /// The filename without its extension, e.g. "DSCF2030" (Photos names the shared
+    /// The filename without its extension, e.g. "dscf2030" (Photos names the shared
     /// copy after the original: DSCF2030.RAF is shared as DSCF2030.heic).
     public var name: String?
+    /// The shared file's lowercased extension without a leading dot, e.g. "arw" or
+    /// "heic", when known. Used to prefer exact matches and prevent a shared RAW
+    /// from matching a non-RAW original with the same base name.
+    public var fileExtension: String?
     /// EXIF DateTimeOriginal as written, "yyyy:MM:dd HH:mm:ss", in the camera's local time.
     public var taken: String?
     /// EXIF OffsetTimeOriginal ("+09:00"), when the camera recorded its time zone.
@@ -22,8 +27,9 @@ public struct SharedPhoto: Sendable, Hashable {
     public var pixelWidth: Int
     public var pixelHeight: Int
 
-    public init(name: String?, taken: String?, offset: String? = nil, pixelWidth: Int = 0, pixelHeight: Int = 0) {
+    public init(name: String?, fileExtension: String? = nil, taken: String?, offset: String? = nil, pixelWidth: Int = 0, pixelHeight: Int = 0) {
         self.name = name.map(Self.baseName).flatMap { $0.isEmpty ? nil : $0 }
+        self.fileExtension = Self.normalizedExtension(fileExtension) ?? name.flatMap(Self.fileExtension(from:))
         self.taken = taken
         self.offset = offset
         self.pixelWidth = pixelWidth
@@ -32,7 +38,7 @@ public struct SharedPhoto: Sendable, Hashable {
 
     /// Reads a shared image file's name and metadata. `name` overrides the file's own
     /// name, for item providers that suggest one.
-    public init?(imageAt url: URL, name: String? = nil) {
+    public init?(imageAt url: URL, name: String? = nil, contentType: UTType? = nil) {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return nil }
         let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
@@ -43,8 +49,15 @@ public struct SharedPhoto: Sendable, Hashable {
         if let orientation = properties[kCGImagePropertyOrientation] as? Int, (5...8).contains(orientation) {
             swap(&width, &height)
         }
+        // An item provider's suggestedName often omits the extension (e.g. "IMG_4506"
+        // when sharing from Files), so fall back to the file URL's extension and type.
+        let ext = name.flatMap(Self.fileExtension(from:))
+            ?? Self.fileExtension(from: url.lastPathComponent)
+            ?? contentType?.preferredFilenameExtension
+            ?? (CGImageSourceGetType(source) as String?).flatMap { UTType($0)?.preferredFilenameExtension }
         self.init(
             name: name ?? url.lastPathComponent,
+            fileExtension: ext,
             taken: exif[kCGImagePropertyExifDateTimeOriginal] as? String ?? tiff[kCGImagePropertyTIFFDateTime] as? String,
             offset: exif[kCGImagePropertyExifOffsetTimeOriginal] as? String,
             pixelWidth: width,
@@ -52,9 +65,43 @@ public struct SharedPhoto: Sendable, Hashable {
         )
     }
 
+    /// Whether the shared file itself is a camera RAW image.
+    public var isRAW: Bool {
+        fileExtension.map(Self.isRAW(extension:)) ?? false
+    }
+
     /// "DSCF2030.RAF" → "dscf2030", for comparing filenames.
     static func baseName(_ filename: String) -> String {
         (filename as NSString).deletingPathExtension.lowercased()
+    }
+
+    static func normalizedExtension(_ ext: String?) -> String? {
+        guard let ext else { return nil }
+        let cleaned = ext.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "."))).lowercased()
+        return cleaned.isEmpty ? nil : cleaned
+    }
+
+    static func fileExtension(from filename: String) -> String? {
+        normalizedExtension((filename as NSString).pathExtension)
+    }
+
+    public static func isRAW(extension ext: String) -> Bool {
+        guard let cleaned = normalizedExtension(ext), let type = UTType(filenameExtension: cleaned) else { return false }
+        return type.conforms(to: .rawImage)
+    }
+
+    public static func isRAW(filename: String) -> Bool {
+        fileExtension(from: filename).map(isRAW(extension:)) ?? false
+    }
+
+    /// Whether two extensions represent the same file format (e.g. "tif" and "tiff", "jpg" and "jpeg").
+    static func extensionsMatch(_ lhs: String, _ rhs: String) -> Bool {
+        let a = lhs.lowercased(), b = rhs.lowercased()
+        if a == b { return true }
+        if let typeA = UTType(filenameExtension: a), let typeB = UTType(filenameExtension: b) {
+            return typeA == typeB
+        }
+        return false
     }
 
     // MARK: Capture time
@@ -121,6 +168,7 @@ public struct PhotoHandoff: Sendable, Hashable {
     public var url: URL {
         var items: [(String, String)] = []
         if let name = photo.name { items.append(("name", name)) }
+        if let ext = photo.fileExtension { items.append(("ext", ext)) }
         if let taken = photo.taken { items.append(("taken", taken)) }
         if let offset = photo.offset { items.append(("offset", offset)) }
         if photo.pixelWidth > 0, photo.pixelHeight > 0 { items.append(("size", "\(photo.pixelWidth)x\(photo.pixelHeight)")) }
@@ -145,6 +193,7 @@ public struct PhotoHandoff: Sendable, Hashable {
         let size = values["size"]?.split(separator: "x").compactMap { Int($0) } ?? []
         let photo = SharedPhoto(
             name: values["name"],
+            fileExtension: values["ext"],
             taken: values["taken"],
             offset: values["offset"],
             pixelWidth: size.count == 2 ? size[0] : 0,
@@ -188,9 +237,14 @@ public enum SharedPhotoMatcher {
     /// Keeps the candidates taken at the shared photo's time that agree best on
     /// filename and size. A matching time alone isn't enough when there's a name or a
     /// size to check, so a burst or a friend's photo from the same second isn't opened.
+    ///
+    /// Photos can share a non-RAW rendition (e.g. JPEG or HEIC) of a RAW or HEIC
+    /// original, so a non-RAW shared file may match by base name. Photos never turns
+    /// a non-RAW original (or another camera's RAW) into a RAW file, so a RAW shared
+    /// file only matches a library photo that carries a matching RAW resource.
     public static func rank(_ photo: SharedPhoto, among candidates: [HandoffCandidate]) -> [PhotoAsset] {
         let scored = candidates
-            .filter { photo.couldBeTaken(at: $0.asset.creationDate) }
+            .filter { photo.couldBeTaken(at: $0.asset.creationDate) && isCompatible(photo, with: $0) }
             .map { ($0.asset, score(photo, $0)) }
         guard let best = scored.map(\.1).max() else { return [] }
         let hasEvidence = photo.name != nil || photo.pixelWidth > 0
@@ -198,11 +252,34 @@ public enum SharedPhotoMatcher {
         return scored.filter { $0.1 == best }.map(\.0)
     }
 
-    /// Filename 2, size 1: the name survives crops, the size survives renamed copies.
+    /// Rejects impossible format pairings: sharing a RAW file (e.g. `IMG_4506.ARW`)
+    /// must never match a non-RAW original (e.g. `IMG_4506.TIF`) or a different RAW
+    /// format, even when base name, capture time and size all agree.
+    static func isCompatible(_ photo: SharedPhoto, with candidate: HandoffCandidate) -> Bool {
+        guard photo.isRAW else { return true }
+        return candidate.filenames.contains { filename in
+            guard SharedPhoto.isRAW(filename: filename) else { return false }
+            guard let sharedExt = photo.fileExtension, let candidateExt = SharedPhoto.fileExtension(from: filename) else {
+                return true
+            }
+            return SharedPhoto.extensionsMatch(sharedExt, candidateExt)
+        }
+    }
+
+    /// Exact filename 4, base name 2, size 1: an exact filename beats a same-base-name
+    /// rendition (e.g. `IMG_4506.TIF` over `IMG_4506.ARW`), base name keeps Photos'
+    /// renamed renditions (HEIC→JPEG, RAW→HEIC) and cropped edits matching, and size
+    /// survives renamed copies.
     static func score(_ photo: SharedPhoto, _ candidate: HandoffCandidate) -> Int {
         var score = 0
-        if let name = photo.name, candidate.filenames.contains(where: { SharedPhoto.baseName($0) == name }) {
-            score += 2
+        if let name = photo.name {
+            let baseMatches = candidate.filenames.filter { SharedPhoto.baseName($0) == name }
+            if !baseMatches.isEmpty {
+                let exact = photo.fileExtension.map { ext in
+                    baseMatches.contains { SharedPhoto.fileExtension(from: $0).map { SharedPhoto.extensionsMatch($0, ext) } ?? false }
+                } ?? false
+                score += exact ? 4 : 2
+            }
         }
         let shared = [photo.pixelWidth, photo.pixelHeight].sorted()
         let library = [candidate.asset.pixelWidth, candidate.asset.pixelHeight].sorted()

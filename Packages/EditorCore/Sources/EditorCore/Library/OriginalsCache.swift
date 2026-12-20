@@ -26,6 +26,18 @@ public actor OriginalsCache {
         public var errorDescription: String? { "Photos handed over an unreadable copy of \(name) (\(detail)). Try opening it again." }
     }
 
+    /// A secondary way to obtain an original when the primary download fails or isn't readable.
+    public struct FallbackSource: Sendable {
+        /// Cache filename for the fallback copy, carrying the extension of its actual bytes.
+        public var name: String
+        public var write: @Sendable (URL) async throws -> Void
+
+        public init(name: String, write: @escaping @Sendable (URL) async throws -> Void) {
+            self.name = name
+            self.write = write
+        }
+    }
+
     public init(directory: URL) {
         self.directory = directory
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -33,8 +45,13 @@ public actor OriginalsCache {
 
     /// The cached original called `name`. `fetch` writes it to the URL it's given
     /// (which doesn't exist yet), and runs only when the file is missing or can't
-    /// be read as an image.
-    public func file(named name: String, fetch: @escaping @Sendable (URL) async throws -> Void) async throws -> URL {
+    /// be read as an image. If `fetch` fails or returns unreadable bytes twice,
+    /// `fallbacks` are tried in order before throwing.
+    public func file(
+        named name: String,
+        fetch: @escaping @Sendable (URL) async throws -> Void,
+        fallbacks: [@Sendable () async throws -> FallbackSource?] = []
+    ) async throws -> URL {
         if let task = running[name] { return try await task.value }
         let url = directory.appending(path: name)
         if Self.isReadableImage(url) { return url }
@@ -47,10 +64,19 @@ public actor OriginalsCache {
             // A download can finish without an error and still not be an image, so
             // each is checked, and one bad download gets a second try.
             var detail = ""
+            var primaryError: (any Error)?
             for attempt in 1...2 {
                 let partial = Self.downloadURL(in: directory, for: name)
                 defer { try? FileManager.default.removeItem(at: partial) }
-                try await fetch(partial)
+                do {
+                    try await fetch(partial)
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    primaryError = error
+                    Self.log.error("Download \(attempt) of \(name, privacy: .public) threw: \(error.localizedDescription, privacy: .public)")
+                    break
+                }
                 if Self.isReadableImage(partial) {
                     try FileManager.default.moveItem(at: partial, to: url)
                     return url
@@ -58,11 +84,84 @@ public actor OriginalsCache {
                 detail = Self.describe(partial)
                 Self.log.error("Download \(attempt) of \(name, privacy: .public) is unreadable (\(detail, privacy: .public))")
             }
+            if let recovered = try await Self.runFallbacks(fallbacks, in: directory, for: name) {
+                return recovered
+            }
+            if let primaryError { throw primaryError }
             throw UnreadableDownload(name: Self.originalName(name), detail: detail)
         }
         running[name] = task
         defer { running[name] = nil }
         return try await task.value
+    }
+
+    /// Runs `fallbacks` in order until one produces a readable image file in the
+    /// cache, removing any primary file called `name` first. Used when a primary
+    /// copy passed `isReadableImage` but failed full decoding.
+    public func storeFallback(
+        for name: String,
+        fallbacks: [@Sendable () async throws -> FallbackSource?]
+    ) async throws -> URL? {
+        if let task = running[name] {
+            _ = try? await task.value
+        }
+        let directory = directory
+        let primaryURL = directory.appending(path: name)
+        let task = Task<URL, any Error> {
+            try? FileManager.default.removeItem(at: primaryURL)
+            if let recovered = try await Self.runFallbacks(fallbacks, in: directory, for: name) {
+                return recovered
+            }
+            throw FallbackMiss()
+        }
+        running[name] = task
+        defer { running[name] = nil }
+        do {
+            return try await task.value
+        } catch is FallbackMiss {
+            return nil
+        }
+    }
+
+    private struct FallbackMiss: Error {}
+
+    private nonisolated static func runFallbacks(
+        _ fallbacks: [@Sendable () async throws -> FallbackSource?],
+        in directory: URL,
+        for name: String
+    ) async throws -> URL? {
+        for (index, makeFallback) in fallbacks.enumerated() {
+            try Task.checkCancellation()
+            let source: FallbackSource?
+            do {
+                source = try await makeFallback()
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                Self.log.error("Fallback \(index + 1) for \(name, privacy: .public) threw: \(error.localizedDescription, privacy: .public)")
+                continue
+            }
+            guard let source else { continue }
+            let partial = Self.downloadURL(in: directory, for: source.name)
+            defer { try? FileManager.default.removeItem(at: partial) }
+            do {
+                try await source.write(partial)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                Self.log.error("Fallback \(index + 1) write for \(source.name, privacy: .public) threw: \(error.localizedDescription, privacy: .public)")
+                continue
+            }
+            if Self.isReadableImage(partial) {
+                let destination = directory.appending(path: source.name)
+                try? FileManager.default.removeItem(at: destination)
+                try FileManager.default.moveItem(at: partial, to: destination)
+                Self.log.notice("Recovered \(name, privacy: .public) via fallback \(source.name, privacy: .public)")
+                return destination
+            }
+            Self.log.error("Fallback \(index + 1) for \(source.name, privacy: .public) is unreadable (\(Self.describe(partial), privacy: .public))")
+        }
+        return nil
     }
 
     /// Deletes the cached original called `name`, so the next request fetches it
@@ -138,11 +237,18 @@ public actor OriginalsCache {
     /// given a file under the name it will be used by: see `downloadURL(in:for:)`.
     nonisolated static func isReadableImage(_ url: URL) -> Bool {
         guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size > 0,
-              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              CGImageSourceGetCount(source) > 0,
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil)
         else { return false }
-        return (properties[kCGImagePropertyPixelWidth] as? Int ?? 0) > 0
+        let count = CGImageSourceGetCount(source)
+        guard count > 0 else { return false }
+        for index in 0..<count {
+            if let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
+               (properties[kCGImagePropertyPixelWidth] as? Int ?? 0) > 0,
+               (properties[kCGImagePropertyPixelHeight] as? Int ?? 0) > 0 {
+                return true
+            }
+        }
+        return false
     }
 
     /// Deletes the least recently used originals until the rest fit in `limit`

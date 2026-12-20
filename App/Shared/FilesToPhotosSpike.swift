@@ -82,6 +82,7 @@ enum FilesToPhotosSpike {
         case .ours(let stored):
             log("\(base): LightEditor reopens the edit: exposure \(stored.scalar(.exposure) ?? 0), border \(stored.scalar(.borderWidth) ?? 0), same=\(stored == recipe), original \(session.filename)")
         case .foreign(let reason): log("\(base): FOREIGN edit \(reason)")
+        case .unreadable(let reason): log("\(base): UNREADABLE edit \(reason)")
         case .none: log("\(base): NO EDIT")
         }
     }

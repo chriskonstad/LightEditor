@@ -23,6 +23,8 @@ This spec comes from the mocks at https://claude.ai/artifact/RWe7rQCDhk5K45MKNW6
 ## Shared behaviors
 
 - **Open a photo:** show the embedded preview instantly, then swap in the RAW 9 render when it's decoded.
+- **Open failure:** if the original still can't be opened after refetching and PhotoKit's image-data fallback, hide the preview and overlays behind a clean `"Couldn't open photo"` message with an amber **Try Again** button that clears cached copies and retries.
+- **Unreadable saved edit:** if a photo's stored LightEditor edit can't be decoded (damaged data or a newer format), open the original and show an inline warning notice explaining that leaving keeps the saved edit while new edits replace it.
 - **Job tray:** a pill in the toolbar showing a spinner and job count. Tapping it opens a popover listing each job with a label, progress bar and cancel.
   - **Open question:** is the pill always visible, or only while jobs run? The current mock shows "No jobs running" on the Mac.
 - **RAW-stage changes** (Detail tab): the status reads "Re-decoding RAW 9", a thin progress line runs under the photo, and the old render stays on screen until the new one is ready.

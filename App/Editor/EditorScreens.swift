@@ -60,7 +60,7 @@ struct CompactEditorView: View {
                     topBar
                     PhotoCanvas(model: model)
                         .frame(height: proxy.size.height * photoFraction)
-                    ProgressLine(active: model.isRedecoding || model.phase == .decoding)
+                    ProgressLine(active: model.isRedecoding || model.phase == .decoding || model.isOpening)
                     if model.isCropping {
                         CropTools(model: model) { model.isCropping = false }
                             .padding()
@@ -92,6 +92,7 @@ struct CompactEditorView: View {
                                     .padding([.horizontal, .top])
                                     .frame(maxWidth: roomy ? 680 : .infinity)
                                     .frame(maxWidth: .infinity)
+                                    .accessibilityIdentifier("editNotice")
                             }
                             EditorPanel(model: model, tab: model.tab)
                                 .padding(.horizontal)
@@ -566,7 +567,7 @@ struct WorkspaceEditorView: View {
         VStack(spacing: 0) {
             PhotoCanvas(model: model)
             if !model.fullScreen {
-                ProgressLine(active: model.isRedecoding || model.phase == .decoding)
+                ProgressLine(active: model.isRedecoding || model.phase == .decoding || model.isOpening)
                 if model.isCropping {
                     // CropTools scrolls its own controls and keeps Reset and Done in view.
                     CropTools(model: model) { model.isCropping = false }
@@ -762,6 +763,7 @@ struct EditorInspector: View {
                         .font(.footnote).foregroundStyle(Theme.textSecondary)
                         .padding(10)
                         .background(Theme.panelRaised, in: RoundedRectangle(cornerRadius: 8))
+                        .accessibilityIdentifier("editNotice")
                 }
                 EditorPanel(model: model, tab: model.tab)
                     .padding(.bottom)

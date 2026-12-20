@@ -48,8 +48,7 @@ final class FeedbackCenter {
         let draft = makeDraft()
         self.draft = draft
         let host = UIHostingController(rootView: FeedbackSheet(draft: draft) { [weak self] in self?.close() }
-            .preferredColorScheme(.dark)
-            .tint(Theme.accent))
+            .themedInterface())
         host.presentationController?.delegate = SwipeDismissObserver.shared
         self.host = host
         presenter.present(host, animated: true)

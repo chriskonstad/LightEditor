@@ -5,7 +5,8 @@ import XCTest
 /// Every screen is saved as a PNG under build/ui-screenshots/<device>/ for a look
 /// after a UI change. Run with scripts/test-ui.sh (see docs/TESTING.md).
 ///
-/// The app is dark-only (`preferredColorScheme(.dark)`), so there's no light pass.
+/// Both the default Dark interface and the opt-in Gray interface (`-interfaceTheme gray`)
+/// are audited here.
 @MainActor
 final class ScreenAuditTests: XCTestCase {
     override func setUp() {
@@ -14,6 +15,10 @@ final class ScreenAuditTests: XCTestCase {
 
     func testScreensAtDefaultTextSize() throws {
         try walkScreens(contentSize: .large)
+    }
+
+    func testScreensInGrayInterface() throws {
+        try walkScreens(contentSize: .large, interfaceTheme: "gray")
     }
 
     func testScreensAtLargestAccessibilityTextSize() throws {
@@ -32,9 +37,19 @@ final class ScreenAuditTests: XCTestCase {
     /// scripts/test-ui.sh on a 390 pt iPhone 12 Pro) to guard against issue #7's
     /// bar overflow and verify Undo/Redo placement in the top bar (issue #6).
     func testEditorWithButtonShapes() throws {
+        try walkEditorWithButtonShapes(interfaceTheme: nil)
+    }
+
+    /// Runs the compact 390 pt Button Shapes editor audit in the Gray interface too.
+    func testEditorWithButtonShapesInGray() throws {
+        try walkEditorWithButtonShapes(interfaceTheme: "gray")
+    }
+
+    private func walkEditorWithButtonShapes(interfaceTheme: String?) throws {
         guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("Button Shapes editor audit targets iPhone") }
-        app = launch(contentSize: .large)
-        let auditor = ScreenAuditor(app: app, contentSize: .large, orientation: "portrait-shapes")
+        let effectiveTheme = interfaceTheme ?? UITestConfig.interfaceTheme
+        app = launch(contentSize: .large, interfaceTheme: effectiveTheme)
+        let auditor = ScreenAuditor(app: app, contentSize: .large, orientation: "portrait-shapes", interfaceTheme: effectiveTheme)
 
         let firstPhoto = app.descendants(matching: .any)["library.photo.0"]
         XCTAssertTrue(firstPhoto.waitForExistence(timeout: 30), "the fixture library didn't load (\(UITestConfig.libraryPath))")
@@ -100,7 +115,7 @@ final class ScreenAuditTests: XCTestCase {
 
     private var app: XCUIApplication!
 
-    private func launch(contentSize: ContentSize) -> XCUIApplication {
+    private func launch(contentSize: ContentSize, interfaceTheme: String? = nil) -> XCUIApplication {
         // A fresh copy of the library for each test, so edits from one walk (the walk
         // adds a mask) don't change the next one's screens. APFS clones it instantly.
         let library = FileManager.default.temporaryDirectory.appending(path: "library-\(UUID().uuidString)")
@@ -110,19 +125,24 @@ final class ScreenAuditTests: XCTestCase {
             XCTFail("Couldn't copy the fixture library from \(UITestConfig.libraryPath): \(error). Run scripts/test-ui.sh, which prepares it.")
         }
         let app = UITestConfig.makeApp()
-        app.launchArguments = [
+        var args = [
             "-FixtureLibrary", library.path,
             "-UIPreferredContentSizeCategoryName", contentSize.rawValue,
             // No leftover state (drafts, clipboard, restored windows) from a previous run.
             "-ResetState", "YES",
             "-ApplePersistenceIgnoreState", "YES",
         ]
+        if let theme = interfaceTheme ?? UITestConfig.interfaceTheme {
+            args += ["-interfaceTheme", theme]
+        }
+        app.launchArguments = args
         app.launch()
         return app
     }
 
-    private func walkScreens(contentSize: ContentSize, orientation: String = "portrait") throws {
-        app = launch(contentSize: contentSize)
+    private func walkScreens(contentSize: ContentSize, orientation: String = "portrait", interfaceTheme: String? = nil) throws {
+        let effectiveTheme = interfaceTheme ?? UITestConfig.interfaceTheme
+        app = launch(contentSize: contentSize, interfaceTheme: effectiveTheme)
         // Local network and other permission prompts.
         addUIInterruptionMonitor(withDescription: "System alert") { alert in
             for title in ["Don’t Allow", "Don't Allow", "OK"] where alert.buttons[title].exists {
@@ -131,7 +151,7 @@ final class ScreenAuditTests: XCTestCase {
             }
             return false
         }
-        let auditor = ScreenAuditor(app: app, contentSize: contentSize, orientation: orientation)
+        let auditor = ScreenAuditor(app: app, contentSize: contentSize, orientation: orientation, interfaceTheme: effectiveTheme)
         defer { auditor.finish() }
 
         // Library

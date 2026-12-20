@@ -35,42 +35,46 @@ struct SavedImageSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    Toggle("Use the Default", isOn: usesDefault)
-                        .accessibilityIdentifier("photosCopy.useDefault")
-                } footer: {
-                    Text("The default is \(deviceDefault.summary), set in Settings.")
-                }
-
-                Section {
-                    MegapixelSlider(megapixels: $megapixels, fullMegapixels: fullMegapixels) { commit(draft) }
-                    QualitySlider(quality: $quality) { commit(draft) }
-                } footer: {
-                    Text("Photos, iCloud and sharing use this image. Your original keeps every pixel, so you can still export at full size any time.")
-                }
-
-                Section("File Size") {
-                    LabeledContent("This setting") {
-                        Text(estimateText).monospacedDigit()
-                    }
-                    .accessibilityIdentifier("photosCopy.estimate")
-                    LabeledContent("Saved in \(model.app.library.displayName) now") {
-                        Text(savedText).monospacedDigit()
-                    }
-                    .accessibilityIdentifier("photosCopy.saved")
-                }
-
-                if draft != deviceDefault {
+                Group {
                     Section {
-                        Button("Make \(draft.summary) the Default") {
-                            defaultMegapixels = draft.maxMegapixels
-                            defaultQuality = draft.quality
-                        }
+                        Toggle("Use the Default", isOn: usesDefault)
+                            .accessibilityIdentifier("photosCopy.useDefault")
                     } footer: {
-                        Text("For edits saved from now on, on this device.")
+                        Text("The default is \(deviceDefault.summary), set in Settings.")
+                    }
+
+                    Section {
+                        MegapixelSlider(megapixels: $megapixels, fullMegapixels: fullMegapixels) { commit(draft) }
+                        QualitySlider(quality: $quality) { commit(draft) }
+                    } footer: {
+                        Text("Photos, iCloud and sharing use this image. Your original keeps every pixel, so you can still export at full size any time.")
+                    }
+
+                    Section("File Size") {
+                        LabeledContent("This setting") {
+                            Text(estimateText).monospacedDigit()
+                        }
+                        .accessibilityIdentifier("photosCopy.estimate")
+                        LabeledContent("Saved in \(model.app.library.displayName) now") {
+                            Text(savedText).monospacedDigit()
+                        }
+                        .accessibilityIdentifier("photosCopy.saved")
+                    }
+
+                    if draft != deviceDefault {
+                        Section {
+                            Button("Make \(draft.summary) the Default") {
+                                defaultMegapixels = draft.maxMegapixels
+                                defaultQuality = draft.quality
+                            }
+                        } footer: {
+                            Text("For edits saved from now on, on this device.")
+                        }
                     }
                 }
+                .themedListRows()
             }
+            .themedSheetList()
             .navigationTitle("Saved Image")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -91,6 +95,7 @@ struct SavedImageSheet: View {
                 loadedSaved = true
             }
         }
+        .themedSheetSurface()
         .presentationDetents([.medium, .large])
     }
 

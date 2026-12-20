@@ -46,6 +46,7 @@ CORE = "Packages/EditorCore/Sources/EditorCore/"
 # match counts. Paths no rule matches run nothing, and are listed as such.
 
 SCREEN_AUDIT = "ScreenAuditTests/testScreensAtDefaultTextSize"
+GRAY_AUDIT = "ScreenAuditTests/testScreensInGrayInterface"
 RULES = [
     # Documentation and repo housekeeping: nothing to run.
     (["docs/**", "*.md", "LICENSE", ".gitignore", "Spikes/**", ".claude/**"], None, None),
@@ -88,6 +89,14 @@ RULES = [
     (["App/Editor/EditorModel*.swift", "App/Shared/AppModel.swift", "App/Shared/BackgroundActivity.swift",
       "App/Shared/ContinuedProcessing.swift", "App/LightEditorApp.swift"],
      "ui", "InterruptionTests"),
+    (["App/Shared/Theme.swift", "App/Shared/InterfaceThemePicker.swift", "App/Shared/CanvasBackgroundPicker.swift",
+      "App/Shared/SettingsSheet.swift", "UITests/ScreenAuditTests.swift", "UITests/UIAudit.swift"],
+     "ui", GRAY_AUDIT),
+    (["App/Shared/Theme.swift", "UITests/ScreenAuditTests.swift"],
+     "ui", "iPhone 12 Pro|ScreenAuditTests/testEditorWithButtonShapesInGray"),
+    (["App/Shared/Theme.swift", "App/Shared/InterfaceThemePicker.swift", "App/Shared/CanvasBackgroundPicker.swift",
+      "App/Shared/SettingsSheet.swift", "UITests/GrayInterfaceTests.swift"],
+     "ui", "GrayInterfaceTests"),
     (["UITests/ScreenAuditTests.swift", "UITests/UIAudit.swift", "UITests/audit-baseline.txt"], "ui", SCREEN_AUDIT),
     (["UITests/JourneyTests.swift", "UITests/Fixtures/**"], "ui", "JourneyTests"),
     (["UITests/EditorBehaviorTests.swift"], "ui", "EditorBehaviorTests"),

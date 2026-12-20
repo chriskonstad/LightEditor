@@ -29,7 +29,7 @@ struct LightPanel: View {
                 PanelHeader(title: "Light", model: model, group: .light)
                 Button("Auto") { model.autoTone() }
                     .font(.caption.weight(.semibold))
-                    .buttonStyle(.bordered)
+                    .themedBorderedButton()
                     .controlSize(.small)
                     .disabled(model.phase != .ready)
                     .accessibilityIdentifier("light.auto")

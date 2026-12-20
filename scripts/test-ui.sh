@@ -13,6 +13,8 @@
 #   scripts/test-ui.sh --only testScreensAtDefaultTextSize     one test method
 #   scripts/test-ui.sh --only JourneyTests                     one class (or Class/method);
 #                                        repeat --only for several, each a shard of its own
+#   scripts/test-ui.sh --gray            run the audits with the Gray interface (-interfaceTheme gray)
+#   scripts/test-ui.sh --interface <dark|gray>
 #   scripts/test-ui.sh --no-build        reuse the last build
 #   scripts/test-ui.sh --report-only     write the audit without failing on it
 #   scripts/test-ui.sh --record-baseline accept this run's findings into UITests/audit-baseline.txt
@@ -35,12 +37,14 @@ source scripts/lib/simulators.sh
 
 devices=("iPhone SE (3rd generation)" "iPad mini (A17 Pro)")
 custom_devices=0
-build=1 only=() strict=1 record=0 quick=0
+build=1 only=() strict=1 record=0 quick=0 interface_theme=""
 while (( $# )); do
     case $1 in
         --all) devices=("iPhone SE (3rd generation)" "iPad mini (A17 Pro)" "iPhone 18 Pro Max" "iPad Pro 13-inch (M5)") ;;
         --devices) shift; devices=("${(@s:,:)1}"); custom_devices=1 ;;
         --only) shift; only+=("$1") ;;
+        --gray) interface_theme="gray" ;;
+        --interface) shift; interface_theme="$1" ;;
         --keep) ;;  # Accepted for old habits; simulators are per run now.
         --no-build) build=0 ;;
         --quick) quick=1 ;;
@@ -203,6 +207,7 @@ run_shard() {
     TEST_RUNNER_UITEST_OUTPUT=$work/output \
     TEST_RUNNER_UITEST_STRICT=$strict \
     TEST_RUNNER_UITEST_CHECKERS=1 \
+    TEST_RUNNER_UITEST_INTERFACE_THEME=$interface_theme \
     WATCH_SAMPLE="Devices/$udid/.*/LightEditor.app/LightEditor" \
     watch_run $results/shard-$n.log $stall $limit \
         xcodebuild test-without-building -xctestrun $xctestrun -destination "id=$udid" $filter \

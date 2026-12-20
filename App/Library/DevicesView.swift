@@ -28,79 +28,86 @@ struct DevicesSheet: View {
     private var devices: some View {
         NavigationStack {
             Form {
-                if let host = remote.connectedHost {
-                    Section {
-                        if remote.reconnecting {
-                            Label("Reconnecting to \(host)…", systemImage: "arrow.triangle.2.circlepath")
-                        } else {
-                            Label("Editing the photos on \(host)", systemImage: "ipad.and.iphone")
-                        }
-                        Button("Disconnect", role: .destructive) { remote.disconnect() }
-                            .accessibilityIdentifier("devices.disconnect")
-                    } footer: {
-                        Text(remote.reconnecting
-                             ? "Keep editing: changes are kept on this device and saved to \(host) when it's back. Open LightEditor on \(host) to reconnect."
-                             : "\(host) decodes, runs AI, and saves. This device edits, with sliders running here.")
-                    }
-                } else if let client = remote.editingClient {
-                    Section {
-                        Label(remote.clientConnected ? "\(client) is editing this library" : "\(client) is away and will reconnect",
-                              systemImage: "ipad.and.iphone")
-                        Button("Disconnect", role: .destructive) { remote.disconnect() }
-                            .accessibilityIdentifier("devices.disconnect")
-                    } footer: {
-                        Text("You can lock this device or use other apps. \(client) keeps editing and catches up when you open LightEditor again.")
-                    }
-                } else {
-                    Section {
-                        Toggle("Let nearby devices edit this library", isOn: $remote.sharing)
-                            .accessibilityIdentifier("devices.share")
-                    } footer: {
-                        Text("Turn this on on the device with the photos, usually your iPhone. It does the heavy work: RAW decodes, AI and saving to Photos. Devices connect directly over Wi-Fi, without a network or cellular.")
-                    }
-                    Section("Nearby") {
-                        if remote.discovered.isEmpty {
-                            HStack(spacing: 10) {
-                                ProgressView().controlSize(.small)
-                                Text("Looking for devices sharing their library…").foregroundStyle(Theme.textSecondary)
+                Group {
+                    if let host = remote.connectedHost {
+                        Section {
+                            if remote.reconnecting {
+                                Label("Reconnecting to \(host)…", systemImage: "arrow.triangle.2.circlepath")
+                            } else {
+                                Label("Editing the photos on \(host)", systemImage: "ipad.and.iphone")
                             }
+                            Button("Disconnect", role: .destructive) { remote.disconnect() }
+                                .themedDestructive()
+                                .accessibilityIdentifier("devices.disconnect")
+                        } footer: {
+                            Text(remote.reconnecting
+                                 ? "Keep editing: changes are kept on this device and saved to \(host) when it's back. Open LightEditor on \(host) to reconnect."
+                                 : "\(host) decodes, runs AI, and saves. This device edits, with sliders running here.")
                         }
-                        ForEach(remote.discovered) { peer in
-                            Button {
-                                remote.connect(to: peer)
-                            } label: {
-                                HStack {
-                                    Label(peer.name, systemImage: peer.name.localizedCaseInsensitiveContains("iPad") ? "ipad" : "iphone")
-                                    Spacer()
-                                    if remote.connecting == peer.name { ProgressView().controlSize(.small) } else { Text("Edit").foregroundStyle(Theme.accent) }
+                    } else if let client = remote.editingClient {
+                        Section {
+                            Label(remote.clientConnected ? "\(client) is editing this library" : "\(client) is away and will reconnect",
+                                  systemImage: "ipad.and.iphone")
+                            Button("Disconnect", role: .destructive) { remote.disconnect() }
+                                .themedDestructive()
+                                .accessibilityIdentifier("devices.disconnect")
+                        } footer: {
+                            Text("You can lock this device or use other apps. \(client) keeps editing and catches up when you open LightEditor again.")
+                        }
+                    } else {
+                        Section {
+                            Toggle("Let nearby devices edit this library", isOn: $remote.sharing)
+                                .accessibilityIdentifier("devices.share")
+                        } footer: {
+                            Text("Turn this on on the device with the photos, usually your iPhone. It does the heavy work: RAW decodes, AI and saving to Photos. Devices connect directly over Wi-Fi, without a network or cellular.")
+                        }
+                        Section("Nearby") {
+                            if remote.discovered.isEmpty {
+                                HStack(spacing: 10) {
+                                    ProgressView().controlSize(.small)
+                                    Text("Looking for devices sharing their library…").foregroundStyle(Theme.textSecondary)
                                 }
                             }
-                            .disabled(remote.connecting != nil)
-                            .accessibilityIdentifier("devices.peer.\(peer.name)")
-                        }
-                    }
-                }
-                if !remote.trustedDevices.isEmpty {
-                    Section {
-                        ForEach(remote.trustedDevices) { device in
-                            HStack {
-                                Text(device.name)
-                                Spacer()
-                                Button("Forget", role: .destructive) { remote.forget(device) }
-                                    .buttonStyle(.borderless)
-                                    .accessibilityIdentifier("devices.forget.\(device.name)")
+                            ForEach(remote.discovered) { peer in
+                                Button {
+                                    remote.connect(to: peer)
+                                } label: {
+                                    HStack {
+                                        Label(peer.name, systemImage: peer.name.localizedCaseInsensitiveContains("iPad") ? "ipad" : "iphone")
+                                        Spacer()
+                                        if remote.connecting == peer.name { ProgressView().controlSize(.small) } else { Text("Edit").foregroundStyle(Theme.accent) }
+                                    }
+                                }
+                                .disabled(remote.connecting != nil)
+                                .accessibilityIdentifier("devices.peer.\(peer.name)")
                             }
                         }
-                    } header: {
-                        Text("Allowed devices")
-                    } footer: {
-                        Text("These reconnect without asking. Forget one to require the code again.")
+                    }
+                    if !remote.trustedDevices.isEmpty {
+                        Section {
+                            ForEach(remote.trustedDevices) { device in
+                                HStack {
+                                    Text(device.name)
+                                    Spacer()
+                                    Button("Forget", role: .destructive) { remote.forget(device) }
+                                        .buttonStyle(.borderless)
+                                        .themedDestructive(compact: true)
+                                        .accessibilityIdentifier("devices.forget.\(device.name)")
+                                }
+                            }
+                        } header: {
+                            Text("Allowed devices")
+                        } footer: {
+                            Text("These reconnect without asking. Forget one to require the code again.")
+                        }
+                    }
+                    if let message = remote.message {
+                        Section { Text(message).themedDestructive() }
                     }
                 }
-                if let message = remote.message {
-                    Section { Text(message).foregroundStyle(.red) }
-                }
+                .themedListRows()
             }
+            .themedSheetList()
             .navigationTitle("Devices")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -109,6 +116,7 @@ struct DevicesSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
+        .themedSheetSurface()
         .presentationDetents([.medium, .large])
     }
 }
@@ -144,7 +152,7 @@ struct ConnectionApprovalView: View {
             } else {
                 HStack(spacing: 12) {
                     Button("Don't Allow", role: .cancel) { remote.respond(allow: false) }
-                        .buttonStyle(.bordered)
+                        .themedSecondaryActionButton()
                         .accessibilityIdentifier("approval.decline")
                     Button("Allow") { remote.respond(allow: true) }
                         .buttonStyle(AccentButtonStyle())
@@ -154,6 +162,7 @@ struct ConnectionApprovalView: View {
         }
         .padding(24)
         .frame(maxWidth: 420)
+        .themedSheetSurface()
         .interactiveDismissDisabled()
         .presentationDetents([.medium])
     }

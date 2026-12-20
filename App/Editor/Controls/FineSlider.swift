@@ -43,7 +43,7 @@ struct FineSlider: View {
                         .position(x: proxy.size.width / 2, y: midY)
                 } else {
                     Capsule()
-                        .fill(Color.white.opacity(0.16))
+                        .fill(Theme.sliderTrack)
                         .frame(width: usable, height: 4)
                         .position(x: proxy.size.width / 2, y: midY)
                     Capsule()

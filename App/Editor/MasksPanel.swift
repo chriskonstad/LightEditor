@@ -280,8 +280,9 @@ struct ComponentRow: View {
         HStack(spacing: 8) {
             Text(symbol)
                 .font(.caption.weight(.bold).monospaced())
+                .foregroundStyle(Theme.textPrimary)
                 .frame(width: 22, height: 22)
-                .background(Theme.divider, in: RoundedRectangle(cornerRadius: 4))
+                .background(Theme.controlWell, in: RoundedRectangle(cornerRadius: 4))
             Image(systemName: component.shape.systemImage)
             Text(component.shape.displayName + (component.inverted ? " (inverted)" : ""))
                 .font(.subheadline)

@@ -6,31 +6,38 @@ import SwiftUI
 struct MacRootView: View {
     @Bindable var app: AppModel
     @FocusedValue(\.editor) private var editor
+    @Environment(\.interfaceTheme) private var interfaceTheme
 
     var body: some View {
         NavigationSplitView {
             List(selection: Binding(get: { app.album }, set: { if let album = $0 { app.album = album; app.editing = nil } })) {
-                Section(app.library.displayName) {
+                Section {
                     ForEach(app.albums.filter { if case .user = $0 { false } else { true } }) { album in
                         Label(album.title, systemImage: album.systemImage).tag(album)
                     }
+                } header: {
+                    Text(app.library.displayName).foregroundStyle(Theme.textSecondary)
                 }
                 let userAlbums = app.albums.filter { if case .user = $0 { true } else { false } }
                 if !userAlbums.isEmpty {
-                    Section("Albums") {
+                    Section {
                         ForEach(userAlbums) { album in
                             Label(album.title, systemImage: album.systemImage).tag(album)
                         }
+                    } header: {
+                        Text("Albums").foregroundStyle(Theme.textSecondary)
                     }
                 }
                 if app.remoteLibrary == nil {
-                    Section("Libraries") {
+                    Section {
                         LibraryChoices(app: app) { app.addFolderRequested = true }
                             .buttonStyle(.plain)
+                    } header: {
+                        Text("Libraries").foregroundStyle(Theme.textSecondary)
                     }
                 }
                 if let editor {
-                    Section("History") {
+                    Section {
                         Button("Snapshot", systemImage: "camera.on.rectangle") { editor.takeSnapshot() }
                             .buttonStyle(.plain)
                         ForEach(editor.snapshots) { step in
@@ -42,9 +49,14 @@ struct MacRootView: View {
                                 .buttonStyle(.plain)
                                 .foregroundStyle(index == editor.historyIndex ? Theme.accent : Theme.textPrimary)
                         }
+                    } header: {
+                        Text("History").foregroundStyle(Theme.textSecondary)
                     }
                 }
             }
+            .scrollContentBackground(interfaceTheme == .gray ? .hidden : .automatic)
+            .background(interfaceTheme == .gray ? Theme.panel : .clear)
+            .foregroundStyle(Theme.textPrimary, Theme.textSecondary)
             .navigationSplitViewColumnWidth(min: 200, ideal: 230)
         } detail: {
             NavigationStack {
@@ -62,7 +74,11 @@ struct MacRootView: View {
                     LibraryView(app: app) { app.editing = $0 }
                 }
             }
+            .toolbarBackground(interfaceTheme.panelColor, for: .windowToolbar)
+            .toolbarBackgroundVisibility(interfaceTheme == .gray ? .visible : .automatic, for: .windowToolbar)
         }
+        .toolbarBackground(interfaceTheme.panelColor, for: .windowToolbar)
+        .toolbarBackgroundVisibility(interfaceTheme == .gray ? .visible : .automatic, for: .windowToolbar)
     }
 }
 #endif

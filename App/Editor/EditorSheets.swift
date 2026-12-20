@@ -97,7 +97,7 @@ struct CropTools: View {
                                 Label("Auto", systemImage: "level")
                             }
                         }
-                        .buttonStyle(.bordered)
+                        .themedBorderedButton()
                         .controlSize(.small)
                         .fixedSize()
                         .disabled(model.isLeveling)
@@ -154,12 +154,12 @@ struct CropTools: View {
                         if model.perspectiveCorners != nil {
                             Text("On").font(.caption.weight(.medium))
                                 .padding(.horizontal, 6).padding(.vertical, 2)
-                                .background(Theme.accent.opacity(0.18), in: Capsule())
+                                .background(Theme.accentBadgeBackground, in: Capsule())
                                 .foregroundStyle(Theme.accent)
                         }
                     }
                     let cornersButton = Button(model.perspectiveCorners == nil ? "Set Corners…" : "Edit Corners…") { model.editingCorners = true }
-                        .buttonStyle(.bordered)
+                        .themedBorderedButton()
                         .controlSize(.large)
                         .accessibilityHint("Drag four corners onto a rectangle in the photo to correct its perspective without cropping")
                         .accessibilityIdentifier("corners.edit")
@@ -209,7 +209,7 @@ struct CropTools: View {
             .font(.caption.weight(.medium))
             .fixedSize()
             .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(Theme.accent.opacity(0.18), in: Capsule())
+            .background(Theme.accentBadgeBackground, in: Capsule())
             .foregroundStyle(Theme.accent)
             .accessibilityIdentifier("straighten.method")
     }
@@ -286,81 +286,85 @@ struct ExportSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Picker("Format", selection: $format) {
-                    ForEach(ExportFormat.allCases) { Text($0.displayName).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("export.format")
+                Group {
+                    Picker("Format", selection: $format) {
+                        ForEach(ExportFormat.allCases) { Text($0.displayName).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("export.format")
 
-                Section("Size") {
-                    Picker("Size", selection: $megapixels) {
-                        ForEach(sizeChoices, id: \.self) { choice in
-                            sizeRow(choice).tag(choice)
-                        }
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                    .accessibilityIdentifier("export.size")
-                }
-
-                Section {
-                    HStack {
-                        Text("Quality")
-                        Slider(value: $quality, in: 0.5...1, step: 0.05)
-                            .accessibilityIdentifier("export.quality")
-                        Text("\(Int((quality * 100).rounded()))%").monospacedDigit().foregroundStyle(Theme.textSecondary)
-                    }
-                } footer: {
-                    Text("File sizes are estimates from a small render of this edit.")
-                }
-
-                Section {
-                    Button("Save to \(model.app.remoteLibrary?.displayName ?? model.app.photosLibrary.displayName)", systemImage: "photo.badge.plus") {
-                        model.saveExportToLibrary(options)
-                        dismiss()
-                    }
-                    .accessibilityIdentifier("export.saveCopy")
-                    if model.app.remoteLibrary == nil {
-                        Button("Save to Files…", systemImage: "folder") { render(thenMove: true) }
-                            .disabled(working)
-                            .accessibilityIdentifier("export.saveToFiles")
-                    }
-                    if let exported {
-                        ShareLink(item: exported) {
-                            Label("Share \(exported.lastPathComponent)", systemImage: "square.and.arrow.up")
-                        }
-                        .accessibilityIdentifier("export.share")
-                    } else {
-                        Button {
-                            render()
-                        } label: {
-                            HStack {
-                                Label(working ? "Rendering…" : "Export to share…", systemImage: "square.and.arrow.up")
-                                Spacer()
-                                if working { ProgressView() }
+                    Section("Size") {
+                        Picker("Size", selection: $megapixels) {
+                            ForEach(sizeChoices, id: \.self) { choice in
+                                sizeRow(choice).tag(choice)
                             }
                         }
-                        .disabled(working)
-                        .accessibilityIdentifier("export.render")
+                        .pickerStyle(.inline)
+                        .labelsHidden()
+                        .accessibilityIdentifier("export.size")
                     }
-                } footer: {
-                    Text("Exporting makes a separate photo at this format and size, never a copy of the RAW or its edit. Your edit itself is saved automatically when you leave the photo, and stays editable.")
-                }
-                if model.app.filesLibrary != nil, model.app.photosLibrary is any EditablePhotoImport {
+
                     Section {
-                        Button("Add to \(model.app.photosLibrary.displayName), Editable", systemImage: "plus.rectangle.on.rectangle") {
-                            model.addToPhotosEditable()
+                        HStack {
+                            Text("Quality")
+                            Slider(value: $quality, in: 0.5...1, step: 0.05)
+                                .accessibilityIdentifier("export.quality")
+                            Text("\(Int((quality * 100).rounded()))%").monospacedDigit().foregroundStyle(Theme.textSecondary)
+                        }
+                    } footer: {
+                        Text("File sizes are estimates from a small render of this edit.")
+                    }
+
+                    Section {
+                        Button("Save to \(model.app.remoteLibrary?.displayName ?? model.app.photosLibrary.displayName)", systemImage: "photo.badge.plus") {
+                            model.saveExportToLibrary(options)
                             dismiss()
                         }
-                        .accessibilityIdentifier("export.addEditable")
+                        .accessibilityIdentifier("export.saveCopy")
+                        if model.app.remoteLibrary == nil {
+                            Button("Save to Files…", systemImage: "folder") { render(thenMove: true) }
+                                .disabled(working)
+                                .accessibilityIdentifier("export.saveToFiles")
+                        }
+                        if let exported {
+                            ShareLink(item: exported) {
+                                Label("Share \(exported.lastPathComponent)", systemImage: "square.and.arrow.up")
+                            }
+                            .accessibilityIdentifier("export.share")
+                        } else {
+                            Button {
+                                render()
+                            } label: {
+                                HStack {
+                                    Label(working ? "Rendering…" : "Export to share…", systemImage: "square.and.arrow.up")
+                                    Spacer()
+                                    if working { ProgressView() }
+                                }
+                            }
+                            .disabled(working)
+                            .accessibilityIdentifier("export.render")
+                        }
                     } footer: {
-                        Text("Adds the RAW with this edit to \(model.app.photosLibrary.displayName), where you can keep editing it. The file here stays as it is.")
+                        Text("Exporting makes a separate photo at this format and size, never a copy of the RAW or its edit. Your edit itself is saved automatically when you leave the photo, and stays editable.")
+                    }
+                    if model.app.filesLibrary != nil, model.app.photosLibrary is any EditablePhotoImport {
+                        Section {
+                            Button("Add to \(model.app.photosLibrary.displayName), Editable", systemImage: "plus.rectangle.on.rectangle") {
+                                model.addToPhotosEditable()
+                                dismiss()
+                            }
+                            .accessibilityIdentifier("export.addEditable")
+                        } footer: {
+                            Text("Adds the RAW with this edit to \(model.app.photosLibrary.displayName), where you can keep editing it. The file here stays as it is.")
+                        }
+                    }
+                    if let errorMessage {
+                        Text(errorMessage).themedDestructive()
                     }
                 }
-                if let errorMessage {
-                    Text(errorMessage).foregroundStyle(.red)
-                }
+                .themedListRows()
             }
+            .themedSheetList()
             .navigationTitle("Export")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -385,6 +389,7 @@ struct ExportSheet: View {
                 if !sizeChoices.contains(megapixels) { megapixels = 0 }
             }
         }
+        .themedSheetSurface()
         .presentationDetents([.medium, .large])
     }
 
@@ -467,7 +472,9 @@ struct PasteSheet: View {
                         .accessibilityIdentifier("paste.group.\(row.title)")
                     }
                 }
+                .themedListRows()
             }
+            .themedSheetList()
             .safeAreaInset(edge: .bottom) {
                 Button {
                     onPaste(groups, mode)
@@ -492,6 +499,7 @@ struct PasteSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
         }
+        .themedSheetSurface()
         .presentationDetents(detents)
     }
 
@@ -570,7 +578,9 @@ struct BulkAdjustSheet: View {
                             .tint(Theme.accent)
                     }
                 }
+                .themedListRows()
             }
+            .themedSheetList()
             .safeAreaInset(edge: .bottom) {
                 Button {
                     onApply(values, mode)
@@ -592,6 +602,7 @@ struct BulkAdjustSheet: View {
             }
             .onChange(of: mode) { values = [:] }
         }
+        .themedSheetSurface()
         .presentationDetents([.large])
     }
 

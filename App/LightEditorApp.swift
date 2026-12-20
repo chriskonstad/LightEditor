@@ -2,6 +2,8 @@ import EditorCore
 import SwiftUI
 #if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
 #endif
 
 @main
@@ -24,10 +26,19 @@ struct LightEditorApp: App {
             Task { await RawDecoder.shared.trimMemory() }
         }
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { _ in
+            CrashGuard.shared.appDidEnterBackground()
             Task { await RenderAvailability.shared.setInBackground(true) }
         }
         NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { _ in
+            CrashGuard.shared.appWillEnterForeground()
             Task { await RenderAvailability.shared.setInBackground(false) }
+        }
+        NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: nil) { _ in
+            CrashGuard.shared.appWillTerminate()
+        }
+        #elseif os(macOS)
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
+            CrashGuard.shared.appWillTerminate()
         }
         #endif
         #if DEBUG
@@ -116,7 +127,12 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             // Save when the app goes to the background. Not on .inactive: that also
             // fires for Notification Center, and a save can show a Photos prompt.
-            if phase == .background { app.activeEditor?.saveIfNeeded() }
+            if phase == .background {
+                CrashGuard.shared.appDidEnterBackground()
+                app.activeEditor?.saveIfNeeded()
+            } else if phase == .active {
+                CrashGuard.shared.appWillEnterForeground()
+            }
             app.remote.scenePhaseChanged(active: phase == .active)
         }
     }

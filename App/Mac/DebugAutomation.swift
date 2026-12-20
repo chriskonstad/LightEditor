@@ -116,7 +116,7 @@ enum DebugAutomation {
                 for _ in 0..<100 where app.assets.count <= (index ?? 0) { try? await Task.sleep(for: .milliseconds(200)) }
                 let assets = (0..<app.assets.count).map { app.assets[$0] }
                 let picked = index.flatMap { $0 < assets.count ? assets[$0] : nil }
-                guard let asset = picked ?? name.map({ name in assets.first { $0.id == name } }) ?? assets.first else { return }
+                guard let asset = picked ?? name.map({ name in assets.first { $0.id == name || $0.id.hasSuffix("/" + name) } }) ?? assets.first else { return }
                 app.editing = asset
                 for _ in 0..<150 where app.activeEditor?.phase != .ready { try? await Task.sleep(for: .milliseconds(200)) }
                 guard let editor = app.activeEditor else { return }
@@ -125,12 +125,29 @@ enum DebugAutomation {
                 }
                 if defaults.bool(forKey: "AutoTone") { editor.autoTone() }
                 if defaults.bool(forKey: "MatchCameraJPEG") { editor.matchCameraJPEG() }
+                if defaults.bool(forKey: "SaveNow") {
+                    editor.saveIfNeeded(priority: .now)
+                    try? await Task.sleep(for: .milliseconds(200))
+                    for _ in 0..<300 where app.jobs.jobs.contains(where: \.isActive) { try? await Task.sleep(for: .milliseconds(200)) }
+                }
                 for pair in (defaults.string(forKey: "SetParams") ?? "").split(separator: ",") {
                     let parts = pair.split(separator: "=", maxSplits: 1)
                     guard parts.count == 2, let value = Double(parts[1]) else { continue }
                     let key = ParamKey(String(parts[0]))
                     editor.setLive(key, value)
                     editor.commit(key)
+                }
+                if let safeAction = defaults.string(forKey: "SafeOpenAction") {
+                    let delay = defaults.double(forKey: "SafeOpenActionDelay")
+                    if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+                    switch safeAction {
+                    case "restore": editor.restoreSafeOpenEdits()
+                    case "discard":
+                        editor.discardSafeOpenEdits()
+                        try? await Task.sleep(for: .milliseconds(200))
+                        for _ in 0..<150 where app.jobs.jobs.contains(where: \.isActive) { try? await Task.sleep(for: .milliseconds(200)) }
+                    default: break
+                    }
                 }
                 if let range = defaults.string(forKey: "OpenWheel").flatMap(ToneRange.init(rawValue:)) { editor.wheelToOpen = range }
                 if let tab = defaults.string(forKey: "EditorTab").flatMap(EditorModel.Tab.init(rawValue:)) { editor.tab = tab }

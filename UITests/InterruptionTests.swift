@@ -51,17 +51,62 @@ final class InterruptionTests: XCTestCase {
         _ = raiseExposure()
     }
 
-    /// Killed right after an edit (the system does this to background apps): the
-    /// edit is back when the photo opens again.
+    /// Killed while in the background (the system does this to background apps):
+    /// does not trigger safe mode, and the edit is back when the photo opens again.
     func testAnEditSurvivesTheAppBeingKilled() throws {
         launch(reset: true)
         let value = raiseExposure()
         // Drafts are written in the background within a moment of each change.
         pause(2)
+        XCUIDevice.shared.press(.home)
+        pause(2)
         app.terminate()
         launch(reset: false)
         XCTAssertTrue(exposure.waitForExistence(timeout: 10))
+        XCTAssertFalse(element("safeOpen.banner").exists, "killing a backgrounded app must not trigger safe mode")
         XCTAssertEqual(exposure.value as? String, value, "the edit was lost when the app was killed")
+    }
+
+    /// Killed hard while editing in the foreground (a crash): the photo reopens in safe
+    /// mode showing the original with Restore and Discard actions; restoring re-arms the
+    /// guard so a repeat crash returns to safe mode, and discarding clears it cleanly.
+    func testForegroundCrashOpensInSafeModeWithRestoreAndDiscard() throws {
+        launch(reset: true)
+        let value = raiseExposure()
+        // Let the draft flush before hard termination.
+        pause(2)
+        app.terminate()
+
+        launch(reset: false)
+        XCTAssertTrue(element("safeOpen.banner").waitForExistence(timeout: 10), "expected safe-open banner after foreground crash")
+        XCTAssertTrue(exposure.waitForExistence(timeout: 10))
+        XCTAssertEqual(exposure.value as? String, "0.00", "safe open must show original without edits applied")
+
+        let restore = element("safeOpen.restore")
+        XCTAssertTrue(restore.waitForExistence(timeout: 5))
+        restore.tap()
+        pause(1)
+        XCTAssertFalse(element("safeOpen.banner").exists, "banner should dismiss after restoring edits")
+        XCTAssertEqual(exposure.value as? String, value, "restoring should re-apply the edit")
+
+        // Crash again after restoring: must re-enter safe mode (no crash loop).
+        app.terminate()
+        launch(reset: false)
+        XCTAssertTrue(element("safeOpen.banner").waitForExistence(timeout: 10), "repeat crash after restore must trigger safe mode again")
+
+        let discard = element("safeOpen.discard")
+        XCTAssertTrue(discard.waitForExistence(timeout: 5))
+        discard.tap()
+        pause(1)
+        XCTAssertFalse(element("safeOpen.banner").exists, "banner should dismiss after discarding edits")
+        XCTAssertEqual(exposure.value as? String, "0.00")
+
+        // Next open has no edits and no banner.
+        app.terminate()
+        launch(reset: false)
+        XCTAssertTrue(exposure.waitForExistence(timeout: 10))
+        XCTAssertFalse(element("safeOpen.banner").exists, "discarded photo should open normally")
+        XCTAssertEqual(exposure.value as? String, "0.00")
     }
 
     /// A memory warning frees caches, not edits: the photo still shows, the edit

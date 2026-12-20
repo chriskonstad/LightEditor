@@ -319,6 +319,7 @@ extension EditorModel {
             let decoded = try await RawDecoder.shared.decode(source, rawStage: analysisStage, longEdge: 2560)
             try await store.compute(shape, base: decoded.image)
         }
+        aiMaskTasks[shape] = task
         Task {
             do {
                 try await task.value
@@ -327,6 +328,7 @@ extension EditorModel {
                 aiFailures[shape] = error.localizedDescription
                 app.showToast(error.localizedDescription)
             }
+            aiMaskTasks.removeValue(forKey: shape)
             computingAI.remove(shape)
             requestRender()
         }

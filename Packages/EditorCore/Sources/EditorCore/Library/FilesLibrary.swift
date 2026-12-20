@@ -30,6 +30,7 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
     public let displayName: String
     private let previews: URL
     private let luts: (any LUTProvider)?
+    private let crashGuard: any CrashGuarding
     private let accessing: Bool
     private let presenter: FolderPresenter
     private let queue: OperationQueue
@@ -39,11 +40,13 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
     ///   - storage: the app's own folder for this location's previews. Defaults to
     ///     Application Support.
     ///   - luts: the LUTs and logos edits refer to, for previews of edits made elsewhere.
-    public init(directory: URL, locationID: String = "", displayName: String? = nil, storage: URL? = nil, luts: (any LUTProvider)? = nil) {
+    ///   - crashGuard: guards edited preview renders against crash loops.
+    public init(directory: URL, locationID: String = "", displayName: String? = nil, storage: URL? = nil, luts: (any LUTProvider)? = nil, crashGuard: any CrashGuarding = CrashGuard.shared) {
         self.directory = directory.standardizedFileURL
         self.locationID = locationID
         self.displayName = displayName ?? directory.lastPathComponent
         self.luts = luts
+        self.crashGuard = crashGuard
         let storage = storage ?? Self.defaultStorage(for: locationID.isEmpty ? directory.path : locationID)
         previews = storage.appending(path: "Previews", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: previews, withIntermediateDirectories: true)
@@ -70,7 +73,11 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
     }
 
     static func digest(_ text: String, bytes: Int = 16) -> String {
-        SHA256.hash(data: Data(text.utf8)).prefix(bytes).map { String(format: "%02x", $0) }.joined()
+        digest(Data(text.utf8), bytes: bytes)
+    }
+
+    static func digest(_ data: Data, bytes: Int = 16) -> String {
+        SHA256.hash(data: data).prefix(bytes).map { String(format: "%02x", $0) }.joined()
     }
 
     public func authorizationStatus() -> LibraryAuthorization { .authorized }
@@ -251,13 +258,18 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
     }
 
     /// The preview of the photo's edit, rendering it if the edit came from elsewhere.
-    /// Nil when the photo has no edit, or isn't downloaded yet.
+    /// Nil when the photo has no edit, isn't downloaded yet, or previously crashed
+    /// while rendering this edit.
     private func preview(for asset: PhotoAsset) async -> URL? {
         guard let data = await sidecarData(for: asset) else { return nil }
+        let sidecarDigest = Self.digest(data, bytes: 32)
+        if crashGuard.shouldSkipPreview(for: asset.id, digest: sidecarDigest) { return nil }
         let preview = previewURL(asset, sidecar: data)
         if FileManager.default.fileExists(atPath: preview.path) { return preview }
         let file = url(for: asset)
         guard Self.isLocal(file), let recipe = try? AdjustmentFormat.decode(data) else { return nil }
+        crashGuard.beginPreviewRender(assetID: asset.id, digest: sidecarDigest)
+        defer { crashGuard.endPreviewRender(assetID: asset.id, digest: sidecarDigest) }
         let options = ExportOptions(format: .heic, longEdge: Self.previewLongEdge, quality: 0.8)
         guard let rendered = try? await Exporter.render(source: source(for: file), recipe: recipe.look, luts: luts, options: options, priority: .background) else { return nil }
         try? writePreview(rendered, for: asset, sidecar: data)
@@ -382,6 +394,7 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
             $0?.editDates[relativePath(of: asset)] = Date()
         }
         try? writePreview(Self.downsampled(rendered), for: asset, sidecar: data)
+        crashGuard.clearPreviewCrash(for: asset.id)
     }
 
     /// The render as a preview no larger than `previewLongEdge`.
@@ -415,6 +428,7 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
             $0?.edited.remove(relativePath(of: asset))
             $0?.editDates[relativePath(of: asset)] = nil
         }
+        crashGuard.clearPreviewCrash(for: asset.id)
         notify()
     }
 

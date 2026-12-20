@@ -74,6 +74,12 @@ struct CompactEditorView: View {
                     } else {
                         tabPicker
                         PanelScroller(model: model) {
+                            if model.safeOpenRecovery != nil {
+                                SafeOpenBanner(model: model)
+                                    .padding([.horizontal, .top])
+                                    .frame(maxWidth: roomy ? 680 : .infinity)
+                                    .frame(maxWidth: .infinity)
+                            }
                             if let notice = model.foreignEdit {
                                 Label(notice, systemImage: "exclamationmark.triangle")
                                     .font(.footnote).foregroundStyle(Theme.textSecondary)
@@ -598,6 +604,10 @@ struct EditorInspector: View {
                 .padding(.horizontal)
             #endif
             PanelScroller(model: model) {
+                if model.safeOpenRecovery != nil {
+                    SafeOpenBanner(model: model)
+                        .padding(.top, 8)
+                }
                 if let notice = model.foreignEdit {
                     Label(notice, systemImage: "exclamationmark.triangle")
                         .font(.footnote).foregroundStyle(Theme.textSecondary)
@@ -610,6 +620,69 @@ struct EditorInspector: View {
             .padding(.horizontal)
         }
         .background(Theme.panel)
+    }
+}
+
+/// Shown when a photo opened in safe mode because a previous launch quit unexpectedly
+/// while it was open. Lets the user restore or discard the edits without touching the
+/// stored edit unless they act.
+struct SafeOpenBanner: View {
+    let model: EditorModel
+
+    var body: some View {
+        if model.safeOpenRecovery != nil {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Theme.accent)
+                        .accessibilityHidden(true)
+                    Text("LightEditor quit unexpectedly while this photo was open, so it opened without its edits. Restore or discard them, or start editing from the original to replace them.")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        restoreButton
+                        discardButton
+                        Spacer(minLength: 0)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        restoreButton
+                        discardButton
+                    }
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.panelRaised, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.accent.opacity(0.4), lineWidth: 1))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("safeOpen.banner")
+        }
+    }
+
+    private var restoreButton: some View {
+        Button("Restore edits") { model.restoreSafeOpenEdits() }
+            .buttonStyle(AccentButtonStyle())
+            .accessibilityIdentifier("safeOpen.restore")
+    }
+
+    private var discardButton: some View {
+        Button(role: .destructive) {
+            model.discardSafeOpenEdits()
+        } label: {
+            Text("Discard")
+                .font(.body.weight(.medium))
+                .foregroundStyle(Theme.textPrimary)
+                .padding(.horizontal, 16)
+                .frame(minHeight: Theme.minTouch)
+                .background(Theme.panel, in: Capsule())
+                .overlay(Capsule().strokeBorder(Theme.divider, lineWidth: 1))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("safeOpen.discard")
     }
 }
 

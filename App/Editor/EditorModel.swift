@@ -53,14 +53,33 @@ final class EditorModel: Identifiable {
     let asset: PhotoAsset
     nonisolated let id: String
 
+    struct SafeOpenRecovery: Equatable {
+        var stored: Recipe?
+        var draft: Recipe?
+    }
+
     private(set) var session: EditingSession?
     private(set) var info: SourceInfo?
     private(set) var filename: String = ""
     private(set) var phase: Phase = .opening("Opening…")
     private(set) var isRedecoding = false
     private(set) var foreignEdit: String?
+    /// Non-nil when the photo opened in safe mode after a previous foreground crash.
+    private(set) var safeOpenRecovery: SafeOpenRecovery?
+    private var storedBaseline: DraftBaseline = .none
 
-    private(set) var recipe = Recipe() { didSet { render() } }
+    private(set) var recipe = Recipe() {
+        willSet {
+            if !newValue.isIdentity {
+                if safeOpenRecovery != nil {
+                    safeOpenRecovery = nil
+                    CrashGuard.shared.resolveSafeOpen(for: asset.id)
+                }
+                CrashGuard.shared.beginEditing(assetID: asset.id)
+            }
+        }
+        didSet { render() }
+    }
     private var savedParams: [ParamKey: ParamValue] = [:]
     private(set) var history: [Step] = []
     private(set) var historyIndex = 0
@@ -213,6 +232,7 @@ final class EditorModel: Identifiable {
     private var histogramTask: Task<Void, Never>?
     private var draftWrite: Task<Void, Never>?
     private var historyNoticeTask: Task<Void, Never>?
+    @ObservationIgnored var aiMaskTasks: [MaskShape: Task<Void, any Error>] = [:]
     /// "Undo: Exposure +0.50", shown on the photo briefly after undo or redo.
     private(set) var historyNotice: String?
     private var histogramPending = false
@@ -261,8 +281,10 @@ final class EditorModel: Identifiable {
     func open() async {
         let library = app.library
         let asset = self.asset
-        // 1. The library's current rendition, instantly.
-        if let quick = await library.quickPreview(for: asset, maxPixelSize: 1600) {
+        let needsSafeOpen = CrashGuard.shared.needsSafeOpen(for: asset.id)
+        // 1. The library's current rendition, instantly (skipped in safe mode so the
+        //    original appears instead of an edited preview that may have crashed).
+        if !needsSafeOpen, let quick = await library.quickPreview(for: asset, maxPixelSize: 1600) {
             placeholder = CIImage(cgImage: quick)
             render()
         }
@@ -282,20 +304,48 @@ final class EditorModel: Identifiable {
             self.info = info
             Log.editor.notice("Opened \(info.isRAW ? "a RAW" : "a non-RAW", privacy: .public) photo: \(info.cameraModel ?? "unknown camera", privacy: .public), \(Int(info.nativeSize.width), privacy: .public)×\(Int(info.nativeSize.height), privacy: .public), decoder \(info.decoderVersion, privacy: .public)")
 
-            var start = Recipe(decoder: DecoderPin(version: info.decoderVersion))
+            let baseRecipe = Recipe(decoder: DecoderPin(version: info.decoderVersion))
+            storedBaseline = DraftBaseline.of(session.stored)
+            var storedRecipe: Recipe?
             switch session.stored {
             case .ours(let stored):
-                start = stored
-                savedParams = stored.params
+                storedRecipe = stored
             case .foreign(let identifier):
                 foreignEdit = "Edited in \(Self.appName(identifier)). Editing starts from the original, and saving replaces those edits."
             case .none:
                 break
             }
-            // Edits that never reached the library, e.g. after a crash.
-            if let draft = RecipeDrafts.shared.load(for: asset.id), draft.params != start.params {
-                start = draft
+            // Edits that never reached the library, dropped if the stored edit changed or was deleted.
+            let storedParams = storedRecipe?.params ?? [:]
+            let loadedDraft = RecipeDrafts.shared.load(for: asset.id, matching: storedBaseline)
+            let draftRecipe = (loadedDraft != nil && loadedDraft?.params != storedParams) ? loadedDraft : nil
+
+            if needsSafeOpen {
+                let hasStoredEdits = storedRecipe.map { !$0.isIdentity } ?? false
+                let hasDraftEdits = draftRecipe.map { !$0.isIdentity } ?? false
+                if hasStoredEdits || hasDraftEdits {
+                    safeOpenRecovery = SafeOpenRecovery(stored: storedRecipe, draft: draftRecipe)
+                    savedParams = [:]
+                    history = [Step(label: "Open", recipe: baseRecipe)]
+                    historyIndex = 0
+                    recipe = baseRecipe
+                    phase = .decoding
+                    hashPhotoID(session.original)
+                    await decode(rawStage: baseRecipe.rawStage, initial: true)
+                    return
+                } else {
+                    CrashGuard.shared.resolveSafeOpen(for: asset.id)
+                }
+            }
+
+            var start = storedRecipe ?? baseRecipe
+            savedParams = storedParams
+            if let draftRecipe {
+                start = draftRecipe
                 app.showToast("Restored unsaved edits")
+            }
+            if !start.isIdentity {
+                CrashGuard.shared.beginEditing(assetID: asset.id)
             }
             history = [Step(label: "Open", recipe: start)]
             historyIndex = 0
@@ -312,6 +362,49 @@ final class EditorModel: Identifiable {
             Log.editor.error("Couldn't open the photo: \(String(describing: error), privacy: .public)")
             phase = .failed(error.localizedDescription)
         }
+    }
+
+    /// Re-applies the stored edit / draft after opening in safe mode, arming the
+    /// crash guard synchronously beforehand so a repeat crash returns to safe mode.
+    func restoreSafeOpenEdits() {
+        guard let recovery = safeOpenRecovery else { return }
+        let restored = recovery.draft ?? recovery.stored ?? recipe
+        safeOpenRecovery = nil
+        CrashGuard.shared.resolveSafeOpen(for: asset.id)
+        CrashGuard.shared.clearPreviewCrash(for: asset.id)
+        if !restored.isIdentity {
+            CrashGuard.shared.beginEditing(assetID: asset.id)
+        }
+        savedParams = recovery.stored?.params ?? [:]
+        clearPresetPreview()
+        history = [Step(label: "Open", recipe: restored)]
+        historyIndex = 0
+        recipe = restored
+        computeMissingAIMasks()
+        computeMissingInpaints()
+        scheduleRedecodeIfNeeded()
+    }
+
+    /// Discards the draft and reverts any stored edit after opening in safe mode.
+    func discardSafeOpenEdits() {
+        guard let recovery = safeOpenRecovery else { return }
+        safeOpenRecovery = nil
+        draftWrite?.cancel()
+        RecipeDrafts.shared.clear(for: asset.id)
+        CrashGuard.shared.resolveSafeOpen(for: asset.id)
+        CrashGuard.shared.clearPreviewCrash(for: asset.id)
+        storedBaseline = .none
+        savedParams = [:]
+        foreignEdit = nil
+        if recovery.stored != nil, let session {
+            let library = app.library
+            let asset = session.asset
+            let filename = self.filename
+            app.jobs.run("Discarding edits", detail: filename) { _ in
+                try await library.revert(asset)
+            }
+        }
+        app.showToast("Discarded edits")
     }
 
     /// Whether the original has been fetched again from the library this session.
@@ -378,6 +471,7 @@ final class EditorModel: Identifiable {
                 self.isRedecoding = false
                 self.render()
                 self.resolveAutoStraighten()
+                self.scheduleRedecodeIfNeeded()
             } catch is CancellationError {
                 job.cancel()
             } catch {
@@ -964,10 +1058,14 @@ final class EditorModel: Identifiable {
 
     /// Keeps unsaved edits on disk, so a crash or a killed app doesn't lose them.
     private func saveDraft() {
-        let recipe = self.recipe, id = asset.id, previous = draftWrite
+        let recipe = self.recipe, saved = self.savedParams, baseline = self.storedBaseline, id = asset.id, previous = draftWrite
         draftWrite = Task.detached(priority: .utility) {
             await previous?.value  // In order, so an older write never lands last.
-            if recipe.params.isEmpty { RecipeDrafts.shared.clear(for: id) } else { RecipeDrafts.shared.save(recipe, for: id) }
+            if recipe.params == saved {
+                RecipeDrafts.shared.clear(for: id)
+            } else {
+                RecipeDrafts.shared.save(recipe, for: id, baseline: baseline)
+            }
         }
     }
 
@@ -1267,17 +1365,30 @@ final class EditorModel: Identifiable {
         savedParams = recipe.params
         if let info { app.previousEdit = RecipeClip(recipe: recipe, sourceName: filename, sourceDefaults: info.defaults) }
         let app = self.app
+        // A save paused in the background (RenderAvailability) resumes in the
+        // foreground; it's never cancelled when background time runs out.
         let background = BackgroundActivity.begin("Saving edit")
         let filename = self.filename
         let remote = app.remoteLibrary, lutFiles = recipe.lutFiles(from: luts)
+        // Guard the async full-size render & save synchronously before launching the job
+        // (and before close() calls endEditing), so a crash mid-save triggers safe open.
+        CrashGuard.shared.beginSaving(assetID: session.asset.id)
         app.jobs.run("Saving edit to \(library.displayName)", detail: filename, photos: 1) { [weak self] reporter in
-            defer { background.end() }
+            defer {
+                CrashGuard.shared.endSaving(assetID: session.asset.id)
+                background.end()
+            }
             if let remote {
                 // The device with the original renders the full-size image and saves it.
                 try await remote.saveEdit(session, recipe: recipe, luts: lutFiles) { fraction, detail in
                     reporter.progress(fraction.map { $0 * 0.95 }, detail: detail.map { "\(filename) · \($0)" } ?? filename)
                 }
                 RecipeDrafts.shared.clear(for: session.asset.id, ifMatching: recipe)
+                await MainActor.run {
+                    guard let self else { return }
+                    self.storedBaseline = DraftBaseline.of(.ours(recipe))
+                    if self.isDirty { self.saveDraft() }
+                }
                 return
             }
             let data = try await Exporter.render(
@@ -1291,7 +1402,10 @@ final class EditorModel: Identifiable {
             RecipeDrafts.shared.clear(for: session.asset.id, ifMatching: recipe)
             await MainActor.run {
                 app.pendingThumbnails[session.asset.id] = nil
-                self?.savedRevision += 1
+                guard let self else { return }
+                self.storedBaseline = DraftBaseline.of(.ours(recipe))
+                if self.isDirty { self.saveDraft() }
+                self.savedRevision += 1
             }
         }
     }
@@ -1300,6 +1414,10 @@ final class EditorModel: Identifiable {
         guard let session else { return }
         let library = app.library
         app.jobs.run("Reverting", detail: filename) { _ in try await library.revert(session.asset) }
+        safeOpenRecovery = nil
+        storedBaseline = .none
+        CrashGuard.shared.resolveSafeOpen(for: asset.id)
+        CrashGuard.shared.clearPreviewCrash(for: asset.id)
         recipe.resetAll(at: app.clock.now())
         savedParams = recipe.params
         RecipeDrafts.shared.clear(for: asset.id)
@@ -1409,8 +1527,11 @@ final class EditorModel: Identifiable {
         redecodeDebounce?.cancel()
         proxyTask?.cancel()
         histogramTask?.cancel()
+        for task in aiMaskTasks.values { task.cancel() }
+        aiMaskTasks.removeAll()
         dropTiles()
         saveIfNeeded()
+        CrashGuard.shared.endEditing(assetID: asset.id)
     }
 }
 

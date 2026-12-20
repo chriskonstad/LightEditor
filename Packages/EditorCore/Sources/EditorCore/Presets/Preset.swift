@@ -40,7 +40,7 @@ extension Recipe {
     /// wheels are interpolated from the photo's defaults; curves blend toward a line.
     public func applying(_ preset: Preset, amount: Double, defaults: PhotoDefaults, stamp: HLCStamp) -> Recipe {
         var result = self
-        let amount = min(max(amount, 0), 2)
+        let amount = amount.isFinite ? min(max(amount, 0), 2) : 0
         // Presets are looks: they never set or reset a border or watermark, even one
         // saved before output settings were kept out of presets.
         for spec in ParamCatalog.all where preset.groups.contains(spec.group) && spec.group.belongsInPresets {
@@ -51,14 +51,21 @@ extension Recipe {
             }
             switch value {
             case .scalar(let target):
+                guard target.isFinite else { result.set(key, nil, at: stamp); continue }
                 let base = defaults.value(for: key)
                 result.setScalar(key, base + (target - base) * amount, at: stamp)
             case .point(let x, let y):
+                guard x.isFinite, y.isFinite else { result.set(key, nil, at: stamp); continue }
                 result.set(key, .point(x: x * amount, y: y * amount), at: stamp)
             case .curve(let points):
-                result.set(key, .curve(points.map { CurvePoint(x: $0.x, y: $0.x + ($0.y - $0.x) * amount) }), at: stamp)
+                let scaled = points.compactMap { point -> CurvePoint? in
+                    guard point.x.isFinite, point.y.isFinite else { return nil }
+                    return CurvePoint(x: point.x, y: point.x + (point.y - point.x) * amount)
+                }
+                result.set(key, scaled.isEmpty ? nil : .curve(scaled), at: stamp)
             case .lut(let ref, let lutAmount):
-                result.set(key, .lut(ref, amount: min(lutAmount * amount, 1)), at: stamp)
+                let strength = lutAmount.isFinite ? min(max(lutAmount * amount, 0), 1) : 0
+                result.set(key, .lut(ref, amount: strength), at: stamp)
             case .color, .aspect, .watermark:
                 // A border or watermark has no strength; it applies as saved.
                 result.set(key, value, at: stamp)
@@ -71,7 +78,7 @@ extension Recipe {
             for layer in result.masks { result.removeMask(layer.id, at: stamp) }
             for (key, value) in preset.params where key.isMask {
                 guard case .mask(var layer) = value else { continue }
-                layer.amount = min(layer.amount * amount, 1)
+                layer.amount = layer.amount.isFinite ? min(max(layer.amount * amount, 0), 1) : 0
                 result.setMask(layer, at: stamp)
             }
         }
@@ -111,15 +118,20 @@ public enum BuiltInPresets {
 public enum AdaptivePresets {
     public static let collection = "Adaptive"
 
-    private static func id(_ n: Int) -> UUID { UUID(uuidString: String(format: "00000000-0000-0000-0002-%012d", n))! }
+    // Preset IDs use group 0004 (0000 BuiltInPresets, 0001 FilmSimulations, 0002 SonyLooks,
+    // 0003 Sony camera look) so they never collide in AppModel.presets or PresetTile.
+    // Mask layer and component IDs keep 0002 (101+, 201+) so recipes already saved with
+    // Adaptive presets keep identical persisted mask keys under cross-device HLC merges.
+    private static func presetID(_ n: Int) -> UUID { UUID(uuidString: String(format: "00000000-0000-0000-0004-%012d", n))! }
+    private static func maskID(_ n: Int) -> UUID { UUID(uuidString: String(format: "00000000-0000-0000-0002-%012d", n))! }
 
     private static func preset(_ n: Int, _ name: String, _ kind: AIMaskKind, _ adjustments: [ParamKey: Double]) -> Preset {
         let layer = MaskLayer(
-            id: id(100 + n), name: kind.displayName, order: Double(n),
-            components: [MaskComponent(id: id(200 + n), shape: .ai(kind: kind))],
+            id: maskID(100 + n), name: kind.displayName, order: Double(n),
+            components: [MaskComponent(id: maskID(200 + n), shape: .ai(kind: kind))],
             adjustments: adjustments
         )
-        var preset = Preset(id: id(n), name: name, groups: [.masks], params: [layer.key: .mask(layer)], isBuiltIn: true)
+        var preset = Preset(id: presetID(n), name: name, groups: [.masks], params: [layer.key: .mask(layer)], isBuiltIn: true)
         preset.collection = collection
         return preset
     }

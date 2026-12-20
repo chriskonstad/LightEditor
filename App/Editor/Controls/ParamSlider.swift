@@ -4,12 +4,13 @@ import SwiftUI
 /// Formats recipe values the way Lightroom users expect to read them.
 enum ValueFormat {
     static func format(_ key: ParamKey, _ value: Double, defaults: PhotoDefaults) -> String {
+        let safe = value.isFinite ? value : defaults.value(for: key)
         switch key {
-        case .temperature: return "\(Int(value.rounded())) K"
-        case .exposure: return signed(value, decimals: 2)
+        case .temperature: return "\(Int(safe.rounded())) K"
+        case .exposure: return signed(safe, decimals: 2)
         case .noiseReduction, .colorNoise, .sharpness, .detail, .gradeBlending, .vignetteMidpoint, .grainAmount, .grainSize:
-            return "\(Int(value.rounded()))"
-        default: return signed(value, decimals: 0)
+            return "\(Int(safe.rounded()))"
+        default: return signed(safe, decimals: 0)
         }
     }
 

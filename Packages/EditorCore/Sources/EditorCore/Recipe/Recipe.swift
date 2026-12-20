@@ -157,8 +157,13 @@ public struct Recipe: Codable, Sendable, Hashable {
                 }
             }
             if case .crop(let geometry)? = value, geometry.isIdentity, geometry.aspect == nil { value = nil }
-            if case .point(let x, let y)? = value, abs(x) < 1e-9, abs(y) < 1e-9 { value = nil }
-            if case .curve(let points)? = value, points.isIdentityCurve { value = nil }
+            if case .point(let x, let y)? = value {
+                if !x.isFinite || !y.isFinite || (abs(x) < 1e-9 && abs(y) < 1e-9) { value = nil }
+            }
+            if case .curve(let points)? = value {
+                let finite = points.filter { $0.x.isFinite && $0.y.isFinite }
+                value = (finite.isEmpty || finite.isIdentityCurve) ? nil : .curve(finite)
+            }
         }
         guard params[key] != value || stamps[key] == nil else { return }
         params[key] = value

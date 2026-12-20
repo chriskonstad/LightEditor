@@ -138,6 +138,7 @@ final class AppModel {
             if let drafts = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appending(path: "Drafts") {
                 try? FileManager.default.removeItem(at: drafts)
             }
+            CrashGuard.shared.reset()
             UserDefaults.standard.removeObject(forKey: "clipboard")
             UserDefaults.standard.removeObject(forKey: "currentLocation")
             try? FileManager.default.removeItem(at: LocationStore.defaultFile)

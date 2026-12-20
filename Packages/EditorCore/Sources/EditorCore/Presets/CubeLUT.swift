@@ -53,7 +53,7 @@ public enum CubeParser {
 
             let first = line.first!
             if first.isLetter {
-                let parts = line.split(separator: " ", omittingEmptySubsequences: true)
+                let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
                 switch parts[0].uppercased() {
                 case "TITLE":
                     title = line.dropFirst(5).trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
@@ -65,10 +65,10 @@ public enum CubeParser {
                 case "LUT_1D_SIZE":
                     throw CubeParseError.oneDimensional
                 case "DOMAIN_MIN":
-                    domainMin = parts.dropFirst().compactMap { Float($0) }
+                    domainMin = parts.dropFirst().compactMap { Float($0) }.filter(\.isFinite)
                     guard domainMin.count == 3 else { throw CubeParseError.badLine(lineNumber, line) }
                 case "DOMAIN_MAX":
-                    domainMax = parts.dropFirst().compactMap { Float($0) }
+                    domainMax = parts.dropFirst().compactMap { Float($0) }.filter(\.isFinite)
                     guard domainMax.count == 3 else { throw CubeParseError.badLine(lineNumber, line) }
                 default:
                     continue  // Unknown keywords, such as LUT_3D_INPUT_RANGE, are ignored.
@@ -78,7 +78,7 @@ public enum CubeParser {
 
             var count = 0
             for token in line.split(whereSeparator: { $0 == " " || $0 == "\t" }) {
-                guard let value = Float(token) else { throw CubeParseError.badLine(lineNumber, line) }
+                guard let value = Float(token), value.isFinite else { throw CubeParseError.badLine(lineNumber, line) }
                 values.append(value)
                 count += 1
             }
@@ -115,11 +115,14 @@ public enum CubeParser {
         func lookup(_ r: Float, _ g: Float, _ b: Float) -> (Float, Float, Float) {
             let n = Float(size - 1)
             func coord(_ v: Float, _ axis: Int) -> Float {
-                let span = max(domainMax[axis] - domainMin[axis], 1e-6)
-                return min(max((v - domainMin[axis]) / span, 0), 1) * n
+                let rawSpan = domainMax[axis] - domainMin[axis]
+                let span = (rawSpan.isFinite && rawSpan > 1e-6) ? rawSpan : 1e-6
+                let t = (v - domainMin[axis]) / span
+                guard t.isFinite else { return 0 }
+                return min(max(t, 0), 1) * n
             }
             let x = coord(r, 0), y = coord(g, 1), z = coord(b, 2)
-            let x0 = Int(x), y0 = Int(y), z0 = Int(z)
+            let x0 = min(max(Int(x), 0), size - 1), y0 = min(max(Int(y), 0), size - 1), z0 = min(max(Int(z), 0), size - 1)
             let x1 = min(x0 + 1, size - 1), y1 = min(y0 + 1, size - 1), z1 = min(z0 + 1, size - 1)
             let fx = x - Float(x0), fy = y - Float(y0), fz = z - Float(z0)
             func at(_ i: Int, _ j: Int, _ k: Int, _ c: Int) -> Float { values[((k * size + j) * size + i) * 3 + c] }

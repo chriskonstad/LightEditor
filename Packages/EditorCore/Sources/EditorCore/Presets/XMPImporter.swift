@@ -82,36 +82,46 @@ public enum XMPImporter {
         var consumed = Set<String>()
 
         for (name, (key, scale)) in directScalars {
-            guard let raw = settings[name], let value = Double(raw.replacingOccurrences(of: "+", with: "")) else { continue }
+            guard let raw = settings[name], let value = Double(raw.replacingOccurrences(of: "+", with: "")), value.isFinite else { continue }
             consumed.insert(name)
-            if let fixed = ParamCatalog.spec(for: key)?.fixedDefault, abs(value * scale - fixed) < 1e-9 { continue }
-            params[key] = .scalar(ParamCatalog.spec(for: key)?.clamp(value * scale) ?? value * scale)
+            let scaled = value * scale
+            guard scaled.isFinite else { continue }
+            if let fixed = ParamCatalog.spec(for: key)?.fixedDefault, abs(scaled - fixed) < 1e-9 { continue }
+            params[key] = .scalar(ParamCatalog.spec(for: key)?.clamp(scaled) ?? scaled)
         }
 
         let lightroomBands: [(String, HueBand)] = HueBand.allCases.map { ($0.displayName, $0) }
         for (name, band) in lightroomBands {
             for (prefix, component) in [("HueAdjustment", HSLComponent.hue), ("SaturationAdjustment", .saturation), ("LuminanceAdjustment", .luminance)] {
                 let setting = prefix + name
-                guard let raw = settings[setting], let value = Double(raw.replacingOccurrences(of: "+", with: "")) else { continue }
+                guard let raw = settings[setting], let value = Double(raw.replacingOccurrences(of: "+", with: "")), value.isFinite else { continue }
                 consumed.insert(setting)
-                if value != 0 { params[.hsl(band, component)] = .scalar(value) }
+                let key = ParamKey.hsl(band, component)
+                let clamped = ParamCatalog.spec(for: key)?.clamp(value) ?? value
+                if abs(clamped) >= 1e-9 { params[key] = .scalar(clamped) }
             }
         }
 
         for wheel in wheels {
             guard let hueRaw = settings[wheel.hue], let satRaw = settings[wheel.sat],
-                  let hue = Double(hueRaw), let sat = Double(satRaw) else { continue }
+                  let hue = Double(hueRaw), let sat = Double(satRaw),
+                  hue.isFinite, sat.isFinite else { continue }
             consumed.formUnion([wheel.hue, wheel.sat])
-            guard sat != 0 else { continue }
+            let strength = min(max(sat / 100, 0), 1)
+            guard strength > 0 else { continue }
             let radians = hue * .pi / 180
-            let strength = min(sat / 100, 1)
-            params[.gradeWheel(wheel.range)] = .point(x: cos(radians) * strength, y: sin(radians) * strength)
+            let x = cos(radians) * strength, y = sin(radians) * strength
+            guard x.isFinite, y.isFinite else { continue }
+            params[.gradeWheel(wheel.range)] = .point(x: x, y: y)
         }
 
         if !collector.toneCurve.isEmpty {
             consumed.insert("ToneCurvePV2012")
-            let points = collector.toneCurve.map { CurvePoint(x: $0.0 / 255, y: $0.1 / 255) }
-            if !points.isIdentityCurve { params[.toneCurve] = .curve(points) }
+            let points = collector.toneCurve.compactMap { rawX, rawY -> CurvePoint? in
+                guard rawX.isFinite, rawY.isFinite else { return nil }
+                return CurvePoint(x: min(max(rawX / 255, 0), 1), y: min(max(rawY / 255, 0), 1))
+            }
+            if !points.isEmpty, !points.isIdentityCurve { params[.toneCurve] = .curve(points) }
         }
 
         var unmapped: [String] = []
@@ -160,7 +170,7 @@ public enum XMPImporter {
             } else if elementName.hasPrefix("crs:"), !value.isEmpty {
                 settings[String(elementName.dropFirst(4))] = value
             }
-            stack.removeLast()
+            if !stack.isEmpty { stack.removeLast() }
             text = ""
         }
     }

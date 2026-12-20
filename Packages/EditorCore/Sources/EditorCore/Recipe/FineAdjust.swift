@@ -139,7 +139,7 @@ public struct WheelPolar: Sendable, Equatable {
 
     public init(hue: Double, strength: Double) {
         self.hue = WheelPolar.wrap(hue)
-        self.strength = min(max(strength, 0), 1)
+        self.strength = strength.isFinite ? min(max(strength, 0), 1) : 0
     }
 
     /// Reads a point. A neutral point has no hue of its own, so it takes
@@ -172,12 +172,15 @@ public struct WheelPolar: Sendable, Equatable {
     public func with(strength: Double) -> WheelPolar { WheelPolar(hue: hue, strength: strength) }
 
     public static func wrap(_ hue: Double) -> Double {
+        guard hue.isFinite else { return 0 }
         let h = hue.truncatingRemainder(dividingBy: 360)
         return h < 0 ? h + 360 : h
     }
 
     public static func clampedToDisc(x: Double, y: Double) -> (x: Double, y: Double) {
+        guard x.isFinite, y.isFinite else { return (0, 0) }
         let length = hypot(x, y)
+        guard length.isFinite else { return (0, 0) }
         return length > 1 ? (x / length, y / length) : (x, y)
     }
 }

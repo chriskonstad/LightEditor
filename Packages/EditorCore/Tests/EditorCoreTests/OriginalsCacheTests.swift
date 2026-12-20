@@ -611,4 +611,26 @@ final class Staged: @unchecked Sendable {
             return
         }
     }
+
+    @Test func draftBaselineDistinguishesUnreadableEditsAndDropsStaleDrafts() {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "drafts-unreadable-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let drafts = RecipeDrafts(directory: dir)
+        var original = Recipe(decoder: .none)
+        original.setScalar(.exposure, 0.5, at: testClock.now())
+        var unsaved = original
+        unsaved.setScalar(.exposure, 1.5, at: testClock.now())
+
+        let oursBaseline = DraftBaseline.of(.ours(original))
+        let unreadableBaseline = DraftBaseline.of(.unreadable("damaged"))
+        #expect(oursBaseline != unreadableBaseline)
+        #expect(unreadableBaseline != .none)
+
+        // A draft saved against .ours is dropped when the stored edit becomes .unreadable.
+        drafts.save(unsaved, for: "asset-1", baseline: oursBaseline)
+        #expect(drafts.load(for: "asset-1", matching: unreadableBaseline) == nil)
+
+        // A draft explicitly saved during an .unreadable session matches and reloads.
+        drafts.save(unsaved, for: "asset-1", baseline: unreadableBaseline)
+        #expect(drafts.load(for: "asset-1", matching: unreadableBaseline)?.scalar(.exposure) == 1.5)
+    }
 }

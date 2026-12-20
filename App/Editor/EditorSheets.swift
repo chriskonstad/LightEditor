@@ -23,28 +23,32 @@ struct CropTools: View {
             Text("Drag the four corners onto something that should be rectangular, like a building, a sign or a painting. Perspective straightens without cutting — crop afterward in Crop & Rotate if you like.")
                 .font(.caption).foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Button("Remove Corners") {
-                    model.set(.perspectiveCorners, nil)
-                    model.editingCorners = false
-                }
-                .disabled(model.perspectiveCorners == nil)
-                .accessibilityIdentifier("corners.remove")
-                Spacer()
-                Button("Apply") {
-                    // Untouched handles still mean the starting shape (uncropped).
-                    if var existing = model.perspectiveCorners {
-                        if existing.crop {
-                            existing.crop = false
-                            model.set(.perspectiveCorners, .quad(existing))
-                        }
-                    } else {
-                        model.set(.perspectiveCorners, .quad(CornersOverlay.startingQuad))
+            let remove = Button("Remove Corners") {
+                model.set(.perspectiveCorners, nil)
+                model.editingCorners = false
+            }
+            .disabled(model.perspectiveCorners == nil)
+            .accessibilityIdentifier("corners.remove")
+            let apply = Button("Apply") {
+                // Untouched handles still mean the starting shape (uncropped).
+                if var existing = model.perspectiveCorners {
+                    if existing.crop {
+                        existing.crop = false
+                        model.set(.perspectiveCorners, .quad(existing))
                     }
-                    model.editingCorners = false
+                } else {
+                    model.set(.perspectiveCorners, .quad(CornersOverlay.startingQuad))
                 }
-                .buttonStyle(AccentButtonStyle())
-                .accessibilityIdentifier("corners.apply")
+                model.editingCorners = false
+            }
+            .buttonStyle(AccentButtonStyle())
+            .accessibilityIdentifier("corners.apply")
+            ViewThatFits(in: .horizontal) {
+                HStack { remove.fixedSize(); Spacer(minLength: 8); apply.fixedSize() }
+                VStack(alignment: .trailing, spacing: 6) {
+                    HStack { remove; Spacer() }
+                    apply
+                }
             }
         }
     }
@@ -84,32 +88,41 @@ struct CropTools: View {
                         }
                     }
                     VStack(alignment: .leading, spacing: 0) {
-                        HStack(spacing: 8) {
-                            Text("Straighten").foregroundStyle(Theme.textPrimary)
-                            if let method = model.crop.auto?.method {
-                                Text("Auto · \(method.displayName)")
-                                    .font(.caption.weight(.medium))
-                                    .padding(.horizontal, 6).padding(.vertical, 2)
-                                    .background(Theme.accent.opacity(0.18), in: Capsule())
-                                    .foregroundStyle(Theme.accent)
-                                    .accessibilityIdentifier("straighten.method")
+                        let autoButton = Button {
+                            model.autoStraighten()
+                        } label: {
+                            if model.isLeveling {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Label("Auto", systemImage: "level")
                             }
-                            Spacer()
-                            Button {
-                                model.autoStraighten()
-                            } label: {
-                                if model.isLeveling {
-                                    ProgressView().controlSize(.small)
-                                } else {
-                                    Label("Auto", systemImage: "level")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .fixedSize()
+                        .disabled(model.isLeveling)
+                        .accessibilityHint("Levels the photo from the camera's level, or Apple's horizon detection")
+                        .accessibilityIdentifier("straighten.auto")
+                        let angle = Text(String(format: "%.1f°", model.crop.angle)).valueStyle().fixedSize()
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) {
+                                Text("Straighten").foregroundStyle(Theme.textPrimary).fixedSize()
+                                if let method = model.crop.auto?.method { straightenBadge(method.displayName) }
+                                Spacer(minLength: 4)
+                                autoButton
+                                angle
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 8) {
+                                    Text("Straighten").foregroundStyle(Theme.textPrimary)
+                                    Spacer(minLength: 4)
+                                    angle
+                                }
+                                HStack(spacing: 8) {
+                                    if let method = model.crop.auto?.method { straightenBadge(method.displayName) }
+                                    autoButton
                                 }
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .disabled(model.isLeveling)
-                            .accessibilityHint("Levels the photo from the camera's level, or Apple's horizon detection")
-                            .accessibilityIdentifier("straighten.auto")
-                            Text(String(format: "%.1f°", model.crop.angle)).valueStyle()
                         }
                         .font(.subheadline)
                         FineSlider(
@@ -136,7 +149,7 @@ struct CropTools: View {
                     ParamSlider(model: model, key: .perspectiveHorizontal, label: "Horizontal perspective")
                     ParamSlider(model: model, key: .perspectiveStretchHorizontal, label: "Horizontal stretch")
                     ParamSlider(model: model, key: .perspectiveStretchVertical, label: "Vertical stretch")
-                    HStack {
+                    let cornersTitle = HStack(spacing: 6) {
                         Text("Four corners").foregroundStyle(model.perspectiveCorners != nil ? Theme.textPrimary : Theme.textSecondary)
                         if model.perspectiveCorners != nil {
                             Text("On").font(.caption.weight(.medium))
@@ -144,26 +157,31 @@ struct CropTools: View {
                                 .background(Theme.accent.opacity(0.18), in: Capsule())
                                 .foregroundStyle(Theme.accent)
                         }
-                        Spacer()
-                        Button(model.perspectiveCorners == nil ? "Set Corners…" : "Edit Corners…") { model.editingCorners = true }
-                            .buttonStyle(.bordered)
-                            .controlSize(.large)
-                            .accessibilityHint("Drag four corners onto a rectangle in the photo to correct its perspective without cropping")
-                            .accessibilityIdentifier("corners.edit")
+                    }
+                    let cornersButton = Button(model.perspectiveCorners == nil ? "Set Corners…" : "Edit Corners…") { model.editingCorners = true }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                        .accessibilityHint("Drag four corners onto a rectangle in the photo to correct its perspective without cropping")
+                        .accessibilityIdentifier("corners.edit")
+                    ViewThatFits(in: .horizontal) {
+                        HStack { cornersTitle.fixedSize(); Spacer(minLength: 4); cornersButton.fixedSize() }
+                        VStack(alignment: .leading, spacing: 6) { cornersTitle; cornersButton }
                     }
                     .font(.subheadline)
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            HStack {
-                Button("Reset") {
-                    model.reset(group: .crop)
-                }
+            let reset = Button("Reset") { model.reset(group: .crop) }
                 .disabled(!model.hasEdits(.crop))
-                Spacer()
-                Button("Done", action: onDone)
-                    .buttonStyle(AccentButtonStyle())
-                    .accessibilityIdentifier("crop.done")
+            let done = Button("Done", action: onDone)
+                .buttonStyle(AccentButtonStyle())
+                .accessibilityIdentifier("crop.done")
+            ViewThatFits(in: .horizontal) {
+                HStack { reset.fixedSize(); Spacer(minLength: 8); done.fixedSize() }
+                VStack(alignment: .trailing, spacing: 6) {
+                    HStack { reset; Spacer() }
+                    done
+                }
             }
         }
         .alert("Custom aspect ratio", isPresented: $customizing) {
@@ -184,6 +202,16 @@ struct CropTools: View {
         } message: {
             Text("Width and height, e.g. 65 and 24.")
         }
+    }
+
+    private func straightenBadge(_ method: String) -> some View {
+        Text("Auto · \(method)")
+            .font(.caption.weight(.medium))
+            .fixedSize()
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(Theme.accent.opacity(0.18), in: Capsule())
+            .foregroundStyle(Theme.accent)
+            .accessibilityIdentifier("straighten.method")
     }
 
     /// The current aspect when it isn't one of the presets or the original.

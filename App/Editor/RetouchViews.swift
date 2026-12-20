@@ -57,15 +57,18 @@ struct RetouchTools: View {
                             .accessibilityIdentifier("retouch.delete")
                     }
                     if spot.kind == .remove {
-                        HStack {
-                            engineMenu(title: "Filled with", selection: spot.engine) { model.setSpotEngine(spot.id, $0) }
-                            if spot.engine == .diffusion {
-                                Spacer()
-                                Button("Try another", systemImage: "arrow.trianglehead.2.clockwise") { model.tryAnotherFill(spot.id) }
-                                    .font(.subheadline)
-                                    .disabled(model.inpainting.contains(spot.id))
-                                    .accessibilityIdentifier("retouch.tryAnother")
+                        let engine = engineMenu(title: "Filled with", selection: spot.engine) { model.setSpotEngine(spot.id, $0) }
+                        if spot.engine == .diffusion {
+                            let tryAnother = Button("Try another", systemImage: "arrow.trianglehead.2.clockwise") { model.tryAnotherFill(spot.id) }
+                                .font(.subheadline)
+                                .disabled(model.inpainting.contains(spot.id))
+                                .accessibilityIdentifier("retouch.tryAnother")
+                            ViewThatFits(in: .horizontal) {
+                                HStack { engine.fixedSize(); Spacer(minLength: 4); tryAnother.fixedSize() }
+                                VStack(alignment: .leading, spacing: 4) { engine; tryAnother }
                             }
+                        } else {
+                            engine
                         }
                     }
                     if let status = model.spotStatus(spot) {
@@ -79,19 +82,29 @@ struct RetouchTools: View {
                 .font(.subheadline)
             }
 
-            HStack {
-                Toggle("Show spots", isOn: $model.showSpots)
-                    .toggleStyle(.button)
-                    .font(.subheadline)
-                Text("\(model.retouches.count) spot\(model.retouches.count == 1 ? "" : "s")")
-                    .font(.caption)
-                    .foregroundStyle(Theme.textSecondary)
-                Spacer()
-                Button("Clear all") { model.clearRetouches() }
-                    .disabled(model.retouches.isEmpty)
-                Button("Done", action: onDone)
-                    .buttonStyle(AccentButtonStyle())
-                    .accessibilityIdentifier("retouch.done")
+            let showSpots = Toggle("Show spots", isOn: $model.showSpots)
+                .toggleStyle(.button)
+                .font(.subheadline)
+            let spotCount = Text("\(model.retouches.count) spot\(model.retouches.count == 1 ? "" : "s")")
+                .font(.caption)
+                .foregroundStyle(Theme.textSecondary)
+            let clearAll = Button("Clear all") { model.clearRetouches() }
+                .disabled(model.retouches.isEmpty)
+            let done = Button("Done", action: onDone)
+                .buttonStyle(AccentButtonStyle())
+                .accessibilityIdentifier("retouch.done")
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    showSpots.fixedSize()
+                    spotCount.fixedSize()
+                    Spacer(minLength: 4)
+                    clearAll.fixedSize()
+                    done.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack { showSpots; spotCount; Spacer(minLength: 0) }
+                    HStack { clearAll; Spacer(minLength: 8); done }
+                }
             }
         }
         .sheet(isPresented: Binding(get: { pendingDiffusion != nil }, set: { if !$0 { pendingDiffusion = nil } })) {

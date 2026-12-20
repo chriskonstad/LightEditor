@@ -185,28 +185,37 @@ struct PhotoCanvas: View {
             if model.app.remote.reconnecting, let host = model.app.remote.connectedHost {
                 Label("Reconnecting to \(host) · edits are kept", systemImage: "arrow.triangle.2.circlepath")
                     .font(.caption2.weight(.medium))
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(.black.opacity(0.6), in: Capsule())
                     .foregroundStyle(Theme.textPrimary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .padding(10)
+                    .padding(.trailing, 118)
                     .accessibilityIdentifier("reconnectingBadge")
             }
 
             if !model.badge.isEmpty {
                 Text(model.badge)
                     .font(.caption2.weight(.medium))
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(.black.opacity(0.5), in: Capsule())
                     .foregroundStyle(Theme.textPrimary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                     .padding(10)
+                    .padding(.trailing, Theme.minTouch + 20)
                     .accessibilityIdentifier("decoderBadge")
             }
 
             // Tap for the split before/after; press and hold to see the whole photo before.
             Image(systemName: "square.split.2x1")
                 .font(.body.weight(.medium))
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .frame(width: Theme.minTouch, height: Theme.minTouch)
                 .background(model.splitView || model.compare ? Theme.accent : .black.opacity(0.5), in: Circle())
                 .foregroundStyle(model.splitView || model.compare ? Theme.onAccent : Theme.textPrimary)

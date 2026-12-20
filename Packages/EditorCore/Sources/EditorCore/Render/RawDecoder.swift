@@ -244,8 +244,15 @@ public actor RawDecoder {
             return (output, resolved)
         }
 
-        let info = try bitmapInfo(source)
-        guard var image = CIImage(contentsOf: source.url, options: [.applyOrientationProperty: true]) else {
+        let (info, pageIndex) = try bitmapInfoWithIndex(source)
+        var loaded: CIImage?
+        if pageIndex == 0 {
+            loaded = CIImage(contentsOf: source.url, options: [.applyOrientationProperty: true])
+        }
+        if loaded == nil {
+            loaded = Self.decodeBitmapWithImageIO(source.url, index: pageIndex, longEdge: longEdge)
+        }
+        guard var image = loaded else {
             throw Self.unreadable(source.url, pixels: true)
         }
         if let longEdge {
@@ -327,21 +334,79 @@ public actor RawDecoder {
     }
 
     private func bitmapInfo(_ source: PhotoSource) throws -> SourceInfo {
+        try bitmapInfoWithIndex(source).info
+    }
+
+    private func bitmapInfoWithIndex(_ source: PhotoSource) throws -> (info: SourceInfo, index: Int) {
         guard let imageSource = CGImageSourceCreateWithURL(source.url as CFURL, nil),
-              let properties = CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil) as? [CFString: Any]
+              let bestIndex = Self.bestImageIndex(in: imageSource),
+              let properties = CGImageSourceCopyPropertiesAtIndex(imageSource, bestIndex, nil) as? [CFString: Any]
         else { throw Self.unreadable(source.url, pixels: false) }
         var width = properties[kCGImagePropertyPixelWidth] as? Double ?? 0
         var height = properties[kCGImagePropertyPixelHeight] as? Double ?? 0
         if let orientation = properties[kCGImagePropertyOrientation] as? Int, (5...8).contains(orientation) { swap(&width, &height) }
-        return SourceInfo(
+        let primaryProperties = bestIndex == 0
+            ? properties
+            : (CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil) as? [CFString: Any])
+        let cameraModel = Self.cameraModel(in: properties) ?? primaryProperties.flatMap(Self.cameraModel(in:))
+        let filmSimulation = FilmSimulations.detect(in: properties) ?? primaryProperties.flatMap(FilmSimulations.detect(in:))
+        let info = SourceInfo(
             isRAW: false,
-            cameraModel: Self.cameraModel(source.url),
+            cameraModel: cameraModel,
             nativeSize: CGSize(width: width, height: height),
             decoderVersion: DecoderPin.none.version,
             supportedDecoderVersions: [],
             defaults: .generic,
-            filmSimulation: FilmSimulations.detect(in: properties)
+            filmSimulation: filmSimulation
         )
+        return (info, bestIndex)
+    }
+
+    /// Picks the page with the largest pixel area in a multi-page image (such as a
+    /// TIFF whose first page is a small preview thumbnail).
+    static func bestImageIndex(in source: CGImageSource) -> Int? {
+        let count = CGImageSourceGetCount(source)
+        guard count > 0 else { return nil }
+        var bestIndex: Int?
+        var bestArea: Double = 0
+        for index in 0..<count {
+            guard let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
+                  let width = properties[kCGImagePropertyPixelWidth] as? Double,
+                  let height = properties[kCGImagePropertyPixelHeight] as? Double,
+                  width > 0, height > 0
+            else { continue }
+            let area = width * height
+            if area > bestArea {
+                bestArea = area
+                bestIndex = index
+            }
+        }
+        return bestIndex
+    }
+
+    /// Decodes a specific page of a non-RAW image through ImageIO, keeping full bit
+    /// depth when possible and applying its EXIF orientation.
+    private static func decodeBitmapWithImageIO(_ url: URL, index: Int, longEdge: Int?) -> CIImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        if let cgImage = CGImageSourceCreateImageAtIndex(source, index, [kCGImageSourceShouldCache: false] as CFDictionary) {
+            var image = CIImage(cgImage: cgImage)
+            if let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
+               let orientation = properties[kCGImagePropertyOrientation] as? Int32, orientation != 1 {
+                image = image.oriented(forExifOrientation: orientation)
+            }
+            return image
+        }
+        if let longEdge {
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: longEdge,
+            ]
+            if let thumb = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary) {
+                return CIImage(cgImage: thumb)
+            }
+        }
+        return nil
     }
 
     /// The error for a file that can't be read, logged with what's wrong with it.
@@ -360,9 +425,11 @@ public actor RawDecoder {
     }
 
     static func cameraModel(_ url: URL) -> String? {
-        guard let properties = properties(url),
-              let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
-        else { return nil }
+        properties(url).flatMap(cameraModel(in:))
+    }
+
+    private static func cameraModel(in properties: [CFString: Any]) -> String? {
+        guard let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any] else { return nil }
         return (tiff[kCGImagePropertyTIFFModel] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

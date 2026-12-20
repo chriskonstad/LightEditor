@@ -84,7 +84,7 @@ public final class FolderLibrary: PhotoLibrary, @unchecked Sendable {
 
     public func storedEdit(for asset: PhotoAsset) async -> StoredEdit {
         guard let data = try? Data(contentsOf: recipeURL(asset.id)) else { return .none }
-        return (try? .ours(RecipeCodec.decode(data))) ?? .foreign("unreadable recipe")
+        return StoredEdit.decodeRecipeData(data)
     }
 
     public func save(_ session: EditingSession, recipe: Recipe, rendered: Data, format: ExportFormat) async throws {

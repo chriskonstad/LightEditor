@@ -267,8 +267,12 @@ final class EditorModel: Identifiable {
             render()
         }
         // 2. The original, downloading from iCloud if needed.
+        let useFallback = openAttempt >= 2
+        let fallbackError = primaryOpenError
         let task = app.jobs.run("Loading original") { reporter in
-            try await library.beginEditing(asset) { reporter.progress($0, detail: "Downloading from iCloud") }
+            try await Self.loadSession(from: library, asset: asset, useFallback: useFallback, fallbackError: fallbackError) {
+                reporter.progress($0, detail: "Downloading from iCloud")
+            }
         }
         do {
             let session = try await task.value
@@ -289,11 +293,13 @@ final class EditorModel: Identifiable {
                 savedParams = stored.params
             case .foreign(let identifier):
                 foreignEdit = "Edited in \(Self.appName(identifier)). Editing starts from the original, and saving replaces those edits."
+            case .unreadable(let reason):
+                foreignEdit = Self.unreadableEditNotice(reason)
             case .none:
                 break
             }
             // Edits that never reached the library, e.g. after a crash.
-            if let draft = RecipeDrafts.shared.load(for: asset.id), draft.params != start.params {
+            if Self.canRestoreDraft(for: session.stored), let draft = RecipeDrafts.shared.load(for: asset.id), draft.params != start.params {
                 start = draft
                 app.showToast("Restored unsaved edits")
             }
@@ -310,22 +316,109 @@ final class EditorModel: Identifiable {
         } catch {
             if await refetchUnreadableOriginal(after: error) { return }
             Log.editor.error("Couldn't open the photo: \(String(describing: error), privacy: .public)")
-            phase = .failed(error.localizedDescription)
+            failOpen(error)
         }
     }
 
-    /// Whether the original has been fetched again from the library this session.
-    private var refetchedOriginal = false
+    /// How many recovery opens have been attempted this session:
+    /// 0 = initial open, 1 = refetched primary copy, 2 = library image-data fallback.
+    private var openAttempt = 0
+    private var primaryOpenError: (any Error)?
+    private var retryTask: Task<Void, Never>?
 
-    /// Issue #3: a local copy of the original that won't decode is thrown away and
-    /// the photo opened again, once, which fetches a fresh copy from the library.
-    /// Returns whether it did.
+    var isFailed: Bool {
+        if case .failed = phase { return true }
+        return false
+    }
+
+    var isOpening: Bool {
+        if case .opening = phase { return true }
+        return false
+    }
+
+    /// Issue #3: if a local copy of the original won't decode, first throw it away
+    /// and fetch a fresh primary copy; if that still won't decode, try the library's
+    /// secondary route (`beginEditingWithFallback`). Returns whether recovery ran.
     private func refetchUnreadableOriginal(after error: any Error) async -> Bool {
-        guard case DecodeError.unreadable = error, !refetchedOriginal, session?.original.isRemote != true else { return false }
-        refetchedOriginal = true
-        await app.library.discardLocalCopy(of: asset)
-        await open()
+        guard Self.isUnreadableOriginal(error), session?.original.isRemote != true else { return false }
+        if openAttempt == 0 {
+            openAttempt = 1
+            await app.library.discardLocalCopy(of: asset)
+            await open()
+            return true
+        }
+        if openAttempt == 1, app.library.supportsEditingFallback {
+            openAttempt = 2
+            primaryOpenError = error
+            await app.library.discardLocalCopy(of: asset)
+            await open()
+            return true
+        }
+        return false
+    }
+
+    private static func isUnreadableOriginal(_ error: any Error) -> Bool {
+        switch error {
+        case DecodeError.unreadable, DecodeError.renderFailed: true
+        default: false
+        }
+    }
+
+    private nonisolated static func loadSession(
+        from library: any PhotoLibrary,
+        asset: PhotoAsset,
+        useFallback: Bool,
+        fallbackError: (any Error)?,
+        progress: @escaping @Sendable (Double) -> Void
+    ) async throws -> EditingSession {
+        if useFallback {
+            if let fallback = try await library.beginEditingWithFallback(asset, progress: progress) {
+                return fallback
+            }
+            throw fallbackError ?? LibraryError.noOriginal
+        }
+        return try await library.beginEditing(asset, progress: progress)
+    }
+
+    private static func canRestoreDraft(for stored: StoredEdit) -> Bool {
+        if case .unreadable = stored { return false }
         return true
+    }
+
+    private static func unreadableEditNotice(_ reason: String) -> String {
+        let prefix = reason.isEmpty ? "The saved edit couldn't be read." : reason
+        return "\(prefix) Showing the original — leaving keeps your saved edit, and new edits replace it."
+    }
+
+    private func failOpen(_ error: any Error) {
+        session = nil
+        placeholder = nil
+        renderer.image = nil
+        phase = .failed(error.localizedDescription)
+    }
+
+    /// Clears stale state and local copies, then tries opening the photo again.
+    func retryOpen() {
+        retryTask?.cancel()
+        decodeTask?.cancel()
+        openAttempt = 0
+        primaryOpenError = nil
+        session = nil
+        info = nil
+        base = nil
+        baseRawStage = nil
+        placeholder = nil
+        renderer.image = nil
+        savedParams = [:]
+        foreignEdit = nil
+        isRedecoding = false
+        phase = .opening("Opening…")
+        retryTask = Task { [weak self] in
+            guard let self else { return }
+            await self.app.library.discardLocalCopy(of: self.asset)
+            guard !Task.isCancelled else { return }
+            await self.open()
+        }
     }
 
     private static func embeddedPreview(_ url: URL) async -> SendableImage? {
@@ -384,7 +477,7 @@ final class EditorModel: Identifiable {
                 guard let self else { return }
                 if initial, await self.refetchUnreadableOriginal(after: error) { return }
                 Log.editor.error("Decode failed: \(String(describing: error), privacy: .public)")
-                self.phase = .failed(error.localizedDescription)
+                self.failOpen(error)
                 self.isRedecoding = false
             }
         }
@@ -1405,6 +1498,7 @@ final class EditorModel: Identifiable {
     }
 
     func close() {
+        retryTask?.cancel()
         decodeTask?.cancel()
         redecodeDebounce?.cancel()
         proxyTask?.cancel()

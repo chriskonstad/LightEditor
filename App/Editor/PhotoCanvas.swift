@@ -70,6 +70,7 @@ struct PhotoCanvas: View {
             ZStack {
                 background.color
                 MetalPreview(renderer: model.renderer, background: background)
+                    .opacity(model.isFailed ? 0 : 1)
                     .accessibilityLabel("Photo")
                     .accessibilityIdentifier("photoCanvas")
 
@@ -99,7 +100,7 @@ struct PhotoCanvas: View {
                     WatermarkOverlay(model: model, viewSize: proxy.size)
                 }
 
-                if showOverlays && !model.fullScreen {
+                if showOverlays && !model.fullScreen && !model.isFailed {
                     overlays
                 }
 
@@ -132,7 +133,17 @@ struct PhotoCanvas: View {
                 }
 
                 if case .failed(let message) = model.phase {
-                    ContentUnavailableView("Couldn't open photo", systemImage: "exclamationmark.triangle", description: Text(message))
+                    background.color
+                    ContentUnavailableView {
+                        Label("Couldn't open photo", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(message)
+                    } actions: {
+                        Button("Try Again") { model.retryOpen() }
+                            .buttonStyle(AccentButtonStyle())
+                            .accessibilityIdentifier("editor.retry")
+                    }
+                    .accessibilityIdentifier("editor.failed")
                 }
             }
             .contentShape(Rectangle())
@@ -269,7 +280,7 @@ struct PhotoCanvas: View {
         #if os(iOS)
         PhotoCanvasTouchLayer(
             allowsSingleTap: allowsPhotoTapAndHold,
-            allowsDoubleTap: !model.isRetouching && !model.maskToolTakesTouches,
+            allowsDoubleTap: !model.isFailed && !model.isRetouching && !model.maskToolTakesTouches,
             allowsLongPress: allowsPhotoTapAndHold,
             onSingleTap: { toggleFullScreen() },
             onDoubleTap: { toggleZoom() },

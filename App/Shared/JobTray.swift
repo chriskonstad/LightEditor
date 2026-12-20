@@ -31,6 +31,8 @@ struct JobTrayPill: View {
                 .padding(.horizontal, 10)
                 .frame(minHeight: 28)
                 .background(Theme.panelRaised, in: Capsule())
+                .lineLimit(1)
+                .fixedSize()
             }
             .buttonStyle(.plain)
             .accessibilityLabel(count > 0 ? (photos > 0 ? "\(photos) photos left to process" : "\(count) jobs running") : "Jobs")

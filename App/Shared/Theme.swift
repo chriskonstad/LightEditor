@@ -37,17 +37,92 @@ extension View {
 }
 
 struct AccentButtonStyle: ButtonStyle {
+    var horizontalPadding: CGFloat = 16
+    var minWidth: CGFloat = Theme.minTouch
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.semibold))
             .foregroundStyle(Theme.onAccent)
-            .padding(.horizontal, 16)
-            .frame(minHeight: Theme.minTouch)
+            .padding(.horizontal, horizontalPadding)
+            .frame(minWidth: minWidth, minHeight: Theme.minTouch)
             .background(Theme.accent.opacity(configuration.isPressed ? 0.8 : 1), in: Capsule())
     }
 }
 
+#if os(iOS)
+/// Compact editor chrome button (iPhone/iPad top and bottom bars): borderless normally,
+/// and draws a compact shape inside its 44 pt touch target when Accessibility › Button
+/// Shapes is on, instead of letting the system style pad a 44 pt label into a ~68 pt
+/// circle that overflows narrow screens.
+struct ChromeButtonStyle: ButtonStyle {
+    var accented = false
+    var shapePadding: EdgeInsets = EdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 6)
+    var cornerRadius: CGFloat? = nil
+    @Environment(\.accessibilityShowButtonShapes) private var showButtonShapes
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .chromeButtonShape(
+                visible: showButtonShapes,
+                accented: accented,
+                pressed: configuration.isPressed,
+                padding: shapePadding,
+                cornerRadius: cornerRadius
+            )
+            .foregroundStyle(accented ? Theme.accent : Theme.textPrimary)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.65 : 1) : 0.35)
+    }
+}
+#endif
+
 extension View {
+    #if os(iOS)
+    /// Draws a compact Button Shapes background inside an iOS chrome button or menu
+    /// label when Accessibility › Button Shapes is on, keeping it within its touch target.
+    @ViewBuilder
+    func chromeButtonShape(
+        visible: Bool,
+        accented: Bool = false,
+        pressed: Bool = false,
+        padding: EdgeInsets = EdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 6),
+        cornerRadius: CGFloat? = nil
+    ) -> some View {
+        if visible {
+            let fill = (accented ? Theme.accent : Color.white).opacity(pressed ? 0.24 : 0.16)
+            if let cornerRadius {
+                self.background(
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(fill)
+                        .padding(padding)
+                )
+            } else {
+                self.background(
+                    Capsule()
+                        .fill(fill)
+                        .padding(padding)
+                )
+            }
+        } else {
+            self
+        }
+    }
+    #endif
+
+    /// Shows the system Large Content Viewer when held at accessibility text sizes
+    /// on iOS, for compact bar icons that stay 44 pt instead of growing past the bar.
+    @ViewBuilder
+    func chromeLargeContentViewer(_ title: String, systemImage: String) -> some View {
+        #if os(iOS)
+        self.accessibilityShowsLargeContentViewer {
+            Label(title, systemImage: systemImage)
+        }
+        #else
+        self
+        #endif
+    }
+
     /// At least a 44 pt square to touch (Theme.minTouch), whatever the visible size.
     /// Put it inside a button's label: a frame outside the button doesn't grow its
     /// hit area. `layoutHeight` keeps the view's layout height (e.g. a caption-sized

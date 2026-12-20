@@ -67,7 +67,7 @@ Every editing slider and color wheel behaves the same way:
 
 From top to bottom:
 
-1. **Top bar.** Back ("Library") on the left; the filename in the middle, or the re-decode status while one is running; a More menu on the right.
+1. **Top bar.** Back ("Library", dropping to a chevron when space is tight) on the left; the filename in the middle, or the re-decode status while one is running; Undo, Redo and the More menu on the right.
 2. **Photo** (about 40% of the height). Overlays: a histogram (top right), the camera and decoder badge "A7R V · RAW 9" (bottom left), and the compare toggle (bottom right).
 3. **Progress line.** 2 pt, visible only during a re-decode.
 4. **Tab picker:** Presets · Light · Color · Effects · Detail · Masks · Finish. Presets come first because they set the sliders in the other tabs, which stay adjustable afterwards (imported .cube LUTs set the Film LUT and its amount instead). The tabs and their sections follow Lightroom's order, which is also roughly the order edits are applied in (see "Grade order" in DESIGN.md). Tab order doesn't change the result: the pipeline order is fixed, whichever control was touched first. The editor opens on Light. Where the names don't fit (the iPhone, and the iPad and Mac inspector) it shows icons, with the current tab's name underneath.
@@ -118,7 +118,7 @@ From top to bottom:
      - My presets, plus "Import…". Saving a preset ("New preset") takes the look only: never Crop, Detail, the saved image size, or the border and watermark.
 
      There is also an Amount slider. When a Fuji photo records the film simulation it was shot with, a "Shot as Classic Chrome · Apply" banner tops the tab, and that tile carries a camera badge. Below it, for any RAW on this device, "Match camera JPEG" fits the Light, Color and grading sliders to the camera's own JPEG (a job in the tray, with a spinner on the row while it runs) and applies the result like a preset, "Camera JPEG match", with the Amount slider.
-6. **Bottom bar:** Copy edits · Crop · Undo · Export (accent).
+6. **Bottom bar:** Copy edits · Crop · Retouch · Export (accent), shortening labels or dropping to icons on narrow widths and large text so nothing overflows. Undo and Redo sit together in the top bar on iPhone (and stay together in the bottom bar on the iPad stacked editor).
 
 **Retouch mode** (the Retouch button in the bottom bar or view bar) keeps the zoom (see "Zoom"). One finger paints (a tap on a spot selects it); two fingers pinch to zoom and drag to pan, and a second finger cancels a stroke in progress. The brush stays the same size on screen, so zooming in paints finer. It replaces the tabs with:
 - a Remove · Heal · Clone picker and a hint;

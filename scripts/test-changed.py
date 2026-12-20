@@ -76,7 +76,11 @@ RULES = [
     # boots a simulator: EditorCore has unit tests of its own, run without one.
     (["App/Editor/**", "App/Library/**", "App/Shared/**", "App/LightEditorApp.swift", "App/Resources/Assets.xcassets/**"],
      "ui", SCREEN_AUDIT),
-    (["App/Editor/FinishPanel.swift", "App/Editor/WatermarkOverlay.swift", "App/Editor/LastUsedFinishing.swift"],
+    (["App/Editor/EditorScreens.swift", "App/Editor/EditorSheets.swift", "App/Editor/RetouchViews.swift",
+      "App/Editor/MasksPanel.swift", "App/Editor/FinishPanel.swift", "App/Shared/Theme.swift",
+      "UITests/ScreenAuditTests.swift"],
+     "ui", "iPhone 12 Pro|ScreenAuditTests/testEditorWithButtonShapes"),
+    (["App/Editor/EditorScreens.swift", "App/Editor/FinishPanel.swift", "App/Editor/WatermarkOverlay.swift", "App/Editor/LastUsedFinishing.swift"],
      "ui", "EditorBehaviorTests"),
     (["App/Library/**", "App/Editor/EditorSheets.swift", "App/Editor/SavedImageSheet.swift", "App/Editor/EditorModel.swift",
       "App/Shared/AppModel.swift"],

@@ -35,6 +35,7 @@ extension FocusedValues {
 
 // MARK: - iPhone
 
+#if os(iOS)
 /// The compact editor: photo on top, tabs below, actions along the bottom.
 struct CompactEditorView: View {
     @Bindable var model: EditorModel
@@ -42,6 +43,7 @@ struct CompactEditorView: View {
     /// photo, and tools kept to a readable width.
     var roomy = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityShowButtonShapes) private var showButtonShapes
 
     private var photoFraction: CGFloat {
         if model.isCropping || model.isRetouching { return roomy ? 0.6 : 0.55 }
@@ -83,9 +85,13 @@ struct CompactEditorView: View {
                             if let notice = model.foreignEdit {
                                 Label(notice, systemImage: "exclamationmark.triangle")
                                     .font(.footnote).foregroundStyle(Theme.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(10)
                                     .background(Theme.panelRaised, in: RoundedRectangle(cornerRadius: 8))
                                     .padding([.horizontal, .top])
+                                    .frame(maxWidth: roomy ? 680 : .infinity)
+                                    .frame(maxWidth: .infinity)
                                     .accessibilityIdentifier("editNotice")
                             }
                             EditorPanel(model: model, tab: model.tab)
@@ -98,6 +104,9 @@ struct CompactEditorView: View {
                         bottomBar
                     }
                 }
+                // Keep the editor column strictly within the viewport width so no child
+                // can ever expand the stack and shift sibling bars or the canvas off screen.
+                .frame(width: proxy.size.width, height: proxy.size.height)
             }
         }
         .background(Theme.ground)
@@ -118,71 +127,109 @@ struct CompactEditorView: View {
     }
 
     private var topBar: some View {
-        HStack(spacing: 8) {
-            Button {
-                dismiss()
-            } label: {
-                HStack(spacing: 2) {
-                    Image(systemName: "chevron.left")
+        ViewThatFits(in: .horizontal) {
+            topBarRow(showBackTitle: true, fixedTitle: true)
+            topBarRow(showBackTitle: false, fixedTitle: false)
+        }
+        .padding(.horizontal, roomy ? 16 : 8)
+        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, minHeight: 48)
+        .background(Theme.panel)
+    }
+
+    private func topBarRow(showBackTitle: Bool, fixedTitle: Bool) -> some View {
+        HStack(spacing: 2) {
+            backButton(titled: showBackTitle)
+            Spacer(minLength: 4)
+            titleView(fixed: fixedTitle)
+            Spacer(minLength: 4)
+            topBarTrailing
+        }
+    }
+
+    private func backButton(titled: Bool) -> some View {
+        Button {
+            dismiss()
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "chevron.left")
+                    .font(.body.weight(.semibold))
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                if titled {
                     Text("Library")
-                        .fixedSize(horizontal: roomy, vertical: false)
-                }
-                .frame(minHeight: Theme.minTouch)
-            }
-            .accessibilityIdentifier("editor.back")
-            Spacer()
-            Group {
-                if model.isRedecoding {
-                    Label("Re-decoding RAW \(model.info?.decoderVersion ?? "")", systemImage: "arrow.triangle.2.circlepath")
-                } else if model.phase == .decoding {
-                    Label("Decoding RAW \(model.info?.decoderVersion ?? "")", systemImage: "hourglass")
-                } else {
-                    HStack(spacing: 6) {
-                        Text(model.filename)
-                        PreviewStatusIndicator(model: model)
-                    }
+                        .font(.body)
+                        .lineLimit(1)
+                        .fixedSize()
                 }
             }
-            .font(.subheadline.weight(.medium))
-            .lineLimit(1)
-            .fixedSize(horizontal: roomy, vertical: false)
-            .layoutPriority(1)
-            .foregroundStyle(Theme.textPrimary)
-            .accessibilityIdentifier("editor.title")
-            Spacer()
+            .padding(.horizontal, titled ? 8 : 0)
+            .frame(minWidth: Theme.minTouch, minHeight: Theme.minTouch)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ChromeButtonStyle(
+            accented: true,
+            shapePadding: EdgeInsets(top: 4, leading: titled ? 0 : 4, bottom: 4, trailing: titled ? 0 : 4)
+        ))
+        .fixedSize()
+        .accessibilityLabel("Library")
+        .chromeLargeContentViewer("Library", systemImage: "chevron.left")
+        .accessibilityIdentifier("editor.back")
+    }
+
+    private func titleView(fixed: Bool) -> some View {
+        Group {
+            if model.isRedecoding {
+                Label("Re-decoding RAW \(model.info?.decoderVersion ?? "")", systemImage: "arrow.triangle.2.circlepath")
+            } else if model.phase == .decoding {
+                Label("Decoding RAW \(model.info?.decoderVersion ?? "")", systemImage: "hourglass")
+            } else {
+                HStack(spacing: 6) {
+                    Text(model.filename)
+                    PreviewStatusIndicator(model: model)
+                }
+            }
+        }
+        .font(.subheadline.weight(.medium))
+        .lineLimit(1)
+        .truncationMode(.middle)
+        .minimumScaleFactor(fixed ? 1 : 0.6)
+        .fixedSize(horizontal: fixed, vertical: false)
+        .layoutPriority(1)
+        .foregroundStyle(Theme.textPrimary)
+        .accessibilityIdentifier("editor.title")
+    }
+
+    private var topBarTrailing: some View {
+        HStack(spacing: 0) {
             JobTrayPill(jobs: model.app.jobs)
+                .padding(.trailing, 4)
             if roomy && (model.isCropping || model.isRetouching) {
-                Button { model.undo() } label: {
-                    Image(systemName: "arrow.uturn.backward")
-                        .font(.body)
-                        .frame(width: Theme.minTouch, height: Theme.minTouch)
-                }
-                .disabled(!model.canUndo)
-                .accessibilityLabel("Undo")
-                .accessibilityIdentifier("editor.topUndo")
-                Button { model.redo() } label: {
-                    Image(systemName: "arrow.uturn.forward")
-                        .font(.body)
-                        .frame(width: Theme.minTouch, height: Theme.minTouch)
-                }
-                .disabled(!model.canRedo)
-                .accessibilityLabel("Redo")
-                .accessibilityIdentifier("editor.topRedo")
+                topBarIconButton(systemImage: "arrow.uturn.backward", label: "Undo", id: "editor.topUndo") { model.undo() }
+                    .disabled(!model.canUndo)
+                topBarIconButton(systemImage: "arrow.uturn.forward", label: "Redo", id: "editor.topRedo") { model.redo() }
+                    .disabled(!model.canRedo)
             } else if !roomy {
-                Button { model.redo() } label: {
-                    Image(systemName: "arrow.uturn.forward")
-                        .font(.body)
-                        .frame(width: Theme.minTouch, height: Theme.minTouch)
-                }
-                .disabled(!model.canRedo)
-                .accessibilityLabel("Redo")
-                .accessibilityIdentifier("editor.redo")
+                topBarIconButton(systemImage: "arrow.uturn.backward", label: "Undo", id: "editor.undo") { model.undo() }
+                    .disabled(!model.canUndo)
+                topBarIconButton(systemImage: "arrow.uturn.forward", label: "Redo", id: "editor.redo") { model.redo() }
+                    .disabled(!model.canRedo)
             }
             EditorMoreMenu(model: model, pasting: $model.showPaste)
         }
-        .padding(.horizontal)
-        .frame(height: 48)
-        .background(Theme.panel)
+    }
+
+    private func topBarIconButton(systemImage: String, label: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.body)
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                .frame(width: Theme.minTouch, height: Theme.minTouch)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(ChromeButtonStyle(shapePadding: EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)))
+        .accessibilityLabel(label)
+        .chromeLargeContentViewer(label, systemImage: systemImage)
+        .accessibilityIdentifier(id)
     }
 
     private var tabPicker: some View {
@@ -202,8 +249,11 @@ struct CompactEditorView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 Text(model.tab.title)
                     .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                     .foregroundStyle(Theme.textSecondary)
             }
         }
@@ -213,61 +263,128 @@ struct CompactEditorView: View {
         .accessibilityIdentifier("editor.tabs")
     }
 
+    private enum BottomBarDensity {
+        case full
+        case compactLabels
+        case iconsWithExportLabel
+        case iconsWithExportText
+        case iconsOnly
+    }
+
     private var bottomBar: some View {
-        HStack {
-            bottomButton("Copy edits", systemImage: "doc.on.doc", id: "copy") { model.copyEdits() }
-                .disabled(model.recipe.isIdentity)
-            Spacer()
-            bottomButton("Crop", systemImage: "crop.rotate", id: "crop") {
-                model.isCropping = true
-            }
-            .disabled(model.phase != .ready)
-            Spacer()
-            bottomButton("Retouch", systemImage: "bandage", id: "retouch") {
-                model.isRetouching = true
-            }
-            .disabled(model.phase != .ready)
-            Spacer()
-            bottomButton("Undo", systemImage: "arrow.uturn.backward", id: "undo") { model.undo() }
-                .disabled(!model.canUndo)
-            if roomy {
-                Spacer()
-                bottomButton("Redo", systemImage: "arrow.uturn.forward", id: "redo") { model.redo() }
-                    .disabled(!model.canRedo)
-            }
-            Spacer()
-            Button {
-                model.showExport = true
-            } label: {
-                Label("Export", systemImage: "square.and.arrow.up")
-                    .fixedSize()
-            }
-            .buttonStyle(AccentButtonStyle())
-            .fixedSize()
-            .disabled(model.phase != .ready)
-            .accessibilityIdentifier("editor.export")
+        ViewThatFits(in: .horizontal) {
+            bottomBarContent(density: .full)
+            bottomBarContent(density: .compactLabels)
+            bottomBarContent(density: .iconsWithExportLabel)
+            bottomBarContent(density: .iconsWithExportText)
+            bottomBarContent(density: .iconsOnly)
         }
-        .padding(.horizontal)
+        .padding(.horizontal, roomy ? 16 : 12)
         .padding(.vertical, 6)
         .frame(maxWidth: roomy ? 680 : .infinity)
         .frame(maxWidth: .infinity)
         .background(Theme.panel)
     }
 
-    private func bottomButton(_ title: String, systemImage: String, id: String, action: @escaping () -> Void) -> some View {
+    private func bottomBarContent(density: BottomBarDensity) -> some View {
+        let showTitles = density == .full || density == .compactLabels
+        let copyTitle = density == .compactLabels ? "Copy" : "Copy edits"
+        return HStack(spacing: 4) {
+            bottomButton(copyTitle, accessibilityLabel: "Copy edits", systemImage: "doc.on.doc", id: "copy", showTitle: showTitles) {
+                model.copyEdits()
+            }
+            .disabled(model.recipe.isIdentity)
+            Spacer(minLength: 2)
+            bottomButton("Crop", accessibilityLabel: "Crop", systemImage: "crop.rotate", id: "crop", showTitle: showTitles) {
+                model.isCropping = true
+            }
+            .disabled(model.phase != .ready)
+            Spacer(minLength: 2)
+            bottomButton("Retouch", accessibilityLabel: "Retouch", systemImage: "bandage", id: "retouch", showTitle: showTitles) {
+                model.isRetouching = true
+            }
+            .disabled(model.phase != .ready)
+            if roomy {
+                Spacer(minLength: 2)
+                bottomButton("Undo", accessibilityLabel: "Undo", systemImage: "arrow.uturn.backward", id: "undo", showTitle: showTitles) {
+                    model.undo()
+                }
+                .disabled(!model.canUndo)
+                Spacer(minLength: 2)
+                bottomButton("Redo", accessibilityLabel: "Redo", systemImage: "arrow.uturn.forward", id: "redo", showTitle: showTitles) {
+                    model.redo()
+                }
+                .disabled(!model.canRedo)
+            }
+            Spacer(minLength: 2)
+            exportButton(density: density)
+        }
+    }
+
+    private func exportButton(density: BottomBarDensity) -> some View {
+        let padding: CGFloat = density == .full ? 16 : 12
+        return Button {
+            model.showExport = true
+        } label: {
+            switch density {
+            case .full, .compactLabels, .iconsWithExportLabel:
+                Label("Export", systemImage: "square.and.arrow.up")
+                    .lineLimit(1)
+                    .fixedSize()
+            case .iconsWithExportText:
+                Text("Export")
+                    .lineLimit(1)
+                    .fixedSize()
+            case .iconsOnly:
+                Image(systemName: "square.and.arrow.up")
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            }
+        }
+        .buttonStyle(AccentButtonStyle(horizontalPadding: padding, minWidth: density == .iconsOnly ? 52 : Theme.minTouch))
+        .fixedSize()
+        .disabled(model.phase != .ready)
+        .accessibilityLabel("Export")
+        .chromeLargeContentViewer("Export", systemImage: "square.and.arrow.up")
+        .accessibilityIdentifier("editor.export")
+    }
+
+    private func bottomButton(
+        _ title: String,
+        accessibilityLabel: String,
+        systemImage: String,
+        id: String,
+        showTitle: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
             VStack(spacing: 2) {
-                Image(systemName: systemImage).font(.body)
-                Text(title)
-                    .font(.caption2)
-                    .fixedSize(horizontal: roomy, vertical: false)
+                Image(systemName: systemImage)
+                    .font(.body)
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                if showTitle {
+                    Text(title)
+                        .font(.caption2)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
             }
+            .padding(.horizontal, showTitle ? (showButtonShapes ? 6 : 2) : 0)
             .frame(minWidth: Theme.minTouch, minHeight: Theme.minTouch)
+            .contentShape(Rectangle())
         }
-        .foregroundStyle(Theme.textPrimary)
+        .buttonStyle(ChromeButtonStyle(
+            shapePadding: showTitle
+                ? EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0)
+                : EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4),
+            cornerRadius: showTitle ? 10 : nil
+        ))
+        .fixedSize()
+        .accessibilityLabel(accessibilityLabel)
+        .chromeLargeContentViewer(accessibilityLabel, systemImage: systemImage)
         .accessibilityIdentifier("editor.\(id)")
     }
 }
+#endif
 
 /// The thin line under the photo while a RAW re-decode runs.
 struct ProgressLine: View {
@@ -298,9 +415,14 @@ struct ProgressLine: View {
 struct EditorMoreMenu: View {
     @Bindable var model: EditorModel
     @Binding var pasting: Bool
+    /// System toolbars (iPad landscape, Mac) style the menu button themselves.
+    var inToolbar = false
+    #if os(iOS)
+    @Environment(\.accessibilityShowButtonShapes) private var showButtonShapes
+    #endif
 
     var body: some View {
-        Menu {
+        let menu = Menu {
             Button("Paste edits…", systemImage: "doc.on.clipboard") { model.showPaste = true }
                 .disabled(model.app.clipboard == nil)
             Button("Match previous", systemImage: "arrow.turn.down.right") { model.matchPrevious() }
@@ -332,12 +454,39 @@ struct EditorMoreMenu: View {
             Button("Revert to original", systemImage: "clock.arrow.circlepath", role: .destructive) { model.revertToOriginal() }
                 .disabled(!model.asset.hasAdjustments && model.foreignEdit == nil)
         } label: {
+            #if os(iOS)
+            Image(systemName: "ellipsis.circle")
+                .font(.title3)
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                .frame(width: Theme.minTouch, height: Theme.minTouch)
+                .contentShape(Rectangle())
+                .foregroundStyle(Theme.accent)
+                .chromeButtonShape(
+                    visible: !inToolbar && showButtonShapes,
+                    accented: true,
+                    padding: EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
+                )
+            #else
             Image(systemName: "ellipsis.circle")
                 .font(.title3)
                 .frame(width: Theme.minTouch, height: Theme.minTouch)
+            #endif
         }
         .accessibilityLabel("More")
+        .chromeLargeContentViewer("More", systemImage: "ellipsis.circle")
         .accessibilityIdentifier("editor.more")
+
+        #if os(iOS)
+        if inToolbar {
+            menu
+        } else {
+            menu
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+        }
+        #else
+        menu
+        #endif
     }
 }
 
@@ -569,7 +718,7 @@ struct WorkspaceEditorView: View {
                 .accessibilityIdentifier("toolbar.paste")
             Toggle(isOn: $model.compare) { Label("Compare", systemImage: "square.split.2x1") }
                 .accessibilityIdentifier("toolbar.compare")
-            EditorMoreMenu(model: model, pasting: $model.showPaste)
+            EditorMoreMenu(model: model, pasting: $model.showPaste, inToolbar: true)
             Button("Export", systemImage: "square.and.arrow.up") { model.showExport = true }
                 .buttonStyle(.borderedProminent)
                 .tint(Theme.accent)

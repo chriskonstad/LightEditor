@@ -134,22 +134,14 @@ struct PhotoCanvas: View {
 
                 if case .failed(let message) = model.phase {
                     background.color
-                    ContentUnavailableView {
-                        Label("Couldn't open photo", systemImage: "exclamationmark.triangle")
-                    } description: {
-                        Text(message)
-                    } actions: {
-                        Button("Try Again") { model.retryOpen() }
-                            .buttonStyle(AccentButtonStyle())
-                            .accessibilityIdentifier("editor.retry")
-                    }
+                    failedView(message: message, minHeight: proxy.size.height)
                 }
             }
             .contentShape(Rectangle())
             // Retouching and the mask brush paint with one finger and zoom with two
             // in their own canvas; elsewhere crop and mask handles take their
             // touches, and the rest of the photo pans and zooms.
-            .gesture(panGesture(size: proxy.size), including: paintsOnCanvas ? .subviews : .all)
+            .gesture(panGesture(size: proxy.size), including: (paintsOnCanvas || model.isFailed) ? .subviews : .all)
             #if os(iOS)
             .gesture(twoFingerZoom)
             #else
@@ -183,6 +175,46 @@ struct PhotoCanvas: View {
         .clipped()
     }
 
+    @ViewBuilder
+    private func failedView(message: String, minHeight: CGFloat) -> some View {
+        let retry = Button("Try Again") { model.retryOpen() }
+            .buttonStyle(AccentButtonStyle())
+            .accessibilityIdentifier("editor.retry")
+        let compact = VStack(spacing: 10) {
+            Label("Couldn't open photo", systemImage: "exclamationmark.triangle")
+                .font(.headline)
+                .foregroundStyle(Theme.textPrimary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(Theme.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            retry
+                .padding(.top, 2)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity)
+
+        ViewThatFits(in: .vertical) {
+            ContentUnavailableView {
+                Label("Couldn't open photo", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(message)
+            } actions: {
+                retry
+            }
+            compact
+            ScrollView {
+                compact
+                    .frame(maxWidth: .infinity, minHeight: minHeight)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
     private var overlays: some View {
         ZStack {
             HistogramView(histogram: model.histogram)
@@ -195,28 +227,37 @@ struct PhotoCanvas: View {
             if model.app.remote.reconnecting, let host = model.app.remote.connectedHost {
                 Label("Reconnecting to \(host) · edits are kept", systemImage: "arrow.triangle.2.circlepath")
                     .font(.caption2.weight(.medium))
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(.black.opacity(0.6), in: Capsule())
                     .foregroundStyle(Theme.textPrimary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .padding(10)
+                    .padding(.trailing, 118)
                     .accessibilityIdentifier("reconnectingBadge")
             }
 
             if !model.badge.isEmpty {
                 Text(model.badge)
                     .font(.caption2.weight(.medium))
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(.black.opacity(0.5), in: Capsule())
                     .foregroundStyle(Theme.textPrimary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                     .padding(10)
+                    .padding(.trailing, Theme.minTouch + 20)
                     .accessibilityIdentifier("decoderBadge")
             }
 
             // Tap for the split before/after; press and hold to see the whole photo before.
             Image(systemName: "square.split.2x1")
                 .font(.body.weight(.medium))
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .frame(width: Theme.minTouch, height: Theme.minTouch)
                 .background(model.splitView || model.compare ? Theme.accent : .black.opacity(0.5), in: Circle())
                 .foregroundStyle(model.splitView || model.compare ? Theme.onAccent : Theme.textPrimary)

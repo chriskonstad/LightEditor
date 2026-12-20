@@ -127,4 +127,47 @@ import Testing
         #expect(CanvasBackground.default == .dark)
         #expect(CanvasBackground(rawValue: CanvasBackground.midGray.rawValue) == .midGray)
     }
+
+    @Test func backgroundFollowsInterfaceUntilExplicitlySet() {
+        #expect(CanvasBackground.resolved(storedRawValue: nil, for: .dark) == .dark)
+        #expect(CanvasBackground.resolved(storedRawValue: nil, for: .gray) == .midGray)
+        #expect(CanvasBackground.resolved(storedRawValue: "", for: .gray) == .midGray)
+        #expect(CanvasBackground.resolved(storedRawValue: CanvasBackground.dark.rawValue, for: .gray) == .dark)
+        #expect(CanvasBackground.resolved(storedRawValue: CanvasBackground.black.rawValue, for: .gray) == .black)
+        #expect(CanvasBackground.resolved(storedRawValue: CanvasBackground.midGray.rawValue, for: .dark) == .midGray)
+        #expect(CanvasBackground.resolved(storedRawValue: CanvasBackground.white.rawValue, for: .dark) == .white)
+    }
+}
+
+@Suite struct InterfaceThemeTests {
+    @Test func defaultIsDark() {
+        #expect(InterfaceTheme.default == .dark)
+        #expect(InterfaceTheme.dark.defaultCanvasBackground == .dark)
+        #expect(InterfaceTheme.gray.defaultCanvasBackground == .midGray)
+    }
+
+    @Test func grayPaletteSurfacesAndTextAreStrictlyNeutral() {
+        let p = InterfaceTheme.gray.palette
+        for hex in [p.ground, p.panel, p.panelRaised, p.divider, p.controlWell, p.textPrimary, p.textSecondary] {
+            let r = (hex >> 16) & 0xFF
+            let g = (hex >> 8) & 0xFF
+            let b = hex & 0xFF
+            #expect(r == g && g == b, "Expected neutral gray (R=G=B), got #\(String(hex, radix: 16))")
+        }
+    }
+
+    @Test(arguments: InterfaceTheme.allCases)
+    func everyTextColorMeetsWCAGContrast(_ theme: InterfaceTheme) {
+        let p = theme.palette
+        let surfaces = [p.ground, p.panel, p.panelRaised, p.controlWell]
+        let foregrounds = [p.textPrimary, p.textSecondary, p.accent, p.destructive]
+        for surface in surfaces {
+            for fg in foregrounds {
+                let ratio = InterfaceTheme.contrastRatio(fg, surface)
+                #expect(ratio >= 4.5, "\(theme) contrast #\(String(fg, radix: 16)) on #\(String(surface, radix: 16)) is \(ratio)")
+            }
+        }
+        let onAccentRatio = InterfaceTheme.contrastRatio(p.onAccent, p.accent)
+        #expect(onAccentRatio >= 4.5, "\(theme) onAccent contrast is \(onAccentRatio)")
+    }
 }

@@ -568,7 +568,9 @@ private struct InstalledFontPicker: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .themedListRows()
             }
+            .themedSheetList()
             .searchable(text: $query, prompt: "Search installed fonts")
             .navigationTitle("Fonts")
             .toolbar {
@@ -578,6 +580,7 @@ private struct InstalledFontPicker: View {
                 if fonts.isEmpty { fonts = WatermarkFont.allInstalled() }
             }
         }
+        .themedSheetSurface()
         .frame(minWidth: 360, minHeight: 460)
     }
     #endif

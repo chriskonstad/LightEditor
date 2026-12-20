@@ -92,6 +92,12 @@ enum DebugAutomation {
     static func start(app: AppModel) {
         let defaults = UserDefaults.standard
         if defaults.bool(forKey: "DebugCheckerViolation") { checkerViolation() }
+        if defaults.bool(forKey: "DemoJob") {
+            app.jobs.run("Exporting 2 photos", detail: "1 of 2 · DSC04921.ARW", photos: 2) { reporter in
+                reporter.progress(0.45, detail: "1 of 2 · DSC04921.ARW", remaining: 1)
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
         // `-OpenURL <url or file path>`: what the share extension's link or Photos' Edit With
         // hands the app, delivered in the same launch. Handing a URL to a running app from a
         // UI test could start a second copy without the test's arguments, on the real library.

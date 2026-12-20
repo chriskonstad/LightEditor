@@ -54,6 +54,7 @@ struct RetouchTools: View {
                         Spacer()
                         Button("Delete", systemImage: "trash", role: .destructive) { model.deleteSpot(spot.id) }
                             .labelStyle(.iconOnly)
+                            .foregroundStyle(Theme.destructive)
                             .accessibilityIdentifier("retouch.delete")
                     }
                     if spot.kind == .remove {

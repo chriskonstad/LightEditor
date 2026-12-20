@@ -301,6 +301,8 @@ struct EditorMoreMenu: View {
             Divider()
             Toggle("Show clipping", systemImage: "exclamationmark.triangle", isOn: $model.showClipping)
             Toggle("Before/after split", systemImage: "rectangle.split.2x1", isOn: $model.splitView)
+            InterfaceThemePicker()
+                .pickerStyle(.menu)
             CanvasBackgroundPicker()
                 .pickerStyle(.menu)
             Button("Redo", systemImage: "arrow.uturn.forward") { model.redo() }
@@ -479,9 +481,16 @@ struct WorkspaceEditorView: View {
                 .help("Split before/after")
                 .accessibilityIdentifier("view.split")
             Menu {
-                CanvasBackgroundPicker()
-                    .pickerStyle(.inline)
-                    .labelsHidden()
+                Section("Canvas background") {
+                    CanvasBackgroundPicker()
+                        .pickerStyle(.inline)
+                        .labelsHidden()
+                }
+                Section("Interface") {
+                    InterfaceThemePicker()
+                        .pickerStyle(.inline)
+                        .labelsHidden()
+                }
             } label: {
                 // The frame inside the label is what makes the menu's hit area 44 pt.
                 Label("Background", systemImage: "circle.lefthalf.filled")
@@ -566,6 +575,7 @@ struct WorkspaceEditorView: View {
             Button("Export", systemImage: "square.and.arrow.up") { model.showExport = true }
                 .buttonStyle(.borderedProminent)
                 .tint(Theme.accent)
+                .foregroundStyle(Theme.onAccent)
                 .disabled(model.phase != .ready)
                 .accessibilityIdentifier("toolbar.export")
             Button("Inspector", systemImage: "sidebar.trailing") { showInspector.toggle() }
@@ -576,6 +586,7 @@ struct WorkspaceEditorView: View {
 /// Tab picker, histogram and the active panel.
 struct EditorInspector: View {
     @Bindable var model: EditorModel
+    @Environment(\.interfaceTheme) private var interfaceTheme
 
     var body: some View {
         VStack(spacing: 0) {
@@ -595,7 +606,11 @@ struct EditorInspector: View {
             #if os(macOS)
             HistogramView(histogram: model.histogram)
                 .frame(height: 70)
+                .padding(interfaceTheme == .gray ? 6 : 0)
+                .background(interfaceTheme == .gray ? Theme.controlWell : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(interfaceTheme == .gray ? Theme.divider : .clear, lineWidth: 0.5))
                 .padding(.horizontal)
+                .padding(.top, interfaceTheme == .gray ? 6 : 0)
             #endif
             PanelScroller(model: model) {
                 if let notice = model.foreignEdit {
@@ -642,31 +657,36 @@ struct HistoryList: View {
 
     var body: some View {
         List {
-            Section {
-                Button("Take snapshot", systemImage: "camera.on.rectangle") { model.takeSnapshot() }
-            }
-            if !model.snapshots.isEmpty {
-                Section("Snapshots") {
-                    ForEach(model.snapshots) { step in
-                        Button(step.label) { model.jump(to: step) }
-                    }
+            Group {
+                Section {
+                    Button("Take snapshot", systemImage: "camera.on.rectangle") { model.takeSnapshot() }
                 }
-            }
-            Section("History") {
-                ForEach(Array(model.history.enumerated()).reversed(), id: \.element.id) { index, step in
-                    Button {
-                        model.jump(to: step)
-                    } label: {
-                        HStack {
-                            Text(step.label).foregroundStyle(index == model.historyIndex ? Theme.accent : Theme.textPrimary)
-                            Spacer()
-                            if index == model.historyIndex { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+                if !model.snapshots.isEmpty {
+                    Section("Snapshots") {
+                        ForEach(model.snapshots) { step in
+                            Button(step.label) { model.jump(to: step) }
                         }
                     }
-                    .buttonStyle(.plain)
+                }
+                Section("History") {
+                    ForEach(Array(model.history.enumerated()).reversed(), id: \.element.id) { index, step in
+                        Button {
+                            model.jump(to: step)
+                        } label: {
+                            HStack {
+                                Text(step.label).foregroundStyle(index == model.historyIndex ? Theme.accent : Theme.textPrimary)
+                                Spacer()
+                                if index == model.historyIndex { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
+            .themedListRows()
         }
+        .themedSheetList()
+        .themedSheetSurface()
     }
 }
 

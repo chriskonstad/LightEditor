@@ -66,76 +66,95 @@ struct SettingsSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("LightEditor").font(.title2.bold())
-                        Text("Version \(AppInfo.version)").font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 4)
-                    Text("Free and open source, and it will always be subscription-free. Everything runs on this device: no account, no ads, no analytics, no tracking.")
-                        .font(.subheadline)
-                    Link(destination: AppInfo.repository) {
-                        Label("Source Code on GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
-                    }
-                    .accessibilityIdentifier("settings.github")
-                }
-                Section {
-                    Button("Report a Problem…", systemImage: "exclamationmark.bubble") { FeedbackCenter.shared.present() }
-                    .accessibilityIdentifier("settings.report")
-                    #if os(iOS)
-                    Toggle("Shake to Report a Problem", isOn: $shakeToReport)
-                        .accessibilityIdentifier("settings.shake")
-                    #endif
-                } header: {
-                    Text("Feedback")
-                } footer: {
-                    #if os(iOS)
-                    Text("Send a bug report or an idea as a GitHub issue or an email, with app and device info and recent logs. Shake your device on any screen to start one. You see everything before it's sent.")
-                    #else
-                    Text("Send a bug report or an idea as a GitHub issue or an email, with app and device info and recent logs. It's also in the Help menu. You see everything before it's sent.")
-                    #endif
-                }
-                Section {
-                    // A row that opens a list: a menu-style picker's button is only 35 pt.
-                    #if os(iOS)
-                    CanvasBackgroundPicker()
-                        .pickerStyle(.navigationLink)
-                    #else
-                    CanvasBackgroundPicker()
-                    #endif
-                } header: {
-                    Text("Editor")
-                } footer: {
-                    Text("The color around the photo while you edit. Mid gray is a neutral 18% gray, for judging exposure. It's only for viewing: edits and exports don't change.")
-                }
-                PhotosCopyDefaultSection()
-                Section {
-                    Link(destination: AppInfo.privacyPolicy) {
-                        Label("Privacy Policy", systemImage: "hand.raised")
-                    }
-                } header: {
-                    Text("Privacy")
-                } footer: {
-                    Text("LightEditor collects no data. Your photos never leave your devices, except over the direct, encrypted link when you edit them from another device of yours.")
-                }
-                Section {
-                    ForEach(Acknowledgement.all) { acknowledgement in
-                        NavigationLink {
-                            LicenseTextView(acknowledgement: acknowledgement)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(acknowledgement.title)
-                                Text(acknowledgement.detail).font(.caption).foregroundStyle(.secondary)
-                            }
+                Group {
+                    Section {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("LightEditor").font(.title2.bold())
+                            Text("Version \(AppInfo.version)").font(.subheadline).foregroundStyle(Theme.textSecondary)
                         }
-                        .accessibilityIdentifier("settings.license.\(acknowledgement.resource)")
+                        .padding(.vertical, 4)
+                        Text("Free and open source, and it will always be subscription-free. Everything runs on this device: no account, no ads, no analytics, no tracking.")
+                            .font(.subheadline)
+                        Link(destination: AppInfo.repository) {
+                            Label("Source Code on GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
+                        }
+                        .accessibilityIdentifier("settings.github")
                     }
-                } header: {
-                    Text("Licenses")
-                } footer: {
-                    Text("Fujifilm film simulation names are trademarks of FUJIFILM Corporation, and Sony and Creative Look of Sony Group Corporation, used only to say which look a preset aims for. LightEditor isn't affiliated with Fujifilm, Sony, Adobe or Apple.")
+                    Section {
+                        Button("Report a Problem…", systemImage: "exclamationmark.bubble") { FeedbackCenter.shared.present() }
+                        .accessibilityIdentifier("settings.report")
+                        #if os(iOS)
+                        Toggle("Shake to Report a Problem", isOn: $shakeToReport)
+                            .accessibilityIdentifier("settings.shake")
+                        #endif
+                    } header: {
+                        Text("Feedback")
+                    } footer: {
+                        #if os(iOS)
+                        Text("Send a bug report or an idea as a GitHub issue or an email, with app and device info and recent logs. Shake your device on any screen to start one. You see everything before it's sent.")
+                        #else
+                        Text("Send a bug report or an idea as a GitHub issue or an email, with app and device info and recent logs. It's also in the Help menu. You see everything before it's sent.")
+                        #endif
+                    }
+                    Section {
+                        #if os(iOS)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Interface")
+                            InterfaceThemePicker()
+                                .pickerStyle(.segmented)
+                                .labelsHidden()
+                        }
+                        .padding(.vertical, 2)
+                        // A row that opens a list: a menu-style picker's button is only 35 pt.
+                        CanvasBackgroundPicker()
+                            .pickerStyle(.navigationLink)
+                        #else
+                        HStack {
+                            Text("Interface")
+                            Spacer()
+                            InterfaceThemePicker()
+                                .pickerStyle(.segmented)
+                                .labelsHidden()
+                                .frame(width: 160)
+                        }
+                        CanvasBackgroundPicker()
+                        #endif
+                    } header: {
+                        Text("Editor")
+                    } footer: {
+                        Text("Gray surrounds the photo with neutral grays around middle gray, and defaults the canvas background to Mid gray (18%) unless you choose another. Viewing preferences only: edits, presets and exports don't change.")
+                    }
+                    PhotosCopyDefaultSection()
+                    Section {
+                        Link(destination: AppInfo.privacyPolicy) {
+                            Label("Privacy Policy", systemImage: "hand.raised")
+                        }
+                    } header: {
+                        Text("Privacy")
+                    } footer: {
+                        Text("LightEditor collects no data. Your photos never leave your devices, except over the direct, encrypted link when you edit them from another device of yours.")
+                    }
+                    Section {
+                        ForEach(Acknowledgement.all) { acknowledgement in
+                            NavigationLink {
+                                LicenseTextView(acknowledgement: acknowledgement)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(acknowledgement.title)
+                                    Text(acknowledgement.detail).font(.caption).foregroundStyle(Theme.textSecondary)
+                                }
+                            }
+                            .accessibilityIdentifier("settings.license.\(acknowledgement.resource)")
+                        }
+                    } header: {
+                        Text("Licenses")
+                    } footer: {
+                        Text("Fujifilm film simulation names are trademarks of FUJIFILM Corporation, and Sony and Creative Look of Sony Group Corporation, used only to say which look a preset aims for. LightEditor isn't affiliated with Fujifilm, Sony, Adobe or Apple.")
+                    }
                 }
+                .themedListRows()
             }
+            .themedSheetList()
             .navigationTitle("Settings")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -146,6 +165,7 @@ struct SettingsSheet: View {
                 }
             }
         }
+        .themedSheetSurface()
     }
 }
 
@@ -161,6 +181,7 @@ struct LicenseTextView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
         }
+        .themedSheetSurface()
         .navigationTitle(acknowledgement.title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -184,24 +205,28 @@ struct DiffusionTermsSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Text("“LaMa + diffusion” uses the Stable Diffusion 1.5 inpainting model, which is licensed under the CreativeML Open RAIL-M license. To use it, you agree to that license, including not to use the model:")
-                        .font(.subheadline)
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(Self.restrictions, id: \.self) { restriction in
-                            Label(restriction, systemImage: "xmark.circle").font(.subheadline)
+                Group {
+                    Section {
+                        Text("“LaMa + diffusion” uses the Stable Diffusion 1.5 inpainting model, which is licensed under the CreativeML Open RAIL-M license. To use it, you agree to that license, including not to use the model:")
+                            .font(.subheadline)
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(Self.restrictions, id: \.self) { restriction in
+                                Label(restriction, systemImage: "xmark.circle").font(.subheadline)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    } footer: {
+                        Text("This is a summary. The full license, including Attachment A, is the agreement.")
+                    }
+                    Section {
+                        NavigationLink("Read the Full License") {
+                            LicenseTextView(acknowledgement: .stableDiffusion)
                         }
                     }
-                    .padding(.vertical, 4)
-                } footer: {
-                    Text("This is a summary. The full license, including Attachment A, is the agreement.")
                 }
-                Section {
-                    NavigationLink("Read the Full License") {
-                        LicenseTextView(acknowledgement: .stableDiffusion)
-                    }
-                }
+                .themedListRows()
             }
+            .themedSheetList()
             .navigationTitle("Diffusion License")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -218,6 +243,7 @@ struct DiffusionTermsSheet: View {
                 }
             }
         }
+        .themedSheetSurface()
         .presentationDetents([.large])
     }
 

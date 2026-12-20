@@ -6,6 +6,7 @@ import SwiftUI
 struct MacRootView: View {
     @Bindable var app: AppModel
     @FocusedValue(\.editor) private var editor
+    @Environment(\.interfaceTheme) private var interfaceTheme
 
     var body: some View {
         NavigationSplitView {
@@ -45,6 +46,8 @@ struct MacRootView: View {
                     }
                 }
             }
+            .scrollContentBackground(interfaceTheme == .gray ? .hidden : .automatic)
+            .background(interfaceTheme == .gray ? Theme.panel : .clear)
             .navigationSplitViewColumnWidth(min: 200, ideal: 230)
         } detail: {
             NavigationStack {

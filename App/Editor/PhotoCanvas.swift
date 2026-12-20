@@ -52,8 +52,13 @@ struct PhotoCanvas: View {
     @Bindable var model: EditorModel
     var showOverlays = true
     @Environment(\.displayScale) private var displayScale
-    @AppStorage(CanvasBackground.defaultsKey) private var background = CanvasBackground.default
+    @Environment(\.interfaceTheme) private var interfaceTheme
+    @AppStorage(CanvasBackground.defaultsKey) private var storedBackground: String?
     @State private var panStart: CGPoint?
+
+    private var background: CanvasBackground {
+        CanvasBackground.resolved(storedRawValue: storedBackground, for: interfaceTheme)
+    }
     @State private var pinchStart: (rect: CGRect, scale: Double)?
     @State private var twoFingers = false
     #if os(macOS)

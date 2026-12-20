@@ -12,6 +12,7 @@ struct FeedbackSheet: View {
     @Bindable var draft: FeedbackDraft
     let onClose: () -> Void
     @Environment(\.openURL) private var openURL
+    @Environment(\.interfaceTheme) private var interfaceTheme
     @State private var composingMail = false
     @State private var previewing = false
     @State private var notice: Notice?
@@ -45,7 +46,7 @@ struct FeedbackSheet: View {
         Toggle(isOn: $draft.includeInfo) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("App and Device Info")
-                Text("Version, device model, OS").font(.caption).foregroundStyle(.secondary)
+                Text("Version, device model, OS").font(.caption).foregroundStyle(Theme.textSecondary)
             }
         }
         .accessibilityIdentifier("feedback.info")
@@ -55,7 +56,7 @@ struct FeedbackSheet: View {
         Toggle(isOn: $draft.includeLogs) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Logs from the Last 15 Minutes")
-                Text(logStatus).font(.caption).foregroundStyle(.secondary)
+                Text(logStatus).font(.caption).foregroundStyle(Theme.textSecondary)
             }
         }
         .accessibilityIdentifier("feedback.logs")
@@ -69,26 +70,30 @@ struct FeedbackSheet: View {
     private var layout: some View {
         NavigationStack {
             Form {
-                Section {
-                    kindPicker
-                    TextField(prompt, text: $draft.text, axis: .vertical)
-                        .lineLimit(4...12)
-                        .accessibilityIdentifier("feedback.text")
-                }
-                Section {
-                    infoToggle
-                    logsToggle
-                    NavigationLink("Preview the Report") {
-                        FeedbackPreview(text: draft.report.plainText)
+                Group {
+                    Section {
+                        kindPicker
+                        TextField(prompt, text: $draft.text, axis: .vertical)
+                            .lineLimit(4...12)
+                            .accessibilityIdentifier("feedback.text")
                     }
-                    .accessibilityIdentifier("feedback.preview")
-                } header: {
-                    Text("Include")
-                } footer: {
-                    Text(privacyNote)
+                    Section {
+                        infoToggle
+                        logsToggle
+                        NavigationLink("Preview the Report") {
+                            FeedbackPreview(text: draft.report.plainText)
+                        }
+                        .accessibilityIdentifier("feedback.preview")
+                    } header: {
+                        Text("Include")
+                    } footer: {
+                        Text(privacyNote)
+                    }
                 }
+                .themedListRows()
             }
             .formStyle(.grouped)
+            .themedSheetList()
             .safeAreaInset(edge: .bottom) { sendBar }
             .navigationTitle(draft.kind == .problem ? "Report a Problem" : "Share an Idea")
             .navigationBarTitleDisplayMode(.inline)
@@ -106,6 +111,7 @@ struct FeedbackSheet: View {
                 .ignoresSafeArea()
             }
         }
+        .themedSheetSurface()
     }
     #else
     /// A Mac dialog: the text box, checkboxes, and the buttons along the bottom,
@@ -120,12 +126,12 @@ struct FeedbackSheet: View {
                 .scrollContentBackground(.hidden)
                 .padding(.horizontal, 4)
                 .padding(.vertical, 6)
-                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
+                .background(interfaceTheme == .gray ? Theme.panelRaised : Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(interfaceTheme == .gray ? Theme.divider : Color(nsColor: .separatorColor)))
                 .overlay(alignment: .topLeading) {
                     if draft.text.isEmpty {
                         Text(prompt)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(Theme.textSecondary)
                             .padding(.horizontal, 9)
                             .padding(.vertical, 6)
                             .allowsHitTesting(false)
@@ -146,7 +152,7 @@ struct FeedbackSheet: View {
             }
             Text(privacyNote)
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Cancel", action: onClose)
@@ -170,6 +176,7 @@ struct FeedbackSheet: View {
         }
         .padding(20)
         .frame(width: 540)
+        .themedSheetSurface()
         .sheet(isPresented: $previewing) {
             VStack(spacing: 0) {
                 FeedbackPreview(text: draft.report.plainText)
@@ -204,7 +211,7 @@ struct FeedbackSheet: View {
         .disabled(!draft.isReady)
         .padding(.horizontal)
         .padding(.vertical, 10)
-        .background(.bar)
+        .themedBarBackground()
     }
 
     private func sendLabel(_ title: String, systemImage: String) -> some View {
@@ -289,6 +296,7 @@ struct FeedbackPreview: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
         }
+        .themedSheetSurface()
         .navigationTitle("Preview")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

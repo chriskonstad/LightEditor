@@ -306,13 +306,7 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
 
     public func storedEdit(for asset: PhotoAsset) async -> StoredEdit {
         guard let data = await sidecarData(for: asset) else { return .none }
-        do {
-            return .ours(try AdjustmentFormat.decode(data))
-        } catch let error as RecipeCodecError {
-            return .foreign(error.localizedDescription)
-        } catch {
-            return .foreign("The edit next to this photo can't be read.")
-        }
+        return StoredEdit.decodeRecipeData(data)
     }
 
     /// The JPEG or HEIC shot alongside a RAW, for adding the pair to Photos.

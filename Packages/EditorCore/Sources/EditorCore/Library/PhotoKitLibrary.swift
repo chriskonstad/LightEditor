@@ -244,6 +244,24 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
 
     // MARK: Editing
 
+    public var supportsEditingFallback: Bool { true }
+
+    #if DEBUG
+    private static let forcedOpenFailuresRemaining = Mutex<Int?>(nil)
+
+    /// Consumes one forced open failure configured via `-FailOriginalOpens N`.
+    private static func consumeForcedOpenFailure() -> Bool {
+        forcedOpenFailuresRemaining.withLock { remaining in
+            if remaining == nil {
+                remaining = UserDefaults.standard.integer(forKey: "FailOriginalOpens")
+            }
+            guard let count = remaining, count > 0 else { return false }
+            remaining = count - 1
+            return true
+        }
+    }
+    #endif
+
     public func beginEditing(_ asset: PhotoAsset, progress: @escaping @Sendable (Double) -> Void) async throws -> EditingSession {
         guard let phAsset = phAsset(asset) else { throw LibraryError.noOriginal }
         let signpostID = Signposts.library.makeSignpostID()
@@ -251,21 +269,58 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         defer { Signposts.library.endInterval("BeginEditing", state) }
 
         async let input = contentEditingInput(phAsset)
-        let (resource, filename) = try originalResource(phAsset)
-        let url = try await download(resource, asset: phAsset, progress: progress)
-        let editingInput = try await input
-
-        var stored = StoredEdit.none
-        if let data = editingInput?.adjustmentData, AdjustmentFormat.canHandle(identifier: data.formatIdentifier, version: data.formatVersion) {
-            stored = (try? .ours(AdjustmentFormat.decode(data.data))) ?? .none
-        } else if phAsset.hasAdjustments {
-            stored = .foreign(phAsset.adjustmentFormatIdentifier ?? "another app")
+        let resourceInfo = try? originalResource(phAsset)
+        let filename = resourceInfo?.1 ?? "Photo"
+        let url: URL
+        let primaryCacheName: String?
+        if let (resource, _) = resourceInfo {
+            primaryCacheName = Self.cacheName(resource, asset: phAsset)
+            url = try await download(resource, asset: phAsset, filename: filename, progress: progress)
+        } else {
+            primaryCacheName = nil
+            let placeholderName = Self.cachePrefix(phAsset.localIdentifier) + filename
+            guard let fallbackURL = try await Self.originals.storeFallback(
+                for: placeholderName,
+                fallbacks: imageDataFallbacks(for: phAsset, original: nil, filename: filename, progress: progress)
+            ) else {
+                throw LibraryError.noOriginal
+            }
+            url = fallbackURL
         }
-        let key = "\(phAsset.localIdentifier)|\(filename)"
+        let editingInput = try await input
+        let stored = Self.resolveStoredEdit(for: phAsset, input: editingInput)
+        let usedFallback = primaryCacheName == nil || url.lastPathComponent != primaryCacheName
+        let key = usedFallback
+            ? "\(phAsset.localIdentifier)|fallback|\(url.lastPathComponent)"
+            : "\(phAsset.localIdentifier)|\(filename)"
         return EditingSession(
             asset: Self.makeAsset(phAsset),
             filename: filename,
             original: PhotoSource(url: url, key: key),
+            stored: stored,
+            token: editingInput
+        )
+    }
+
+    public func beginEditingWithFallback(_ asset: PhotoAsset, progress: @escaping @Sendable (Double) -> Void) async throws -> EditingSession? {
+        guard let phAsset = phAsset(asset) else { throw LibraryError.noOriginal }
+        async let input = contentEditingInput(phAsset)
+        let resourceInfo = try? originalResource(phAsset)
+        let filename = resourceInfo?.1 ?? "Photo"
+        let primaryCacheName = resourceInfo.map { Self.cacheName($0.0, asset: phAsset) }
+            ?? (Self.cachePrefix(phAsset.localIdentifier) + filename)
+        guard let url = try await Self.originals.storeFallback(
+            for: primaryCacheName,
+            fallbacks: imageDataFallbacks(for: phAsset, original: resourceInfo?.0, filename: filename, progress: progress)
+        ) else {
+            return nil
+        }
+        let editingInput = try await input
+        let stored = Self.resolveStoredEdit(for: phAsset, input: editingInput)
+        return EditingSession(
+            asset: Self.makeAsset(phAsset),
+            filename: filename,
+            original: PhotoSource(url: url, key: "\(phAsset.localIdentifier)|fallback|\(url.lastPathComponent)"),
             stored: stored,
             token: editingInput
         )
@@ -277,9 +332,32 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         guard phAsset.adjustmentFormatIdentifier == AdjustmentFormat.identifier else {
             return .foreign(phAsset.adjustmentFormatIdentifier ?? "another app")
         }
-        guard let input = try? await contentEditingInput(phAsset), let data = input.adjustmentData,
-              let recipe = try? AdjustmentFormat.decode(data.data) else { return .none }
-        return .ours(recipe)
+        let input = try? await contentEditingInput(phAsset)
+        return Self.resolveStoredEdit(for: phAsset, input: input)
+    }
+
+    private static func resolveStoredEdit(for phAsset: PHAsset, input: PHContentEditingInput?) -> StoredEdit {
+        let adjustment = input?.adjustmentData
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "ForceCorruptStoredEdit"),
+           phAsset.hasAdjustments,
+           (adjustment?.formatIdentifier ?? phAsset.adjustmentFormatIdentifier) == AdjustmentFormat.identifier {
+            return StoredEdit.decode(
+                adjustmentData: Data("corrupt-edit-debug-hook".utf8),
+                formatIdentifier: AdjustmentFormat.identifier,
+                formatVersion: AdjustmentFormat.version,
+                assetHasAdjustments: true,
+                assetFormatIdentifier: AdjustmentFormat.identifier
+            )
+        }
+        #endif
+        return StoredEdit.decode(
+            adjustmentData: adjustment?.data,
+            formatIdentifier: adjustment?.formatIdentifier,
+            formatVersion: adjustment?.formatVersion,
+            assetHasAdjustments: phAsset.hasAdjustments,
+            assetFormatIdentifier: phAsset.adjustmentFormatIdentifier
+        )
     }
 
     /// Picks the RAW resource when there is one (RAW-only or RAW+JPEG), else the photo.
@@ -317,14 +395,147 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         await Self.originals.discard(prefix: Self.cachePrefix(asset.id))
     }
 
-    private func download(_ resource: PHAssetResource, asset: PHAsset, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+    private func download(_ resource: PHAssetResource, asset: PHAsset, filename: String, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         let box = UncheckedBox(resource)
-        return try await Self.originals.file(named: Self.cacheName(resource, asset: asset)) { destination in
+        let cacheName = Self.cacheName(resource, asset: asset)
+        #if DEBUG
+        let failAll = Self.consumeForcedOpenFailure()
+        let failPrimary = failAll || UserDefaults.standard.bool(forKey: "ForcePrimaryOriginalFailure")
+        if failAll || failPrimary {
+            await Self.originals.discard(prefix: Self.cachePrefix(asset.localIdentifier))
+        }
+        let fallbacks: [@Sendable () async throws -> OriginalsCache.FallbackSource?] = failAll
+            ? []
+            : imageDataFallbacks(for: asset, original: resource, filename: filename, progress: progress)
+        #else
+        let failPrimary = false
+        let fallbacks = imageDataFallbacks(for: asset, original: resource, filename: filename, progress: progress)
+        #endif
+        return try await Self.originals.file(named: cacheName, fetch: { destination in
+            if failPrimary {
+                try Data("corrupted-by-debug-hook".utf8).write(to: destination, options: .atomic)
+                return
+            }
             let options = PHAssetResourceRequestOptions()
             options.isNetworkAccessAllowed = true
             options.progressHandler = { value in progress(value) }
             try await PHAssetResourceManager.default().writeData(for: box.value, toFile: destination, options: options)
+        }, fallbacks: fallbacks)
+    }
+
+    /// PhotoKit's other route to an asset's bytes: `PHImageManager.requestImageDataAndOrientation`
+    /// for `.original`, then `.unadjusted`, with network access allowed. `original` is
+    /// the resource the primary route downloads, when the asset has one.
+    private func imageDataFallbacks(
+        for asset: PHAsset,
+        original: PHAssetResource?,
+        filename: String,
+        progress: @escaping @Sendable (Double) -> Void
+    ) -> [@Sendable () async throws -> OriginalsCache.FallbackSource?] {
+        let assetBox = UncheckedBox(asset)
+        let originalType = original.flatMap { UTType($0.uniformTypeIdentifier) }
+        return [PHImageRequestOptionsVersion.original, .unadjusted].map { version in
+            { [self] in
+                guard let (data, dataUTI) = await self.requestImageData(for: assetBox.value, version: version, progress: progress) else {
+                    return nil
+                }
+                guard Self.fallback(delivering: dataUTI, canStandInFor: originalType) else {
+                    OriginalsCache.log.error("PHImageManager fallback (version \(version.rawValue, privacy: .public)) delivered \(dataUTI ?? "an unknown type", privacy: .public) for a RAW original; not using it")
+                    return nil
+                }
+                let fallbackName = Self.fallbackCacheName(asset: assetBox.value, filename: filename, dataUTI: dataUTI, version: version)
+                return OriginalsCache.FallbackSource(name: fallbackName) { destination in
+                    try data.write(to: destination, options: .atomic)
+                }
+            }
         }
+    }
+
+    private func requestImageData(
+        for asset: PHAsset,
+        version: PHImageRequestOptionsVersion,
+        progress: @escaping @Sendable (Double) -> Void
+    ) async -> (data: Data, dataUTI: String?)? {
+        guard !Task.isCancelled else { return nil }
+        let options = PHImageRequestOptions()
+        options.version = version
+        options.deliveryMode = .highQualityFormat
+        options.isNetworkAccessAllowed = true
+        options.isSynchronous = false
+        options.progressHandler = { value, _, _, _ in progress(value) }
+        let manager = imageManager
+        let assetBox = UncheckedBox(asset)
+        let optionsBox = UncheckedBox(options)
+        struct RequestState {
+            var id: PHImageRequestID?
+            var cancelled = false
+        }
+        let state = Mutex(RequestState())
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let resumed = Mutex(false)
+                let id = manager.requestImageDataAndOrientation(for: assetBox.value, options: optionsBox.value) { data, dataUTI, _, info in
+                    let first = resumed.withLock { done in defer { done = true }; return !done }
+                    guard first else { return }
+                    if let error = info?[PHImageErrorKey] as? NSError {
+                        OriginalsCache.log.error("PHImageManager fallback (version \(version.rawValue, privacy: .public)) failed: \(error.domain, privacy: .public) \(error.code, privacy: .public) \(error.localizedDescription, privacy: .public)")
+                    }
+                    guard let data, !data.isEmpty else {
+                        continuation.resume(returning: nil)
+                        return
+                    }
+                    continuation.resume(returning: (data, dataUTI))
+                }
+                let alreadyCancelled = state.withLock { current -> Bool in
+                    current.id = id
+                    return current.cancelled
+                }
+                if alreadyCancelled {
+                    manager.cancelImageRequest(id)
+                }
+            }
+        } onCancel: {
+            let id = state.withLock { current -> PHImageRequestID? in
+                current.cancelled = true
+                return current.id
+            }
+            if let id { manager.cancelImageRequest(id) }
+        }
+    }
+
+    /// Whether bytes from the fallback route can stand in for the original. A RAW
+    /// original never falls back to a non-RAW rendition: for a RAW+JPEG pair,
+    /// `requestImageDataAndOrientation` hands over the JPEG, and editing that in
+    /// place of the RAW (and saving the result) would quietly lose the RAW's range.
+    static func fallback(delivering deliveredUTI: String?, canStandInFor originalType: UTType?) -> Bool {
+        guard let originalType, originalType.conforms(to: .rawImage) else { return true }
+        guard let deliveredUTI, let delivered = UTType(deliveredUTI) else { return false }
+        return delivered.conforms(to: .rawImage)
+    }
+
+    /// Names a fallback copy after the asset and the UTI PhotoKit actually delivered,
+    /// so ImageIO and `PhotoSource.isRAW` always match the bytes on disk.
+    private static func fallbackCacheName(
+        asset: PHAsset,
+        filename: String,
+        dataUTI: String?,
+        version: PHImageRequestOptionsVersion
+    ) -> String {
+        let base = (filename as NSString).deletingPathExtension
+        let originalExt = (filename as NSString).pathExtension
+        let ext: String
+        if let dataUTI, let delivered = UTType(dataUTI) {
+            if !originalExt.isEmpty, UTType(filenameExtension: originalExt)?.conforms(to: delivered) == true {
+                ext = originalExt
+            } else {
+                ext = delivered.preferredFilenameExtension ?? originalExt
+            }
+        } else {
+            ext = originalExt
+        }
+        let tag = version == .original ? "fallback" : "unadjusted"
+        let leaf = ext.isEmpty ? "\(tag)-\(base)" : "\(tag)-\(base).\(ext)"
+        return cachePrefix(asset.localIdentifier) + leaf
     }
 
     private func contentEditingInput(_ asset: PHAsset) async throws -> PHContentEditingInput? {
@@ -457,13 +668,15 @@ extension PhotoKitLibrary: SharedPhotoLookup {
     public func candidates(for photo: SharedPhoto) async -> [HandoffCandidate] {
         guard let range = photo.searchRange else { return [] }
         let options = PHFetchOptions()
+        options.includeAssetSourceTypes = Self.ownSources
         options.predicate = NSPredicate(format: "creationDate >= %@ AND creationDate <= %@", range.lowerBound as NSDate, range.upperBound as NSDate)
         let result = PHAsset.fetchAssets(with: .image, options: options)
         var candidates: [HandoffCandidate] = []
         result.enumerateObjects { asset, _, _ in
             guard photo.couldBeTaken(at: asset.creationDate) else { return }
             let resources = PHAssetResource.assetResources(for: asset)
-            let names = resources.compactMap(\.filename)
+            let originals = resources.filter { [.photo, .alternatePhoto].contains($0.type) }
+            let names = (originals.isEmpty ? resources : originals).compactMap(\.filename)
             candidates.append(HandoffCandidate(asset: Self.makeAsset(asset), filenames: names))
         }
         return candidates

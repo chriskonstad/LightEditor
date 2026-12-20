@@ -17,11 +17,13 @@ enum ShareHandoff {
 
     /// Reads the shared copy while the item provider keeps its temporary file.
     private static func sharedPhoto(from provider: NSItemProvider) async -> SharedPhoto? {
-        let type = provider.registeredContentTypes.first { $0.conforms(to: .image) } ?? .image
+        let type = provider.registeredContentTypes.first { $0.conforms(to: .rawImage) }
+            ?? provider.registeredContentTypes.first { $0.conforms(to: .image) }
+            ?? .image
         let suggested = provider.suggestedName
         return await withCheckedContinuation { continuation in
             _ = provider.loadFileRepresentation(for: type) { url, _, _ in
-                continuation.resume(returning: url.flatMap { SharedPhoto(imageAt: $0, name: suggested) })
+                continuation.resume(returning: url.flatMap { SharedPhoto(imageAt: $0, name: suggested, contentType: type) })
             }
         }
     }

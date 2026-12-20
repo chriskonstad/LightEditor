@@ -336,14 +336,16 @@ final class AppModel {
     }
 
     private func openPendingHandoff() async {
-        guard let handoff = pendingHandoff, authorization == .authorized || authorization == .limited else { return }
+        guard let handoff = pendingHandoff else { return }
+        let localStatus = localLibrary.authorizationStatus()
+        guard localStatus == .authorized || localStatus == .limited else { return }
         pendingHandoff = nil
-        // Photos shared this device's photo, so leave another device's library.
-        if remoteLibrary != nil { useLocalLibrary() }
+        // Photos shared this device's photo, so switch back from another device or a folder.
+        if remoteLibrary != nil || filesLibrary != nil { useLocalLibrary() }
         guard let lookup = localLibrary as? any SharedPhotoLookup else { return }
         let matches = await lookup.assets(matching: handoff.photo)
         guard let asset = matches.first else {
-            showToast(authorization == .limited
+            showToast(localStatus == .limited
                 ? "LightEditor can't see this photo · Allow it in Settings › Privacy › Photos"
                 : "Couldn't find this photo in your library")
             return

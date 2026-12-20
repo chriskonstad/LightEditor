@@ -28,6 +28,9 @@ public struct DraftBaseline: RawRepresentable, Codable, Sendable, Hashable {
         case .foreign(let identifier):
             let hex = SHA256.hash(data: Data(identifier.utf8)).map { String(format: "%02x", $0) }.joined()
             return DraftBaseline(rawValue: "foreign:\(hex)")
+        case .unreadable(let reason):
+            let hex = SHA256.hash(data: Data(reason.utf8)).map { String(format: "%02x", $0) }.joined()
+            return DraftBaseline(rawValue: "unreadable:\(hex)")
         }
     }
 }

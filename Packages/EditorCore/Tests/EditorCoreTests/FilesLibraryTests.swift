@@ -189,6 +189,24 @@ import Testing
         #expect(merged.scalar(.contrast) == nil)
     }
 
+    @Test func reportsCorruptSidecarAsUnreadableWithoutDeletingIt() async throws {
+        let directory = try Self.folder()
+        let photo = directory.appending(path: "IMG_4506.JPG")
+        try Self.jpeg().write(to: photo)
+        let sidecar = FilesLibrary.sidecarURL(for: photo)
+        let junk = Data("corrupt-sidecar".utf8)
+        try junk.write(to: sidecar)
+
+        let library = try Self.library(directory)
+        let asset = await library.assets(in: .recents)[0]
+        guard case .unreadable(let reason) = await library.storedEdit(for: asset) else {
+            Issue.record("expected .unreadable sidecar")
+            return
+        }
+        #expect(!reason.isEmpty)
+        #expect(try Data(contentsOf: sidecar) == junk)
+    }
+
     @Test func listsAFolderOfThousandsQuickly() async throws {
         let directory = try Self.folder()
         let data = try Self.jpeg(size: 8)

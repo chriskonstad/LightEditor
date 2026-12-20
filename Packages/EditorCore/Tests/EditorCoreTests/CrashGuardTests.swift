@@ -110,6 +110,59 @@ import Testing
         #expect(launch2.needsSafeOpen(for: "photo-2"))
     }
 
+    @Test func crashDuringAsyncSaveAfterCloseTriggersSafeOpen() {
+        let store = MemoryCrashGuardStore()
+        let launch1 = CrashGuard(store: store)
+        launch1.beginEditing(assetID: "photo-1")
+        // Close starts the async save job first, then clears the open-editor marker.
+        launch1.beginSaving(assetID: "photo-1")
+        launch1.endEditing(assetID: "photo-1")
+        #expect(store.read() != nil, "save marker must stay armed after close")
+        // Heavy full-size render crashes before endSaving runs.
+
+        let launch2 = CrashGuard(store: store)
+        #expect(launch2.needsSafeOpen(for: "photo-1"))
+        #expect(launch2.shouldSkipPreview(for: "photo-1", digest: "any"))
+    }
+
+    @Test func crashDuringBackgroundSaveTriggersSafeOpenButIdleBackgroundKillDoesNot() {
+        // Case 1: app backgrounds, starts saving, crashes mid-save -> safe open.
+        let crashStore = MemoryCrashGuardStore()
+        let launch1 = CrashGuard(store: crashStore)
+        launch1.beginEditing(assetID: "photo-1")
+        launch1.appDidEnterBackground()
+        launch1.beginSaving(assetID: "photo-1")
+        #expect(crashStore.read() != nil, "active save stays guarded in background")
+        #expect(CrashGuard(store: crashStore).needsSafeOpen(for: "photo-1"))
+
+        // Case 2: app backgrounds, save finishes cleanly, then OS kills idle app -> no safe open.
+        let cleanStore = MemoryCrashGuardStore()
+        let launch2 = CrashGuard(store: cleanStore)
+        launch2.beginEditing(assetID: "photo-1")
+        launch2.appDidEnterBackground()
+        launch2.beginSaving(assetID: "photo-1")
+        launch2.endSaving(assetID: "photo-1")
+        #expect(cleanStore.read() == nil, "once background save ends, idle background kill is not a crash")
+        #expect(!CrashGuard(store: cleanStore).needsSafeOpen(for: "photo-1"))
+    }
+
+    @Test func concurrentSavesAreRefCounted() {
+        let store = MemoryCrashGuardStore()
+        let launch1 = CrashGuard(store: store)
+        launch1.beginSaving(assetID: "photo-1")
+        launch1.beginSaving(assetID: "photo-1")
+        launch1.endSaving(assetID: "photo-1")
+        #expect(CrashGuard(store: store).needsSafeOpen(for: "photo-1"))
+
+        let store2 = MemoryCrashGuardStore()
+        let clean = CrashGuard(store: store2)
+        clean.beginSaving(assetID: "photo-1")
+        clean.beginSaving(assetID: "photo-1")
+        clean.endSaving(assetID: "photo-1")
+        clean.endSaving(assetID: "photo-1")
+        #expect(!CrashGuard(store: store2).needsSafeOpen(for: "photo-1"))
+    }
+
     // MARK: Preview render guard
 
     @Test func previewRenderCrashSkipsSameDigestUntilChangedOrCleared() {

@@ -56,19 +56,16 @@ extension Recipe {
                 result.setScalar(key, base + (target - base) * amount, at: stamp)
             case .point(let x, let y):
                 guard x.isFinite, y.isFinite else { result.set(key, nil, at: stamp); continue }
-                let clamped = WheelPolar.clampedToDisc(x: x * amount, y: y * amount)
-                result.set(key, .point(x: clamped.x, y: clamped.y), at: stamp)
+                result.set(key, .point(x: x * amount, y: y * amount), at: stamp)
             case .curve(let points):
                 let scaled = points.compactMap { point -> CurvePoint? in
                     guard point.x.isFinite, point.y.isFinite else { return nil }
-                    let x = min(max(point.x, 0), 1)
-                    let y = min(max(x + (point.y - x) * amount, 0), 1)
-                    return CurvePoint(x: x, y: y)
+                    return CurvePoint(x: point.x, y: point.x + (point.y - point.x) * amount)
                 }
                 result.set(key, scaled.isEmpty ? nil : .curve(scaled), at: stamp)
             case .lut(let ref, let lutAmount):
                 let strength = lutAmount.isFinite ? min(max(lutAmount * amount, 0), 1) : 0
-                result.set(key, strength > 0 ? .lut(ref, amount: strength) : nil, at: stamp)
+                result.set(key, .lut(ref, amount: strength), at: stamp)
             case .color, .aspect, .watermark:
                 // A border or watermark has no strength; it applies as saved.
                 result.set(key, value, at: stamp)
@@ -121,16 +118,20 @@ public enum BuiltInPresets {
 public enum AdaptivePresets {
     public static let collection = "Adaptive"
 
-    // Group 0004 (0000 BuiltInPresets, 0001 FilmSimulations, 0002 SonyLooks, 0003 Sony camera look).
-    private static func id(_ n: Int) -> UUID { UUID(uuidString: String(format: "00000000-0000-0000-0004-%012d", n))! }
+    // Preset IDs use group 0004 (0000 BuiltInPresets, 0001 FilmSimulations, 0002 SonyLooks,
+    // 0003 Sony camera look) so they never collide in AppModel.presets or PresetTile.
+    // Mask layer and component IDs keep 0002 (101+, 201+) so recipes already saved with
+    // Adaptive presets keep identical persisted mask keys under cross-device HLC merges.
+    private static func presetID(_ n: Int) -> UUID { UUID(uuidString: String(format: "00000000-0000-0000-0004-%012d", n))! }
+    private static func maskID(_ n: Int) -> UUID { UUID(uuidString: String(format: "00000000-0000-0000-0002-%012d", n))! }
 
     private static func preset(_ n: Int, _ name: String, _ kind: AIMaskKind, _ adjustments: [ParamKey: Double]) -> Preset {
         let layer = MaskLayer(
-            id: id(100 + n), name: kind.displayName, order: Double(n),
-            components: [MaskComponent(id: id(200 + n), shape: .ai(kind: kind))],
+            id: maskID(100 + n), name: kind.displayName, order: Double(n),
+            components: [MaskComponent(id: maskID(200 + n), shape: .ai(kind: kind))],
             adjustments: adjustments
         )
-        var preset = Preset(id: id(n), name: name, groups: [.masks], params: [layer.key: .mask(layer)], isBuiltIn: true)
+        var preset = Preset(id: presetID(n), name: name, groups: [.masks], params: [layer.key: .mask(layer)], isBuiltIn: true)
         preset.collection = collection
         return preset
     }

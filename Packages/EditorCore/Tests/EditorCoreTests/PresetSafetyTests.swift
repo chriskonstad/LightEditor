@@ -16,11 +16,72 @@ import UniformTypeIdentifiers
     }
 
     /// Every built-in preset has a distinct ID so SwiftUI lists and selection state
-    /// never collide (regression: AdaptivePresets previously shared SonyLooks' UUID prefix).
+    /// never collide (regression: AdaptivePresets previously shared SonyLooks' UUID prefix),
+    /// while AdaptivePresets' persisted mask/component UUIDs stay unchanged for recipe merges.
     @Test func allBuiltInPresetIDsAreUnique() {
         let presets = Self.allBuiltInPresets
         let unique = Set(presets.map(\.id))
         #expect(unique.count == presets.count, "Duplicate preset IDs found among built-in presets")
+
+        for (index, preset) in AdaptivePresets.all.enumerated() {
+            let n = index + 1
+            let expectedLayer = UUID(uuidString: String(format: "00000000-0000-0000-0002-%012d", 100 + n))!
+            let expectedComponent = UUID(uuidString: String(format: "00000000-0000-0000-0002-%012d", 200 + n))!
+            let mask = preset.params.values.compactMap { if case .mask(let layer) = $0 { layer } else { nil } }.first
+            #expect(mask?.id == expectedLayer)
+            #expect(mask?.components.first?.id == expectedComponent)
+        }
+    }
+
+    /// Valid preset application behavior must remain unchanged (no over-clamping at >100%
+    /// amount and LUT at 0% stays stored with amount 0).
+    @Test func validPresetApplyingPreservesBehavior() {
+        let ref = LUTRef(hash: "lut1", name: "Film")
+        let preset = Preset(name: "Valid", groups: [.grade, .filmLUT, .light], params: [
+            .gradeWheel(.shadows): .point(x: 0.8, y: 0),
+            .lut: .lut(ref, amount: 1),
+            .toneCurve: .curve([CurvePoint(x: 0, y: 0), CurvePoint(x: 0.5, y: 0.6), CurvePoint(x: 1, y: 1)]),
+        ])
+        let boosted = Recipe().applying(preset, amount: 1.5, defaults: .generic, stamp: testClock.now())
+        if case .point(let x, let y)? = boosted[.gradeWheel(.shadows)] {
+            #expect(abs(x - 1.2) < 1e-9 && abs(y) < 1e-9)
+        } else {
+            Issue.record("expected scaled wheel point")
+        }
+        let zeroed = Recipe().applying(preset, amount: 0, defaults: .generic, stamp: testClock.now())
+        #expect(zeroed[.lut] == .lut(ref, amount: 0))
+    }
+
+    /// Exercises every Adaptive (AI mask) preset with real Vision mask generation on both
+    /// RAW and HEIC at multiple sizes (512, 1536, 2560).
+    @Test(.enabled(if: !DecodeTests.fixtureFiles.isEmpty))
+    func adaptivePresetsRunVisionMasksOnRAWAndHEICAtMultipleSizes() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "adaptive-sizes-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let rawURL = try #require(DecodeTests.fixtureFiles.first { $0.lastPathComponent.hasPrefix("DSCF2030") } ?? DecodeTests.fixtureFiles.first)
+        let decoder = RawDecoder(cache: DecodeCache(directory: nil))
+        let baseRaw = try await decoder.decode(PhotoSource(url: rawURL), rawStage: RawStageParams(), longEdge: 2560)
+        let heicURL = dir.appending(path: "converted.heic")
+        try #require(RenderContext.shared.heifRepresentation(of: baseRaw.image, format: .RGBA8, colorSpace: RenderContext.displayP3)).write(to: heicURL)
+
+        let clock = HybridLogicalClock(node: "adaptive")
+        for url in [rawURL, heicURL] {
+            for size in [512, 1536, 2560] {
+                let source = PhotoSource(url: url, key: "adaptive-\(url.lastPathComponent)-\(size)")
+                let decoded = try await decoder.decode(source, rawStage: RawStageParams(), longEdge: size)
+                let aiStore = AIMaskStore(photoKey: source.key, directory: dir.appending(path: "ai-\(url.lastPathComponent)-\(size)", directoryHint: .isDirectory))
+                let inputs = GradeInputs(defaults: decoded.info.defaults, aiMasks: aiStore)
+                for preset in AdaptivePresets.all {
+                    let recipe = Recipe().applying(preset, amount: 1.0, defaults: decoded.info.defaults, stamp: clock.now())
+                    try? await aiStore.prepare(recipe, base: decoded.image)
+                    let graded = GradeGraph.apply(recipe, to: decoded.image, inputs: inputs)
+                    let thumb = ThumbnailRenderer.render(recipe, base: decoded.image, inputs: inputs, longEdge: 256)
+                    #expect(graded.extent.width > 0 && thumb != nil, "\(url.lastPathComponent) @ \(size) failed for \(preset.name)")
+                }
+            }
+        }
     }
 
     /// Applies every built-in preset, Fuji film sim, Sony look, and Adaptive preset at

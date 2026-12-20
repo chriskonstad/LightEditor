@@ -63,6 +63,12 @@ public protocol CrashGuarding: Sendable {
     func beginEditing(assetID: String)
     /// Clears the active foreground editor marker for `assetID` on a clean close.
     func endEditing(assetID: String)
+    /// Persists synchronously that an async full-size render/save job is running for `assetID`
+    /// (after closing the photo or entering the background). Kept on disk until `endSaving` so
+    /// a crash during the heavy save render triggers safe open on the next launch.
+    func beginSaving(assetID: String)
+    /// Clears the active save marker once the save completes, fails, or is cancelled.
+    func endSaving(assetID: String)
     /// Clears safe-open state for `assetID` once the user restores, discards, or starts a new edit.
     func resolveSafeOpen(for assetID: String)
 
@@ -106,18 +112,46 @@ public final class CrashGuard: CrashGuarding {
     private struct PersistedState: Codable, Equatable {
         var version: Int = 1
         var activeEditor: String?
+        var activeSaves: Set<String> = []
         var activePreviews: [String: String] = [:]
         var crashedEditors: Set<String> = []
         var crashedPreviews: [String: String] = [:]
 
         var isEmpty: Bool {
-            activeEditor == nil && activePreviews.isEmpty && crashedEditors.isEmpty && crashedPreviews.isEmpty
+            activeEditor == nil && activeSaves.isEmpty && activePreviews.isEmpty && crashedEditors.isEmpty && crashedPreviews.isEmpty
+        }
+
+        init(
+            version: Int = 1,
+            activeEditor: String? = nil,
+            activeSaves: Set<String> = [],
+            activePreviews: [String: String] = [:],
+            crashedEditors: Set<String> = [],
+            crashedPreviews: [String: String] = [:]
+        ) {
+            self.version = version
+            self.activeEditor = activeEditor
+            self.activeSaves = activeSaves
+            self.activePreviews = activePreviews
+            self.crashedEditors = crashedEditors
+            self.crashedPreviews = crashedPreviews
+        }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+            activeEditor = try container.decodeIfPresent(String.self, forKey: .activeEditor)
+            activeSaves = try container.decodeIfPresent(Set<String>.self, forKey: .activeSaves) ?? []
+            activePreviews = try container.decodeIfPresent([String: String].self, forKey: .activePreviews) ?? [:]
+            crashedEditors = try container.decodeIfPresent(Set<String>.self, forKey: .crashedEditors) ?? []
+            crashedPreviews = try container.decodeIfPresent([String: String].self, forKey: .crashedPreviews) ?? [:]
         }
     }
 
     private struct RuntimeState {
         var inBackground = false
         var currentEditor: String?
+        var saveCounts: [String: Int] = [:]
         var previewCounts: [PreviewKey: Int] = [:]
         var crashedEditors: Set<String> = []
         var crashedPreviews: [String: String] = [:]
@@ -129,8 +163,10 @@ public final class CrashGuard: CrashGuarding {
                     activePreviews[key.assetID] = key.digest
                 }
             }
+            let activeSaves = Set(saveCounts.compactMap { $0.value > 0 ? $0.key : nil })
             return PersistedState(
                 activeEditor: inBackground ? nil : currentEditor,
+                activeSaves: activeSaves,
                 activePreviews: activePreviews,
                 crashedEditors: crashedEditors,
                 crashedPreviews: crashedPreviews
@@ -150,6 +186,10 @@ public final class CrashGuard: CrashGuarding {
             initial.crashedPreviews = loaded.crashedPreviews
             if let crashed = loaded.activeEditor {
                 initial.crashedEditors.insert(crashed)
+                promoted = true
+            }
+            if !loaded.activeSaves.isEmpty {
+                initial.crashedEditors.formUnion(loaded.activeSaves)
                 promoted = true
             }
             if !loaded.activePreviews.isEmpty {
@@ -180,6 +220,23 @@ public final class CrashGuard: CrashGuarding {
         mutate { state in
             if state.currentEditor == assetID {
                 state.currentEditor = nil
+            }
+        }
+    }
+
+    public func beginSaving(assetID: String) {
+        mutate { state in
+            state.saveCounts[assetID, default: 0] += 1
+        }
+    }
+
+    public func endSaving(assetID: String) {
+        mutate { state in
+            guard let count = state.saveCounts[assetID] else { return }
+            if count <= 1 {
+                state.saveCounts.removeValue(forKey: assetID)
+            } else {
+                state.saveCounts[assetID] = count - 1
             }
         }
     }
@@ -237,6 +294,7 @@ public final class CrashGuard: CrashGuarding {
     public func appWillTerminate() {
         mutate { state in
             state.currentEditor = nil
+            state.saveCounts.removeAll()
             state.previewCounts.removeAll()
         }
     }

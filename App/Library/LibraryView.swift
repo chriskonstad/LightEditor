@@ -64,6 +64,7 @@ struct LibraryView: View {
     @Bindable var app: AppModel
     let onOpen: (PhotoAsset) -> Void
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.interfaceTheme) private var interfaceTheme
     @State private var selecting = false
     @State private var selection: Set<String> = []
     @State private var pasting = false
@@ -259,6 +260,7 @@ struct LibraryView: View {
             #endif
             ToolbarItem(placement: .primaryAction) {
                 JobTrayPill(jobs: app.jobs)
+                    .environment(\.interfaceTheme, interfaceTheme)
             }
             ToolbarItem(placement: .primaryAction) {
                 Button("Devices", systemImage: "ipad.and.iphone") { showingDevices = true }

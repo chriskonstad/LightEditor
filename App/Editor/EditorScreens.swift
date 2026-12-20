@@ -360,6 +360,7 @@ struct WorkspaceEditorView: View {
     /// Where the filmstrip goes, or nil for none.
     let filmstrip: Filmstrip.Axis?
     let onSelect: (PhotoAsset) -> Void
+    @Environment(\.interfaceTheme) private var interfaceTheme
     @State private var showInspector = true
     @State private var showHistory = false
 
@@ -561,12 +562,13 @@ struct WorkspaceEditorView: View {
                     Text(model.isRedecoding ? "Re-decoding RAW \(model.info?.decoderVersion ?? "")" : model.filename)
                         .font(.headline)
                         .lineLimit(1)
-                    Text(model.badge).font(.caption).foregroundStyle(Theme.textSecondary)
+                    Text(model.badge).font(.caption).foregroundStyle(interfaceTheme.textSecondaryColor)
                 }
                 .accessibilityIdentifier("editor.title")
                 PreviewStatusIndicator(model: model, showsLabel: true)
                 JobTrayPill(jobs: model.app.jobs, alwaysVisible: true)
             }
+            .environment(\.interfaceTheme, interfaceTheme)
             // macOS 27 draws a glass capsule behind toolbar items and clips to it; without
             // room inside, the title's first letters and the pill's edge were cut off.
             .padding(.horizontal, 10)
@@ -581,10 +583,13 @@ struct WorkspaceEditorView: View {
             Toggle(isOn: $model.compare) { Label("Compare", systemImage: "square.split.2x1") }
                 .accessibilityIdentifier("toolbar.compare")
             EditorMoreMenu(model: model, pasting: $model.showPaste)
+                .environment(\.interfaceTheme, interfaceTheme)
             Button("Export", systemImage: "square.and.arrow.up") { model.showExport = true }
                 .buttonStyle(.borderedProminent)
-                .tint(Theme.accent)
-                .foregroundStyle(Theme.onAccent)
+                // Toolbars host tint/foreground outside custom SwiftUI environment entries on
+                // iPad/Mac, so pass concrete theme colors here to keep Export in Gray's amber.
+                .tint(interfaceTheme.accentColor)
+                .foregroundStyle(interfaceTheme.onAccentColor)
                 .disabled(model.phase != .ready)
                 .accessibilityIdentifier("toolbar.export")
             Button("Inspector", systemImage: "sidebar.trailing") { showInspector.toggle() }

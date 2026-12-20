@@ -6,6 +6,7 @@ struct JobTrayPill: View {
     let jobs: JobCenter
     /// Show "No jobs running" when idle (Mac), or hide entirely (iPhone).
     var alwaysVisible = false
+    @Environment(\.interfaceTheme) private var interfaceTheme
     @State private var showingTray = false
 
     var body: some View {
@@ -37,6 +38,7 @@ struct JobTrayPill: View {
             .accessibilityIdentifier("jobTray")
             .popover(isPresented: $showingTray) {
                 JobTrayList(jobs: jobs)
+                    .environment(\.interfaceTheme, interfaceTheme)
                     .presentationCompactAdaptation(.popover)
                     .themedPopoverSurface()
             }

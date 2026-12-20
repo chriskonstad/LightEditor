@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// Verifies live Dark ↔ Gray switching (without closing the open photo), canvas
@@ -19,29 +20,78 @@ final class GrayInterfaceTests: XCTestCase {
         try? FileManager.default.removeItem(at: library)
     }
 
-    /// Switching Dark ↔ Gray inside the editor keeps the open photo alive, updates
-    /// an unset canvas background to Mid gray (18%), and keeps an explicit background
-    /// choice across further interface switches.
+    /// Switching Dark ↔ Gray from a clean state updates Settings › Editor's unset
+    /// Background row live (Dark → Mid gray 18%) without losing scroll position, keeps
+    /// the open photo alive when toggled inside the editor, and preserves an explicit
+    /// canvas background override across further interface switches.
     func testLiveSwitchAndBackgroundPreference() throws {
         app = launch(extraArgs: [])
         let firstPhoto = element("library.photo.0")
         XCTAssertTrue(firstPhoto.waitForExistence(timeout: 30), "the fixture library didn't load")
+
+        // 1. From a clean state (no stored canvasBackground), open Settings › Editor and verify
+        // toggling Dark -> Gray updates Background live to Mid gray (18%) without losing scroll.
+        if tapIfPresent("library.settings") {
+            let picker = element("interfaceTheme")
+            XCTAssertTrue(picker.waitForExistence(timeout: 5), "no Interface picker in Settings")
+            for _ in 0..<2 where !picker.isHittable || picker.frame.maxY > app.frame.height * 0.65 {
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.38))
+                start.press(forDuration: 0.05, thenDragTo: end)
+                pause(0.5)
+            }
+            let darkSeg = picker.buttons["Dark"].firstMatch
+            let graySeg = picker.buttons["Gray"].firstMatch
+            XCTAssertTrue(darkSeg.exists && graySeg.exists, "expected Dark and Gray segments in Settings")
+            XCTAssertTrue(darkSeg.isSelected, "default Interface should be Dark")
+            let bgRow = element("canvasBackground")
+            XCTAssertTrue(bgRow.waitForExistence(timeout: 5), "no Background picker in Settings")
+            let bgBefore = "\(bgRow.label) \(bgRow.value as? String ?? "")"
+            XCTAssertTrue(
+                bgBefore.contains("Dark") || bgRow.staticTexts["Dark"].exists,
+                "unset Background should resolve to Dark in Dark mode (got: \(bgBefore))"
+            )
+            saveScreenshot("settings-editor-dark")
+
+            graySeg.tap()
+            pause(0.6)
+            XCTAssertTrue(graySeg.isSelected, "tapping Gray in Settings didn't update live")
+            XCTAssertTrue(picker.isHittable, "toggling Gray in Settings reset the scroll position")
+            let bgAfter = "\(bgRow.label) \(bgRow.value as? String ?? "")"
+            XCTAssertTrue(
+                bgAfter.contains("Mid gray (18%)") || bgRow.staticTexts["Mid gray (18%)"].waitForExistence(timeout: 3),
+                "unset Background in Settings didn't follow Gray to Mid gray (18%) (got: \(bgAfter))"
+            )
+            saveScreenshot("settings-editor-gray")
+
+            // Return to Dark before opening the photo so we also test switching live in the editor.
+            darkSeg.tap()
+            pause(0.5)
+            XCTAssertTrue(darkSeg.isSelected, "tapping Dark in Settings didn't update live")
+            XCTAssertTrue(picker.isHittable, "toggling Dark in Settings reset the scroll position")
+            let done = app.buttons["Done"].firstMatch
+            if done.waitForExistence(timeout: 2), done.isHittable {
+                done.tap()
+                pause(0.5)
+            }
+        }
+
+        // 2. Open the photo and switch Dark -> Gray from the More menu while editing.
         firstPhoto.tap()
         XCTAssertTrue(waitUntilEnabled(["editor.export", "toolbar.export"], timeout: 120), "the editor never finished decoding")
         let titleBefore = element("editor.title").label
 
-        // Switch Dark -> Gray from the More menu while editing.
         chooseInMoreMenu(submenu: "Interface", option: "Gray")
         XCTAssertTrue(element("editor.export").exists || element("toolbar.export").exists, "switching to Gray popped the editor")
         XCTAssertEqual(element("editor.title").label, titleBefore, "switching to Gray changed the open photo")
 
-        // Unset canvas background follows Gray -> Mid gray (18%).
+        // Unset canvas background follows Gray -> Mid gray (18%) in the More menu too.
         openMoreSubmenu("Background")
         let midGray = app.buttons["Mid gray (18%)"].firstMatch
         XCTAssertTrue(midGray.waitForExistence(timeout: 5), "no Mid gray (18%) option in Background submenu")
         XCTAssertTrue(midGray.isSelected, "unset canvas background didn't follow Gray to Mid gray (18%)")
 
-        // Explicitly choose Dark canvas background, then toggle interface Gray -> Dark -> Gray:
+        // 3. Explicitly choose Dark canvas background, then toggle interface Gray -> Dark -> Gray:
         // the explicit Dark background must stick.
         let darkBg = app.buttons["Dark"].firstMatch
         XCTAssertTrue(darkBg.waitForExistence(timeout: 5), "no Dark option in Background submenu")
@@ -55,34 +105,7 @@ final class GrayInterfaceTests: XCTestCase {
         XCTAssertTrue(darkBgAfter.waitForExistence(timeout: 5), "no Dark option in Background submenu")
         XCTAssertTrue(darkBgAfter.isSelected, "explicit Dark canvas background was overwritten by interface switch")
         dismissMenu()
-
-        // Go back to Library and verify Settings › Editor reflects Gray and switches live
-        // without losing the sheet's scroll position.
         leaveEditor()
-        if tapIfPresent("library.settings") {
-            let picker = element("interfaceTheme")
-            XCTAssertTrue(picker.waitForExistence(timeout: 5), "no Interface picker in Settings")
-            // Gently scroll so the Editor section (Interface + Background) sits cleanly in view.
-            for _ in 0..<2 where !picker.isHittable || picker.frame.maxY > app.frame.height * 0.65 {
-                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
-                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.38))
-                start.press(forDuration: 0.05, thenDragTo: end)
-                pause(0.5)
-            }
-            let graySeg = picker.buttons["Gray"].firstMatch
-            let darkSeg = picker.buttons["Dark"].firstMatch
-            XCTAssertTrue(graySeg.exists && darkSeg.exists, "expected Dark and Gray segments in Settings")
-            XCTAssertTrue(graySeg.isSelected, "Settings Interface picker didn't reflect Gray")
-            saveScreenshot("settings-editor-gray")
-            darkSeg.tap()
-            pause(0.6)
-            XCTAssertTrue(darkSeg.isSelected, "tapping Dark in Settings didn't update live")
-            XCTAssertTrue(picker.isHittable, "toggling Dark in Settings reset the scroll position")
-            saveScreenshot("settings-editor-dark")
-            graySeg.tap()
-            pause(0.5)
-            XCTAssertTrue(graySeg.isSelected, "tapping Gray in Settings didn't update live")
-        }
     }
 
     /// Captures the job tray popover with a running job in both Dark and Gray modes.
@@ -100,6 +123,32 @@ final class GrayInterfaceTests: XCTestCase {
             pause(0.6)
             saveScreenshot("job-tray-\(theme)")
         }
+    }
+
+    /// On iPad landscape, verifies that from a clean Gray launch (no stored
+    /// canvasBackground) the view bar's Background menu resolves to Mid gray (18%)
+    /// and captures an upright (orientation-baked, EXIF-free) landscape editor proof.
+    func testIPadViewBarBackgroundFollowsGray() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("iPad landscape only") }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+
+        app = launch(extraArgs: ["-interfaceTheme", "gray", "-OpenAssetIndex", "0"])
+        XCTAssertTrue(waitUntilEnabled(["toolbar.export", "editor.export"], timeout: 120), "the editor never finished decoding on iPad")
+        pause(0.8)
+        saveUprightScreenshot("ipad-landscape-editor-gray")
+
+        let bgButton = element("view.background")
+        XCTAssertTrue(bgButton.waitForExistence(timeout: 5), "no view.background menu in iPad view bar")
+        bgButton.tap()
+        pause(0.6)
+        let midGray = app.buttons["Mid gray (18%)"].firstMatch
+        XCTAssertTrue(midGray.waitForExistence(timeout: 5), "no Mid gray (18%) option in iPad view bar menu")
+        XCTAssertTrue(midGray.isSelected, "unset Background in iPad view bar didn't follow Gray to Mid gray (18%)")
+        let grayOption = app.buttons["Gray"].firstMatch
+        XCTAssertTrue(grayOption.waitForExistence(timeout: 5), "no Gray option in iPad view bar menu")
+        XCTAssertTrue(grayOption.isSelected, "iPad view bar Interface section didn't reflect Gray")
+        dismissMenu()
     }
 
     // MARK: Helpers
@@ -162,6 +211,27 @@ final class GrayInterfaceTests: XCTestCase {
         let folder = UITestConfig.outputFolder.appending(path: "job-tray")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? shot.pngRepresentation.write(to: folder.appending(path: "\(name).png"))
+    }
+
+    /// Saves a screenshot baked upright with no EXIF orientation tag so every PNG viewer
+    /// (whether it honors or ignores PNG eXIf orientation) displays landscape upright.
+    private func saveUprightScreenshot(_ name: String) {
+        let shot = XCUIScreen.main.screenshot()
+        let image = shot.image
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        format.opaque = true
+        let baked = UIGraphicsImageRenderer(size: image.size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: image.size))
+        }
+        let png = baked.pngData() ?? shot.pngRepresentation
+        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let folder = UITestConfig.outputFolder.appending(path: "job-tray")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? png.write(to: folder.appending(path: "\(name).png"))
     }
 
     @discardableResult

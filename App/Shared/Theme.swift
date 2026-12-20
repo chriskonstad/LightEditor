@@ -23,6 +23,8 @@ extension InterfaceTheme {
     var groundColor: Color { Color(hex: palette.ground) }
     var panelColor: Color { Color(hex: palette.panel) }
     var accentColor: Color { Color(hex: palette.accent) }
+    var onAccentColor: Color { Color(hex: palette.onAccent) }
+    var textSecondaryColor: Color { Color(hex: palette.textSecondary) }
 }
 
 /// A `ShapeStyle` that resolves a palette color from `EnvironmentValues.interfaceTheme`.

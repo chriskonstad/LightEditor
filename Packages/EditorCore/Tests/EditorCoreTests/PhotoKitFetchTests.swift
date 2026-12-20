@@ -1,6 +1,7 @@
 import Foundation
 import Photos
 import Testing
+import UniformTypeIdentifiers
 @testable import EditorCore
 
 /// What the app asks Photos for when it lists an album.
@@ -65,5 +66,23 @@ import Testing
     @Test func everyAlbumAsksTheSameWay() {
         let sets = Set(Self.albums.map { PhotoKitLibrary.fetchOptions(for: $0).includeAssetSourceTypes.rawValue })
         #expect(sets.count == 1, "one album listing other sources than the rest brings the duplicates back for that album")
+    }
+}
+
+/// Issue #3's fallback route (`PHImageManager.requestImageDataAndOrientation`) hands
+/// over the JPEG of a RAW+JPEG pair. A RAW original must never be edited from it.
+@Suite struct PhotoKitFallbackTypeTests {
+    @Test func aRAWOriginalOnlyFallsBackToARAW() {
+        let arw = UTType("com.sony.arw-raw-image")
+        #expect(PhotoKitLibrary.fallback(delivering: "com.sony.arw-raw-image", canStandInFor: arw))
+        #expect(!PhotoKitLibrary.fallback(delivering: UTType.jpeg.identifier, canStandInFor: arw))
+        #expect(!PhotoKitLibrary.fallback(delivering: UTType.heic.identifier, canStandInFor: arw))
+        #expect(!PhotoKitLibrary.fallback(delivering: nil, canStandInFor: arw))
+    }
+
+    @Test func aNonRAWOriginalTakesAnyImage() {
+        #expect(PhotoKitLibrary.fallback(delivering: UTType.tiff.identifier, canStandInFor: .tiff))
+        #expect(PhotoKitLibrary.fallback(delivering: UTType.jpeg.identifier, canStandInFor: .heic))
+        #expect(PhotoKitLibrary.fallback(delivering: UTType.tiff.identifier, canStandInFor: nil))
     }
 }

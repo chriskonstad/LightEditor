@@ -281,7 +281,7 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
             let placeholderName = Self.cachePrefix(phAsset.localIdentifier) + filename
             guard let fallbackURL = try await Self.originals.storeFallback(
                 for: placeholderName,
-                fallbacks: imageDataFallbacks(for: phAsset, filename: filename, progress: progress)
+                fallbacks: imageDataFallbacks(for: phAsset, original: nil, filename: filename, progress: progress)
             ) else {
                 throw LibraryError.noOriginal
             }
@@ -311,7 +311,7 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
             ?? (Self.cachePrefix(phAsset.localIdentifier) + filename)
         guard let url = try await Self.originals.storeFallback(
             for: primaryCacheName,
-            fallbacks: imageDataFallbacks(for: phAsset, filename: filename, progress: progress)
+            fallbacks: imageDataFallbacks(for: phAsset, original: resourceInfo?.0, filename: filename, progress: progress)
         ) else {
             return nil
         }
@@ -406,10 +406,10 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         }
         let fallbacks: [@Sendable () async throws -> OriginalsCache.FallbackSource?] = failAll
             ? []
-            : imageDataFallbacks(for: asset, filename: filename, progress: progress)
+            : imageDataFallbacks(for: asset, original: resource, filename: filename, progress: progress)
         #else
         let failPrimary = false
-        let fallbacks = imageDataFallbacks(for: asset, filename: filename, progress: progress)
+        let fallbacks = imageDataFallbacks(for: asset, original: resource, filename: filename, progress: progress)
         #endif
         return try await Self.originals.file(named: cacheName, fetch: { destination in
             if failPrimary {
@@ -424,16 +424,23 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
     }
 
     /// PhotoKit's other route to an asset's bytes: `PHImageManager.requestImageDataAndOrientation`
-    /// for `.original`, then `.unadjusted`, with network access allowed.
+    /// for `.original`, then `.unadjusted`, with network access allowed. `original` is
+    /// the resource the primary route downloads, when the asset has one.
     private func imageDataFallbacks(
         for asset: PHAsset,
+        original: PHAssetResource?,
         filename: String,
         progress: @escaping @Sendable (Double) -> Void
     ) -> [@Sendable () async throws -> OriginalsCache.FallbackSource?] {
         let assetBox = UncheckedBox(asset)
+        let originalType = original.flatMap { UTType($0.uniformTypeIdentifier) }
         return [PHImageRequestOptionsVersion.original, .unadjusted].map { version in
             { [self] in
                 guard let (data, dataUTI) = await self.requestImageData(for: assetBox.value, version: version, progress: progress) else {
+                    return nil
+                }
+                guard Self.fallback(delivering: dataUTI, canStandInFor: originalType) else {
+                    OriginalsCache.log.error("PHImageManager fallback (version \(version.rawValue, privacy: .public)) delivered \(dataUTI ?? "an unknown type", privacy: .public) for a RAW original; not using it")
                     return nil
                 }
                 let fallbackName = Self.fallbackCacheName(asset: assetBox.value, filename: filename, dataUTI: dataUTI, version: version)
@@ -494,6 +501,16 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
             }
             if let id { manager.cancelImageRequest(id) }
         }
+    }
+
+    /// Whether bytes from the fallback route can stand in for the original. A RAW
+    /// original never falls back to a non-RAW rendition: for a RAW+JPEG pair,
+    /// `requestImageDataAndOrientation` hands over the JPEG, and editing that in
+    /// place of the RAW (and saving the result) would quietly lose the RAW's range.
+    static func fallback(delivering deliveredUTI: String?, canStandInFor originalType: UTType?) -> Bool {
+        guard let originalType, originalType.conforms(to: .rawImage) else { return true }
+        guard let deliveredUTI, let delivered = UTType(deliveredUTI) else { return false }
+        return delivered.conforms(to: .rawImage)
     }
 
     /// Names a fallback copy after the asset and the UTI PhotoKit actually delivered,

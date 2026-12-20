@@ -74,7 +74,12 @@ struct NewMaskGrid: View {
     var body: some View {
         let shapes: [MaskShape] = [.ai(kind: .subject), .ai(kind: .sky), .ai(kind: .people), .ai(kind: .background), .object(seeds: [])]
             + Self.drawShapes + Self.rangeShapes
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 8)], spacing: 8) {
+        #if os(iOS)
+        let minTileWidth: CGFloat = 162
+        #else
+        let minTileWidth: CGFloat = 96
+        #endif
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: minTileWidth), spacing: 8)], spacing: 8) {
             ForEach(shapes, id: \.displayName) { shape in
                 Button { model.addMask(shape) } label: {
                     VStack(spacing: 6) {
@@ -84,7 +89,6 @@ struct NewMaskGrid: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.vertical, 8)
-                    .padding(.horizontal, 6)
                     .frame(maxWidth: .infinity, minHeight: 64)
                     .background(Theme.panelRaised, in: RoundedRectangle(cornerRadius: 10))
                     .foregroundStyle(shape.isAI ? Theme.accent : Theme.textPrimary)

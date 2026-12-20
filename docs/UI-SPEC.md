@@ -11,13 +11,13 @@ This spec comes from the mocks at https://claude.ai/artifact/RWe7rQCDhk5K45MKNW6
   - Dividers `#23252A`
   - Text: primary `#ECECEC`, secondary `#9DA1A8`
   - Accent: amber `#E8A33D` (text on amber `#1A1206`); destructive red `#FF453A`
-- **Gray UI (opt-in)**, strictly neutral grays (`R = G = B`, no tint) built around middle gray so the interface approximates middle gray for color evaluation without the brightness illusions of a near-black surround, using light text and the dark system appearance so every text color meets WCAG AA (≥ 4.5:1) and system menus, alerts and keyboards never flash white next to the photo:
-  - Ground `#4E4E4E`
-  - Panels `#545454` and `#5A5A5A`
-  - Dividers `#707070`
-  - Control wells and slider tracks `#3A3A3A`
-  - Text: primary `#F7F7F7`, secondary `#D2D2D2`
-  - Accent: amber `#FFCD51` (text on amber `#1A1206`); destructive red `#FFC4BC`
+- **Gray UI (opt-in)**, strictly neutral grays (`R = G = B`, no tint) pushed as close to 18% middle gray (`#767676`, `L* = 49.6`) as WCAG 2.1 AA (≥ 4.5:1) allows for primary, secondary and amber accent text, using light text and the dark system appearance so system menus, alerts and keyboards never flash white next to the photo:
+  - Ground `#666666` (`L* = 43.2`, library grid, iPhone panel, sheet backdrop)
+  - Panels `#626262` (`L* = 41.6`, bars, sidebar, inspector, filmstrip, popovers) and recessed cards `#565656` (`L* = 36.6`, grouped rows, tiles, chips)
+  - Dividers `#7C7C7C` (`L* = 52.0`)
+  - Control wells and slider tracks `#424242` (`L* = 28.0`)
+  - Text: primary `#FFFFFF`, secondary `#E6E6E6`
+  - Accent: amber `#FFE654` (text on amber `#1A1206`); destructive red `#FF665E` on dark-red well `#361717` (5.66:1, unmistakably red)
 - **One accent:** amber, used for selection, primary actions, slider fill and progress.
 - **System font** (SF). Use tabular numerals for all values.
 - **Native controls** where a system control fits: segmented tab pickers, standard sheets and menus. Editing sliders and color wheels are custom (see "Adjusting values"), because the system slider can't do fine adjustment, hold-to-compare or double-tap reset.

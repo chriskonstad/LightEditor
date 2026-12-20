@@ -314,7 +314,7 @@ struct LibraryView: View {
                 app.bulkApply(.reset, to: selectedAssets, label: "Resetting \(selection.count) photos")
                 endSelection()
             }
-            .foregroundStyle(Theme.destructive)
+            .themedDestructive()
             .disabled(selection.isEmpty)
         }
         .labelStyle(.titleAndIcon)
@@ -342,7 +342,7 @@ struct AccessView: View {
                 .frame(maxWidth: 420)
             if app.authorization == .denied {
                 Text("Access is turned off. Allow it in Settings › Privacy › Photos.")
-                    .foregroundStyle(Theme.destructive)
+                    .themedDestructive()
             } else {
                 Button("Allow Photos Access") { Task { await app.requestAccess() } }
                     .buttonStyle(AccentButtonStyle())
@@ -490,7 +490,7 @@ struct BulkExportSheet: View {
                             Text("Adds the RAWs with their edits to \(app.photosLibrary.displayName), where you can keep editing them. The files here stay as they are.")
                         }
                     }
-                    if let errorMessage { Text(errorMessage).foregroundStyle(Theme.destructive) }
+                    if let errorMessage { Text(errorMessage).themedDestructive() }
                 }
                 .themedListRows()
             }

@@ -73,9 +73,11 @@ struct FeedbackSheet: View {
                 Group {
                     Section {
                         kindPicker
-                        TextField(prompt, text: $draft.text, axis: .vertical)
-                            .lineLimit(4...12)
-                            .accessibilityIdentifier("feedback.text")
+                        TextField(text: $draft.text, prompt: Text(prompt).foregroundStyle(Theme.textSecondary), axis: .vertical) {
+                            Text(prompt)
+                        }
+                        .lineLimit(4...12)
+                        .accessibilityIdentifier("feedback.text")
                     }
                     Section {
                         infoToggle
@@ -206,7 +208,7 @@ struct FeedbackSheet: View {
                 .disabled(draft.shareFiles.isEmpty)
                 .accessibilityIdentifier("feedback.share")
         }
-        .buttonStyle(.bordered)
+        .themedSecondaryActionButton()
         // Until the logs are read, when they're included.
         .disabled(!draft.isReady)
         .padding(.horizontal)

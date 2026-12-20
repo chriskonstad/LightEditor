@@ -156,15 +156,33 @@ import Testing
         }
     }
 
+    @Test func grayGroundApproximatesMiddleGray() {
+        let p = InterfaceTheme.gray.palette
+        // 18% middle gray (#767676) has relative luminance 0.1812 (L* = 49.6).
+        // Gray ground (#666666) sits at L* = 43.2 (Y = 0.1329), within 6.4 L* while
+        // keeping primary, secondary and amber accent text at >= 4.5:1 WCAG AA.
+        #expect(InterfaceTheme.relativeLuminance(hex: p.ground) >= 0.12)
+        #expect(InterfaceTheme.relativeLuminance(hex: p.panel) >= 0.11)
+    }
+
     @Test(arguments: InterfaceTheme.allCases)
     func everyTextColorMeetsWCAGContrast(_ theme: InterfaceTheme) {
         let p = theme.palette
         let surfaces = [p.ground, p.panel, p.panelRaised, p.controlWell]
-        let foregrounds = [p.textPrimary, p.textSecondary, p.accent, p.destructive]
+        let foregrounds = [p.textPrimary, p.textSecondary, p.accent]
         for surface in surfaces {
             for fg in foregrounds {
                 let ratio = InterfaceTheme.contrastRatio(fg, surface)
                 #expect(ratio >= 4.5, "\(theme) contrast #\(String(fg, radix: 16)) on #\(String(surface, radix: 16)) is \(ratio)")
+            }
+        }
+        if let well = p.destructiveWell {
+            let ratio = InterfaceTheme.contrastRatio(p.destructive, well)
+            #expect(ratio >= 4.5, "\(theme) destructive contrast on well is \(ratio)")
+        } else {
+            for surface in surfaces {
+                let ratio = InterfaceTheme.contrastRatio(p.destructive, surface)
+                #expect(ratio >= 4.5, "\(theme) destructive contrast on #\(String(surface, radix: 16)) is \(ratio)")
             }
         }
         let onAccentRatio = InterfaceTheme.contrastRatio(p.onAccent, p.accent)

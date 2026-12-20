@@ -43,6 +43,10 @@ public enum InterfaceTheme: String, CaseIterable, Identifiable, Sendable {
         public let accent: UInt32
         public let onAccent: UInt32
         public let destructive: UInt32
+        /// Optional dark-red pill/banner well behind `destructive` text when the theme's
+        /// neutral surfaces sit near middle gray (where red cannot reach 4.5:1 bare without
+        /// turning pastel pink). `nil` in Dark mode, where bare red already clears 4.5:1.
+        public let destructiveWell: UInt32?
     }
 
     public var palette: Palette {
@@ -58,20 +62,22 @@ public enum InterfaceTheme: String, CaseIterable, Identifiable, Sendable {
                 textSecondary: 0x9DA1A8,
                 accent: 0xE8A33D,
                 onAccent: 0x1A1206,
-                destructive: 0xFF453A
+                destructive: 0xFF453A,
+                destructiveWell: nil
             )
         case .gray:
             Palette(
-                ground: 0x4E4E4E,
-                panel: 0x545454,
-                panelRaised: 0x5A5A5A,
-                divider: 0x707070,
-                controlWell: 0x3A3A3A,
-                textPrimary: 0xF7F7F7,
-                textSecondary: 0xD2D2D2,
-                accent: 0xFFCD51,
+                ground: 0x666666,
+                panel: 0x626262,
+                panelRaised: 0x565656,
+                divider: 0x7C7C7C,
+                controlWell: 0x424242,
+                textPrimary: 0xFFFFFF,
+                textSecondary: 0xE6E6E6,
+                accent: 0xFFE654,
                 onAccent: 0x1A1206,
-                destructive: 0xFFC4BC
+                destructive: 0xFF665E,
+                destructiveWell: 0x361717
             )
         }
     }

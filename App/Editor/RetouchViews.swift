@@ -54,7 +54,7 @@ struct RetouchTools: View {
                         Spacer()
                         Button("Delete", systemImage: "trash", role: .destructive) { model.deleteSpot(spot.id) }
                             .labelStyle(.iconOnly)
-                            .foregroundStyle(Theme.destructive)
+                            .themedDestructive(compact: true)
                             .accessibilityIdentifier("retouch.delete")
                     }
                     if spot.kind == .remove {
@@ -82,7 +82,7 @@ struct RetouchTools: View {
 
             HStack {
                 Toggle("Show spots", isOn: $model.showSpots)
-                    .toggleStyle(.button)
+                    .themedToggleButton()
                     .font(.subheadline)
                 Text("\(model.retouches.count) spot\(model.retouches.count == 1 ? "" : "s")")
                     .font(.caption)

@@ -104,7 +104,7 @@ struct CropTools: View {
                                     Label("Auto", systemImage: "level")
                                 }
                             }
-                            .buttonStyle(.bordered)
+                            .themedBorderedButton()
                             .controlSize(.small)
                             .disabled(model.isLeveling)
                             .accessibilityHint("Levels the photo from the camera's level, or Apple's horizon detection")
@@ -146,7 +146,7 @@ struct CropTools: View {
                         }
                         Spacer()
                         Button(model.perspectiveCorners == nil ? "Set Corners…" : "Edit Corners…") { model.editingCorners = true }
-                            .buttonStyle(.bordered)
+                            .themedBorderedButton()
                             .controlSize(.large)
                             .accessibilityHint("Drag four corners onto a rectangle in the photo to correct its perspective without cropping")
                             .accessibilityIdentifier("corners.edit")
@@ -331,7 +331,7 @@ struct ExportSheet: View {
                         }
                     }
                     if let errorMessage {
-                        Text(errorMessage).foregroundStyle(Theme.destructive)
+                        Text(errorMessage).themedDestructive()
                     }
                 }
                 .themedListRows()

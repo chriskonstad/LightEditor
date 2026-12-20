@@ -21,7 +21,7 @@ struct JobTrayPill: View {
                         Text(photos > 0 ? "\(photos) photo\(photos == 1 ? "" : "s") left" : "\(count)")
                             .font(.caption.monospacedDigit().weight(.semibold))
                     } else if jobs.visibleJobs.contains(where: { if case .failed = $0.state { true } else { false } }) {
-                        Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.destructive)
+                        Image(systemName: "exclamationmark.circle").themedDestructive(compact: true)
                     } else if !jobs.visibleJobs.isEmpty {
                         Image(systemName: "checkmark.circle").foregroundStyle(Theme.accent)
                     } else {
@@ -92,7 +92,7 @@ struct JobRow: View {
                 case .cancelled:
                     Text("Cancelled").font(.caption).foregroundStyle(Theme.textSecondary)
                 case .failed(let message):
-                    Text(message).font(.caption).foregroundStyle(Theme.destructive).lineLimit(3)
+                    Text(message).font(.caption).themedDestructive().lineLimit(3)
                 }
             }
             if job.isActive {

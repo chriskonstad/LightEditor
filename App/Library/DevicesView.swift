@@ -37,7 +37,7 @@ struct DevicesSheet: View {
                                 Label("Editing the photos on \(host)", systemImage: "ipad.and.iphone")
                             }
                             Button("Disconnect", role: .destructive) { remote.disconnect() }
-                                .foregroundStyle(Theme.destructive)
+                                .themedDestructive()
                                 .accessibilityIdentifier("devices.disconnect")
                         } footer: {
                             Text(remote.reconnecting
@@ -49,7 +49,7 @@ struct DevicesSheet: View {
                             Label(remote.clientConnected ? "\(client) is editing this library" : "\(client) is away and will reconnect",
                                   systemImage: "ipad.and.iphone")
                             Button("Disconnect", role: .destructive) { remote.disconnect() }
-                                .foregroundStyle(Theme.destructive)
+                                .themedDestructive()
                                 .accessibilityIdentifier("devices.disconnect")
                         } footer: {
                             Text("You can lock this device or use other apps. \(client) keeps editing and catches up when you open LightEditor again.")
@@ -91,7 +91,7 @@ struct DevicesSheet: View {
                                     Spacer()
                                     Button("Forget", role: .destructive) { remote.forget(device) }
                                         .buttonStyle(.borderless)
-                                        .foregroundStyle(Theme.destructive)
+                                        .themedDestructive(compact: true)
                                         .accessibilityIdentifier("devices.forget.\(device.name)")
                                 }
                             }
@@ -102,7 +102,7 @@ struct DevicesSheet: View {
                         }
                     }
                     if let message = remote.message {
-                        Section { Text(message).foregroundStyle(Theme.destructive) }
+                        Section { Text(message).themedDestructive() }
                     }
                 }
                 .themedListRows()
@@ -152,7 +152,7 @@ struct ConnectionApprovalView: View {
             } else {
                 HStack(spacing: 12) {
                     Button("Don't Allow", role: .cancel) { remote.respond(allow: false) }
-                        .buttonStyle(.bordered)
+                        .themedSecondaryActionButton()
                         .accessibilityIdentifier("approval.decline")
                     Button("Allow") { remote.respond(allow: true) }
                         .buttonStyle(AccentButtonStyle())

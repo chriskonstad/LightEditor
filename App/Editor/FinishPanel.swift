@@ -83,7 +83,7 @@ struct FinishPanel: View {
                     .font(.subheadline)
                     .frame(minHeight: Theme.minTouch)
             }
-            .buttonStyle(.bordered)
+            .themedBorderedButton()
             .tint(Theme.accent)
             .accessibilityIdentifier("lastUsed.\(part.rawValue)")
         }
@@ -315,7 +315,7 @@ struct FinishPanel: View {
                 Spacer(minLength: 8)
             }
             Button(logo == nil ? "Choose Logo…" : "Replace…") { importingLogo = true }
-                .buttonStyle(.bordered)
+                .themedBorderedButton()
                 .controlSize(.large)
                 .accessibilityIdentifier("watermark.chooseLogo")
             if logo == nil { Spacer(minLength: 0) }

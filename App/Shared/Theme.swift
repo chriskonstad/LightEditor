@@ -13,9 +13,11 @@ extension EnvironmentValues {
 
 extension InterfaceTheme {
     /// Both Dark and Gray use the dark system appearance: measurement shows light
-    /// text on neutral mid-dark gray (#4E–#5A) sits closer to 18% middle gray while
-    /// keeping every text color, golden amber accent and destructive red at >= 4.5:1
-    /// and avoiding bright white system menus, alerts and keyboards next to the photo.
+    /// text on neutral mid-gray surfaces (#66/#62/#56, L* = 43/42/37 around the
+    /// #767676 L* = 50 canvas) sits far closer to 18% middle gray than the light
+    /// side (#A4+ / L* = 67+), keeps primary, secondary and warm amber text at
+    /// >= 4.5:1, and avoids bright white system menus, alerts and keyboards next
+    /// to the photo.
     var colorScheme: ColorScheme { .dark }
 
     var groundColor: Color { Color(hex: palette.ground) }
@@ -62,6 +64,12 @@ enum Theme {
     static let accent = Color(DynamicThemeColor(dark: dark.accent, gray: gray.accent))
     static let onAccent = Color(DynamicThemeColor(dark: dark.onAccent, gray: gray.onAccent))
     static let destructive = Color(DynamicThemeColor(dark: dark.destructive, gray: gray.destructive))
+    static let destructiveWell = Color(DynamicThemeColor(
+        dark: dark.ground,
+        gray: gray.destructiveWell ?? gray.controlWell,
+        darkOpacity: 0,
+        grayOpacity: 1
+    ))
 
     /// Unfilled track behind `FineSlider`: subtle light tint in Dark, recessed
     /// dark-neutral groove in Gray so the amber fill and white thumb stay distinct.
@@ -126,6 +134,28 @@ extension View {
     func themedBarBackground() -> some View {
         modifier(ThemedBarBackgroundModifier())
     }
+
+    /// Styles inline destructive buttons, icons and error text so they stay unmistakably
+    /// red at >= 5.5:1 in Gray mode (sitting on a dark-red well) while leaving Dark unchanged.
+    func themedDestructive(compact: Bool = false) -> some View {
+        modifier(ThemedDestructiveModifier(compact: compact))
+    }
+
+    /// Replaces `.buttonStyle(.bordered)` on gray surfaces so accent-tinted bordered
+    /// buttons render on a crisp recessed neutral well instead of muddy olive.
+    func themedBorderedButton() -> some View {
+        modifier(ThemedBorderedButtonModifier())
+    }
+
+    /// Neutral-text bordered action buttons (e.g. Feedback send bar, Don't Allow) on gray surfaces.
+    func themedSecondaryActionButton() -> some View {
+        modifier(ThemedSecondaryActionButtonModifier())
+    }
+
+    /// Replaces `.toggleStyle(.button)` on gray surfaces so active/inactive pills stay crisp and legible.
+    func themedToggleButton() -> some View {
+        modifier(ThemedToggleButtonModifier())
+    }
 }
 
 private struct ThemedInterfaceModifier: ViewModifier {
@@ -170,7 +200,7 @@ private struct MacWindowBackdrop: NSViewRepresentable {
 
     private func apply(to view: NSView) {
         guard let window = view.window else { return }
-        let hex = theme.palette.ground
+        let hex = theme.palette.panel
         let color = NSColor(
             srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
             green: CGFloat((hex >> 8) & 0xFF) / 255,
@@ -245,7 +275,7 @@ private struct ThemedSheetSurfaceModifier: ViewModifier {
         if theme == .gray {
             content
                 .background(Theme.ground)
-                .presentationBackground(Theme.ground)
+                .presentationBackground(theme.groundColor)
                 .foregroundStyle(Theme.textPrimary, Theme.textSecondary)
         } else {
             content
@@ -259,7 +289,7 @@ private struct ThemedPopoverSurfaceModifier: ViewModifier {
     func body(content: Content) -> some View {
         if theme == .gray {
             content
-                .presentationBackground(Theme.panel)
+                .presentationBackground(theme.panelColor)
                 .foregroundStyle(Theme.textPrimary, Theme.textSecondary)
         } else {
             content
@@ -278,6 +308,112 @@ private struct ThemedBarBackgroundModifier: ViewModifier {
         } else {
             content.background(.bar)
         }
+    }
+}
+
+private struct ThemedDestructiveModifier: ViewModifier {
+    let compact: Bool
+    @Environment(\.interfaceTheme) private var theme
+
+    func body(content: Content) -> some View {
+        if theme == .gray {
+            content
+                .foregroundStyle(Theme.destructive)
+                .padding(.horizontal, compact ? 6 : 10)
+                .padding(.vertical, compact ? 4 : 5)
+                .background(Theme.destructiveWell, in: RoundedRectangle(cornerRadius: compact ? 6 : 8))
+                .overlay(
+                    RoundedRectangle(cornerRadius: compact ? 6 : 8)
+                        .strokeBorder(Theme.destructive.opacity(0.45), lineWidth: 0.75)
+                )
+        } else {
+            content.foregroundStyle(Theme.destructive)
+        }
+    }
+}
+
+private struct ThemedBorderedButtonModifier: ViewModifier {
+    @Environment(\.interfaceTheme) private var theme
+
+    func body(content: Content) -> some View {
+        if theme == .gray {
+            content.buttonStyle(GrayWellButtonStyle())
+        } else {
+            content.buttonStyle(.bordered)
+        }
+    }
+}
+
+private struct GrayWellButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.controlSize) private var controlSize
+
+    func makeBody(configuration: Configuration) -> some View {
+        let isLarge = controlSize == .large
+        let isSmall = controlSize == .small || controlSize == .mini
+        configuration.label
+            .foregroundStyle(Theme.accent)
+            .padding(.horizontal, isLarge ? 16 : (isSmall ? 10 : 12))
+            .padding(.vertical, isLarge ? 8 : (isSmall ? 5 : 6))
+            .frame(minHeight: isLarge ? Theme.minTouch : nil)
+            .background(Theme.controlWell.opacity(configuration.isPressed ? 0.75 : 1), in: Capsule())
+            .overlay(Capsule().strokeBorder(Theme.divider.opacity(0.6), lineWidth: 0.75))
+            .opacity(isEnabled ? 1 : 0.45)
+    }
+}
+
+private struct ThemedSecondaryActionButtonModifier: ViewModifier {
+    @Environment(\.interfaceTheme) private var theme
+
+    func body(content: Content) -> some View {
+        if theme == .gray {
+            content.buttonStyle(GraySecondaryButtonStyle())
+        } else {
+            content.buttonStyle(.bordered)
+        }
+    }
+}
+
+private struct GraySecondaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(Theme.textPrimary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Theme.controlWell.opacity(configuration.isPressed ? 0.75 : 1), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.divider.opacity(0.6), lineWidth: 0.75))
+            .opacity(isEnabled ? 1 : 0.45)
+    }
+}
+
+private struct ThemedToggleButtonModifier: ViewModifier {
+    @Environment(\.interfaceTheme) private var theme
+
+    func body(content: Content) -> some View {
+        if theme == .gray {
+            content.toggleStyle(GrayToggleButtonStyle())
+        } else {
+            content.toggleStyle(.button)
+        }
+    }
+}
+
+private struct GrayToggleButtonStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            configuration.label
+                .foregroundStyle(configuration.isOn ? Theme.onAccent : Theme.textPrimary)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 34)
+                .background(configuration.isOn ? Theme.accent : Theme.controlWell, in: Capsule())
+                .overlay(Capsule().strokeBorder(configuration.isOn ? Color.clear : Theme.divider.opacity(0.6), lineWidth: 0.75))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
     }
 }
 

@@ -34,11 +34,12 @@ source scripts/lib/watchdog.sh
 source scripts/lib/simulators.sh
 
 devices=("iPhone SE (3rd generation)" "iPad mini (A17 Pro)")
+custom_devices=0
 build=1 only=() strict=1 record=0 quick=0
 while (( $# )); do
     case $1 in
         --all) devices=("iPhone SE (3rd generation)" "iPad mini (A17 Pro)" "iPhone 18 Pro Max" "iPad Pro 13-inch (M5)") ;;
-        --devices) shift; devices=("${(@s:,:)1}") ;;
+        --devices) shift; devices=("${(@s:,:)1}"); custom_devices=1 ;;
         --only) shift; only+=("$1") ;;
         --keep) ;;  # Accepted for old habits; simulators are per run now.
         --no-build) build=0 ;;
@@ -76,21 +77,35 @@ cp UITests/audit-baseline.txt $work/baseline.txt
 
 # The shards: (device, tests). iPhones are portrait-only, so no landscape shard.
 shards=()
-add_shard() { shards+=("$1|$2"); }
-for device in $devices; do
-    if (( ${#only} )); then
-        for spec in $only; do
-            [[ $spec == */* || $spec == *Tests ]] && add_shard $device "$spec" || add_shard $device "ScreenAuditTests/$spec"
-        done
-        continue
-    fi
-    # Longest first, so the pool finishes together.
-    (( quick )) || [[ $device != iPad* ]] || add_shard $device "ScreenAuditTests/testScreensInLandscape"
-    add_shard $device "JourneyTests"
-    add_shard $device "ScreenAuditTests/testScreensAtDefaultTextSize"
-    add_shard $device "EditorBehaviorTests InterruptionTests"
-    (( quick )) || add_shard $device "ScreenAuditTests/testScreensAtLargestAccessibilityTextSize"
-done
+base_devices=("${devices[@]}")
+devices=()
+add_shard() {
+    shards+=("$1|$2")
+    (( ${devices[(Ie)$1]} )) || devices+=("$1")
+}
+if (( ${#only} )); then
+    for spec in $only; do
+        if [[ $spec == *"|"* ]]; then
+            add_shard "${spec%%|*}" "${spec#*|}"
+        else
+            test_spec=$([[ $spec == */* || $spec == *Tests ]] && echo "$spec" || echo "ScreenAuditTests/$spec")
+            for device in $base_devices; do
+                add_shard $device "$test_spec"
+            done
+        fi
+    done
+else
+    for device in $base_devices; do
+        # Longest first, so the pool finishes together.
+        (( quick )) || [[ $device != iPad* ]] || add_shard $device "ScreenAuditTests/testScreensInLandscape"
+        add_shard $device "JourneyTests"
+        add_shard $device "ScreenAuditTests/testScreensAtDefaultTextSize"
+        add_shard $device "EditorBehaviorTests InterruptionTests"
+        (( quick )) || add_shard $device "ScreenAuditTests/testScreensAtLargestAccessibilityTextSize"
+    done
+    # Always cover a 390 pt iPhone with Accessibility › Button Shapes enabled (issue #7).
+    (( custom_devices )) || add_shard "iPhone 12 Pro" "ScreenAuditTests/testEditorWithButtonShapes"
+fi
 
 # Simulators: leased from the machine-wide pool and booted while the app builds. Each
 # slot starts on the device type with the most shards still unassigned.
@@ -176,8 +191,12 @@ since=$(date "+%Y-%m-%d %H:%M:%S")
 echo "Testing ${#shards} shards on ${#booted} simulator(s): ${(j:, :)devices}"
 stall=${UI_STALL_SECONDS:-120} limit=${UI_SHARD_LIMIT:-900}
 run_shard() {
-    local n=$1 udid=$2 tests=$3 filter=()
+    local n=$1 udid=$2 tests=$3 filter=() shapes=0 rc=0
     for t in ${=tests}; do filter+=(-only-testing:"LightEditorUITests/$t"); done
+    if [[ $tests == *ButtonShapes* ]]; then
+        shapes=1
+        xcrun simctl spawn $udid defaults write com.apple.Accessibility ButtonShapesEnabled -bool true
+    fi
     TEST_RUNNER_UITEST_LIBRARY=$library \
     TEST_RUNNER_UITEST_FIXTURES=$work/fixtures \
     TEST_RUNNER_UITEST_BASELINE=$work/baseline.txt \
@@ -188,7 +207,11 @@ run_shard() {
     watch_run $results/shard-$n.log $stall $limit \
         xcodebuild test-without-building -xctestrun $xctestrun -destination "id=$udid" $filter \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 420 -maximum-test-execution-time-allowance 600 \
-            -collect-test-diagnostics never -resultBundlePath $results/shard-$n.xcresult
+            -collect-test-diagnostics never -resultBundlePath $results/shard-$n.xcresult || rc=$?
+    if (( shapes )); then
+        xcrun simctl spawn $udid defaults delete com.apple.Accessibility ButtonShapesEnabled 2>/dev/null || true
+    fi
+    return $rc
 }
 # A simulator's checker reports are read before it shuts down (log show needs it booted).
 retire() {

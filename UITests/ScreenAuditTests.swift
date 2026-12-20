@@ -28,6 +28,71 @@ final class ScreenAuditTests: XCTestCase {
         try walkScreens(contentSize: .large, orientation: "landscape")
     }
 
+    /// Walks the editor with Accessibility › Button Shapes enabled (set by
+    /// scripts/test-ui.sh on a 390 pt iPhone 12 Pro) to guard against issue #7's
+    /// bar overflow and verify Undo/Redo placement in the top bar (issue #6).
+    func testEditorWithButtonShapes() throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("Button Shapes editor audit targets iPhone") }
+        app = launch(contentSize: .large)
+        let auditor = ScreenAuditor(app: app, contentSize: .large, orientation: "portrait-shapes")
+
+        let firstPhoto = app.descendants(matching: .any)["library.photo.0"]
+        XCTAssertTrue(firstPhoto.waitForExistence(timeout: 30), "the fixture library didn't load (\(UITestConfig.libraryPath))")
+        firstPhoto.tap()
+        XCTAssertTrue(waitUntilEnabled(["editor.export"], timeout: 120), "the editor never finished decoding")
+        auditor.capture("editor")
+
+        // Verify all editor chrome buttons stay inside the window with >= 44 pt hit targets,
+        // and that Undo sits directly left of Redo in the top bar.
+        let window = app.windows.firstMatch.frame
+        for id in ["editor.back", "editor.undo", "editor.redo", "editor.more", "editor.copy", "editor.crop", "editor.retouch", "editor.export"] {
+            let control = app.descendants(matching: .any)[id].firstMatch
+            XCTAssertTrue(control.exists, "missing editor chrome control \(id)")
+            XCTAssertGreaterThanOrEqual(control.frame.minX, window.minX - 1, "\(id) overflows left edge: \(control.frame)")
+            XCTAssertLessThanOrEqual(control.frame.maxX, window.maxX + 1, "\(id) overflows right edge: \(control.frame) in \(window.width) pt window")
+            XCTAssertGreaterThanOrEqual(control.frame.width, 43.5, "\(id) width under 44 pt: \(control.frame)")
+            XCTAssertGreaterThanOrEqual(control.frame.height, 43.5, "\(id) height under 44 pt: \(control.frame)")
+        }
+        let undo = app.descendants(matching: .any)["editor.undo"].firstMatch
+        let redo = app.descendants(matching: .any)["editor.redo"].firstMatch
+        let export = app.descendants(matching: .any)["editor.export"].firstMatch
+        XCTAssertLessThan(undo.frame.midY, export.frame.minY, "Undo must be in the top bar on iPhone")
+        XCTAssertEqual(undo.frame.midY, redo.frame.midY, accuracy: 4, "Undo and Redo must align in the top bar")
+        XCTAssertLessThanOrEqual(undo.frame.maxX, redo.frame.minX + 4, "Undo must sit left of Redo")
+
+        let tabs = app.segmentedControls.firstMatch
+        XCTAssertTrue(tabs.exists)
+        XCTAssertGreaterThanOrEqual(tabs.frame.minX, window.minX - 1, "tab picker overflows left edge")
+        XCTAssertLessThanOrEqual(tabs.frame.maxX, window.maxX + 1, "tab picker overflows right edge: \(tabs.frame) in \(window.width) pt window")
+
+        for tab in ["Color", "Finish", "Masks"] {
+            let segment = app.segmentedControls.buttons[tab].firstMatch
+            guard segment.exists else { continue }
+            segment.tap()
+            auditor.capture("tab-\(tab.lowercased())")
+        }
+        if tap(["mask.create.Radial gradient", "Radial gradient"]) {
+            auditor.capture("mask-radial")
+        }
+        if tap(["editor.crop", "Crop"]) {
+            auditor.capture("crop")
+            XCTAssertTrue(tapScrollingTools("crop.done"), "couldn't reach the crop tool's Done button")
+        }
+        if tap(["editor.retouch", "view.retouch"]) {
+            auditor.capture("retouch")
+            XCTAssertTrue(tapScrollingTools("retouch.done"), "couldn't reach the retouch tool's Done button")
+        }
+
+        // Regardless of baseline entries for pre-existing hit targets, zero off-screen
+        // layout findings are ever allowed on the editor screens.
+        let offscreen = auditor.findings.filter { $0.kind == .offscreen }
+        XCTAssertTrue(
+            offscreen.isEmpty,
+            "Editor elements laid out off screen with Button Shapes on:\n" + offscreen.map(\.line).joined(separator: "\n")
+        )
+        auditor.finish()
+    }
+
     // MARK: The walk
 
     private var app: XCUIApplication!

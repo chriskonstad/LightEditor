@@ -2,7 +2,6 @@ import CoreImage
 import EditorCore
 import Foundation
 import Observation
-import Synchronization
 #if os(iOS)
 import UIKit
 #endif
@@ -1366,16 +1365,15 @@ final class EditorModel: Identifiable {
         savedParams = recipe.params
         if let info { app.previousEdit = RecipeClip(recipe: recipe, sourceName: filename, sourceDefaults: info.defaults) }
         let app = self.app
-        let saveTaskBox = Mutex<Task<Void, any Error>?>(nil)
-        let background = BackgroundActivity.begin("Saving edit") {
-            saveTaskBox.withLock { $0 }?.cancel()
-        }
+        // A save paused in the background (RenderAvailability) resumes in the
+        // foreground; it's never cancelled when background time runs out.
+        let background = BackgroundActivity.begin("Saving edit")
         let filename = self.filename
         let remote = app.remoteLibrary, lutFiles = recipe.lutFiles(from: luts)
         // Guard the async full-size render & save synchronously before launching the job
         // (and before close() calls endEditing), so a crash mid-save triggers safe open.
         CrashGuard.shared.beginSaving(assetID: session.asset.id)
-        let saveTask = app.jobs.run("Saving edit to \(library.displayName)", detail: filename, photos: 1) { [weak self] reporter in
+        app.jobs.run("Saving edit to \(library.displayName)", detail: filename, photos: 1) { [weak self] reporter in
             defer {
                 CrashGuard.shared.endSaving(assetID: session.asset.id)
                 background.end()
@@ -1410,7 +1408,6 @@ final class EditorModel: Identifiable {
                 self.savedRevision += 1
             }
         }
-        saveTaskBox.withLock { $0 = saveTask }
     }
 
     func revertToOriginal() {

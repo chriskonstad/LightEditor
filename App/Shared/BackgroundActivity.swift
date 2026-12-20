@@ -16,10 +16,9 @@ final class BackgroundActivity: Sendable {
     }
 
     @MainActor
-    static func begin(_ name: String, onExpire: (@Sendable () -> Void)? = nil) -> BackgroundActivity {
+    static func begin(_ name: String) -> BackgroundActivity {
         let holder = Mutex<BackgroundActivity?>(nil)
         let taskID = UIApplication.shared.beginBackgroundTask(withName: name) {
-            onExpire?()
             // End promptly on expiration so iOS never kills the process.
             holder.withLock { $0 }?.end()
         }
@@ -41,7 +40,7 @@ final class BackgroundActivity: Sendable {
     }
     #else
     @MainActor
-    static func begin(_ name: String, onExpire: (@Sendable () -> Void)? = nil) -> BackgroundActivity { BackgroundActivity() }
+    static func begin(_ name: String) -> BackgroundActivity { BackgroundActivity() }
     func end() {}
     #endif
 }

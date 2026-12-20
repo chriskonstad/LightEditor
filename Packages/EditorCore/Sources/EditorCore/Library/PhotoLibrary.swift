@@ -114,6 +114,53 @@ public enum StoredEdit: Sendable, Codable {
     case ours(Recipe)
     /// Edited in Photos or another app; we can only start from the original.
     case foreign(String)
+    /// Our edit is stored on the asset, but couldn't be decoded (corrupt data,
+    /// missing adjustment payload, or a newer version). The editor opens the
+    /// original, explains why, and leaves the stored edit untouched unless the
+    /// user makes new changes.
+    case unreadable(String)
+
+    /// Interprets the adjustment metadata PhotoKit reports for an asset.
+    ///
+    /// Our own adjustment data that can't be decoded — corrupt bytes, a newer
+    /// recipe schema, a newer format version, or an asset whose adjustment format
+    /// is ours but whose payload didn't arrive — comes back as `.unreadable`
+    /// rather than `.none` or `.foreign`.
+    public static func decode(
+        adjustmentData: Data?,
+        formatIdentifier: String?,
+        formatVersion: String?,
+        assetHasAdjustments: Bool,
+        assetFormatIdentifier: String?
+    ) -> StoredEdit {
+        guard adjustmentData != nil || assetHasAdjustments else { return .none }
+        let identifier = formatIdentifier ?? assetFormatIdentifier
+        if identifier == AdjustmentFormat.identifier {
+            if let version = formatVersion,
+               !AdjustmentFormat.canHandle(identifier: AdjustmentFormat.identifier, version: version) {
+                return .unreadable("This edit was made by a newer version of the app (format v\(version)).")
+            }
+            guard let adjustmentData else {
+                return .unreadable("The saved edit couldn't be loaded.")
+            }
+            return decodeRecipeData(adjustmentData)
+        }
+        if let identifier, !identifier.isEmpty {
+            return .foreign(identifier)
+        }
+        return assetHasAdjustments ? .foreign("another app") : .none
+    }
+
+    /// Decodes raw bytes of our own adjustment or sidecar data.
+    public static func decodeRecipeData(_ data: Data) -> StoredEdit {
+        do {
+            return .ours(try AdjustmentFormat.decode(data))
+        } catch let error as RecipeCodecError {
+            return .unreadable(error.localizedDescription)
+        } catch {
+            return .unreadable("The saved edit couldn't be read.")
+        }
+    }
 }
 
 /// An open editing session for one asset: the original on disk and its stored edit.
@@ -335,6 +382,10 @@ public protocol PhotoLibrary: AnyObject, Sendable {
     func quickPreview(for asset: PhotoAsset, maxPixelSize: Int) async -> CGImage?
     /// Fetches the original (downloading it from iCloud if needed) and the stored edit.
     func beginEditing(_ asset: PhotoAsset, progress: @escaping @Sendable (Double) -> Void) async throws -> EditingSession
+    /// Whether this library has a secondary route (`beginEditingWithFallback`) to fetch an original.
+    var supportsEditingFallback: Bool { get }
+    /// Fetches the original through a secondary route when the primary copy can't be decoded.
+    func beginEditingWithFallback(_ asset: PhotoAsset, progress: @escaping @Sendable (Double) -> Void) async throws -> EditingSession?
     /// Forgets any local copy of the asset's original, so the next `beginEditing`
     /// fetches it again: for a copy that turned out not to decode.
     func discardLocalCopy(of asset: PhotoAsset) async
@@ -371,6 +422,10 @@ extension PhotoLibrary {
             continuation.onTermination = { @Sendable _ in task.cancel() }
         }
     }
+
+    public var supportsEditingFallback: Bool { false }
+
+    public func beginEditingWithFallback(_ asset: PhotoAsset, progress: @escaping @Sendable (Double) -> Void) async throws -> EditingSession? { nil }
 
     public func discardLocalCopy(of asset: PhotoAsset) async {}
 

@@ -320,6 +320,107 @@ final class Staged: @unchecked Sendable {
         cache.trim(limit: 1500)
         #expect(visibleFiles(directory) == ["new.ARW"])
     }
+
+    @Test func fallsBackWhenPrimaryThrows() async throws {
+        struct ResourceFailed: Error {}
+        let directory = temporary()
+        let cache = OriginalsCache(directory: directory)
+        let primaryCalls = Counter()
+        let fallbackCalls = Counter()
+        let url = try await cache.file(
+            named: "A_L0_001-IMG_4506.TIF",
+            fetch: { _ in
+                primaryCalls.increment()
+                throw ResourceFailed()
+            },
+            fallbacks: [
+                {
+                    fallbackCalls.increment()
+                    return OriginalsCache.FallbackSource(name: "A_L0_001-fallback-IMG_4506.TIF") { destination in
+                        try TIFFKind.rgb16.write(to: destination)
+                    }
+                },
+            ]
+        )
+        #expect(primaryCalls.value == 1)
+        #expect(fallbackCalls.value == 1)
+        #expect(url.lastPathComponent == "A_L0_001-fallback-IMG_4506.TIF")
+        #expect(OriginalsCache.isReadableImage(url))
+        #expect(visibleFiles(directory) == ["A_L0_001-fallback-IMG_4506.TIF"])
+    }
+
+    @Test func fallsBackWhenPrimaryIsUnreadableTwice() async throws {
+        let directory = temporary()
+        let cache = OriginalsCache(directory: directory)
+        let primaryCalls = Counter()
+        let fallbackCalls = Counter()
+        let url = try await cache.file(
+            named: "B_L0_001-IMG_4506.TIF",
+            fetch: { destination in
+                primaryCalls.increment()
+                try Data("not a tiff".utf8).write(to: destination)
+            },
+            fallbacks: [
+                // First fallback produces unreadable bytes; second succeeds under its own extension.
+                {
+                    fallbackCalls.increment()
+                    return OriginalsCache.FallbackSource(name: "B_L0_001-fallback-IMG_4506.TIF") { destination in
+                        try Data().write(to: destination)
+                    }
+                },
+                {
+                    fallbackCalls.increment()
+                    return OriginalsCache.FallbackSource(name: "B_L0_001-unadjusted-IMG_4506.jpg") { destination in
+                        let data = try #require(RenderContext.shared.jpegRepresentation(of: solid(0.4, 0.5, 0.6, size: 64), colorSpace: RenderContext.sRGB))
+                        try data.write(to: destination)
+                    }
+                },
+            ]
+        )
+        #expect(primaryCalls.value == 2)
+        #expect(fallbackCalls.value == 2)
+        #expect(url.lastPathComponent == "B_L0_001-unadjusted-IMG_4506.jpg")
+        #expect(OriginalsCache.isReadableImage(url))
+        #expect(visibleFiles(directory) == ["B_L0_001-unadjusted-IMG_4506.jpg"])
+    }
+
+    @Test func failsCleanlyWhenPrimaryAndFallbacksAllFail() async throws {
+        let directory = temporary()
+        let cache = OriginalsCache(directory: directory)
+        do {
+            _ = try await cache.file(
+                named: "CBEB_L0_001-IMG_4506.TIF",
+                fetch: { destination in try Data().write(to: destination) },
+                fallbacks: [
+                    { nil },
+                    { OriginalsCache.FallbackSource(name: "CBEB_L0_001-unadjusted-IMG_4506.TIF") { try Data("bad".utf8).write(to: $0) } },
+                ]
+            )
+            Issue.record("expected UnreadableDownload")
+        } catch let error as OriginalsCache.UnreadableDownload {
+            #expect(error.name == "IMG_4506.TIF")
+            #expect(error.detail == "empty")
+        }
+        #expect(visibleFiles(directory).isEmpty)
+    }
+
+    @Test func storeFallbackReplacesPrimaryCopy() async throws {
+        let directory = temporary()
+        let cache = OriginalsCache(directory: directory)
+        let primary = try await cache.file(named: "C_L0_001-IMG_4506.TIF") { try TIFFKind.rgb8.write(to: $0) }
+        #expect(FileManager.default.fileExists(atPath: primary.path))
+        let fallback = try #require(await cache.storeFallback(for: "C_L0_001-IMG_4506.TIF", fallbacks: [
+            {
+                OriginalsCache.FallbackSource(name: "C_L0_001-fallback-IMG_4506.TIF") { destination in
+                    try TIFFKind.lzw16.write(to: destination, size: 128)
+                }
+            },
+        ]))
+        #expect(fallback.lastPathComponent == "C_L0_001-fallback-IMG_4506.TIF")
+        #expect(!FileManager.default.fileExists(atPath: primary.path))
+        #expect(OriginalsCache.isReadableImage(fallback))
+        #expect(visibleFiles(directory) == ["C_L0_001-fallback-IMG_4506.TIF"])
+    }
 }
 
 /// Open, edit, save and reopen TIFFs end to end through a folder library: the
@@ -358,5 +459,178 @@ final class Staged: @unchecked Sendable {
             let rendered = try await Exporter.render(source: session.original, recipe: recipe, luts: nil, options: ExportOptions(format: .jpeg), decoder: decoder)
             try await library.save(session, recipe: recipe, rendered: rendered, format: .jpeg)
         }
+    }
+
+    @Test func decodesLargestPageOfMultiPageTIFF() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "tiff-multipage-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appending(path: "IMG_4507.TIF")
+
+        let small = try #require(RenderContext.background.createCGImage(solid(0.2, 0.2, 0.2, size: 40), from: CGRect(x: 0, y: 0, width: 40, height: 30), format: .RGBA8, colorSpace: RenderContext.sRGB))
+        let full = try #require(RenderContext.background.createCGImage(solid(0.7, 0.5, 0.3, size: 240), from: CGRect(x: 0, y: 0, width: 240, height: 180), format: .RGBA16, colorSpace: RenderContext.sRGB))
+        let destination = try #require(CGImageDestinationCreateWithURL(url as CFURL, UTType.tiff.identifier as CFString, 2, nil))
+        CGImageDestinationAddImage(destination, small, nil)
+        CGImageDestinationAddImage(destination, full, nil)
+        #expect(CGImageDestinationFinalize(destination))
+
+        #expect(OriginalsCache.isReadableImage(url))
+        let decoder = RawDecoder(cache: DecodeCache(directory: nil))
+        let source = PhotoSource(url: url)
+        let info = try await decoder.info(for: source)
+        #expect(!info.isRAW)
+        #expect(info.nativeSize == CGSize(width: 240, height: 180))
+        let decoded = try await decoder.decode(source, rawStage: RawStageParams(decoderVersion: info.decoderVersion), longEdge: 2560)
+        #expect(decoded.image.extent.size == CGSize(width: 240, height: 180))
+    }
+
+    @Test func unreadableStoredEditOpensOriginalWithoutOverwriting() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "tiff-corrupt-edit-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try TIFFKind.rgb8.write(to: directory.appending(path: "IMG_4506.TIF"))
+        let library = FolderLibrary(directory: directory)
+        let corrupt = Data("{not valid json".utf8)
+        let sidecar = library.recipeURL("IMG_4506.TIF")
+        try corrupt.write(to: sidecar)
+
+        let asset = await library.assets(in: .recents)[0]
+        let session = try await library.beginEditing(asset) { _ in }
+        guard case .unreadable(let reason) = session.stored else {
+            Issue.record("expected .unreadable stored edit, got \(session.stored)")
+            return
+        }
+        #expect(!reason.isEmpty)
+        #expect(try Data(contentsOf: sidecar) == corrupt, "opening an unreadable edit never overwrites the stored bytes")
+    }
+}
+
+@Suite struct StoredEditDecodeTests {
+    @Test func decodesValidRecipeData() throws {
+        var recipe = Recipe(decoder: .none)
+        recipe.setScalar(.exposure, 1.25, at: testClock.now())
+        let data = try AdjustmentFormat.encode(recipe)
+        let decoded = StoredEdit.decode(
+            adjustmentData: data,
+            formatIdentifier: AdjustmentFormat.identifier,
+            formatVersion: AdjustmentFormat.version,
+            assetHasAdjustments: true,
+            assetFormatIdentifier: AdjustmentFormat.identifier
+        )
+        guard case .ours(let stored) = decoded else {
+            Issue.record("expected .ours, got \(decoded)")
+            return
+        }
+        #expect(stored.scalar(.exposure) == 1.25)
+    }
+
+    @Test func reportsCorruptOurEditAsUnreadable() {
+        let decoded = StoredEdit.decode(
+            adjustmentData: Data("not-zlib-or-json".utf8),
+            formatIdentifier: AdjustmentFormat.identifier,
+            formatVersion: AdjustmentFormat.version,
+            assetHasAdjustments: true,
+            assetFormatIdentifier: AdjustmentFormat.identifier
+        )
+        guard case .unreadable(let reason) = decoded else {
+            Issue.record("expected .unreadable, got \(decoded)")
+            return
+        }
+        #expect(!reason.isEmpty)
+    }
+
+    @Test func reportsNewerRecipeSchemaAsUnreadable() {
+        let future = Data(#"{"schemaVersion":99,"params":{}}"#.utf8)
+        let decoded = StoredEdit.decode(
+            adjustmentData: future,
+            formatIdentifier: AdjustmentFormat.identifier,
+            formatVersion: AdjustmentFormat.version,
+            assetHasAdjustments: true,
+            assetFormatIdentifier: AdjustmentFormat.identifier
+        )
+        guard case .unreadable(let reason) = decoded else {
+            Issue.record("expected .unreadable, got \(decoded)")
+            return
+        }
+        #expect(reason.contains("newer version"))
+    }
+
+    @Test func reportsNewerAdjustmentFormatVersionAsUnreadable() {
+        let decoded = StoredEdit.decode(
+            adjustmentData: Data("{}".utf8),
+            formatIdentifier: AdjustmentFormat.identifier,
+            formatVersion: "99",
+            assetHasAdjustments: true,
+            assetFormatIdentifier: AdjustmentFormat.identifier
+        )
+        guard case .unreadable(let reason) = decoded else {
+            Issue.record("expected .unreadable, got \(decoded)")
+            return
+        }
+        #expect(reason.contains("format v99"))
+    }
+
+    @Test func reportsMissingPayloadForOurAdjustmentAsUnreadable() {
+        let decoded = StoredEdit.decode(
+            adjustmentData: nil,
+            formatIdentifier: nil,
+            formatVersion: nil,
+            assetHasAdjustments: true,
+            assetFormatIdentifier: AdjustmentFormat.identifier
+        )
+        guard case .unreadable(let reason) = decoded else {
+            Issue.record("expected .unreadable, got \(decoded)")
+            return
+        }
+        #expect(!reason.isEmpty)
+    }
+
+    @Test func reportsAnotherAppsAdjustmentAsForeign() {
+        let decoded = StoredEdit.decode(
+            adjustmentData: nil,
+            formatIdentifier: nil,
+            formatVersion: nil,
+            assetHasAdjustments: true,
+            assetFormatIdentifier: "com.apple.photo"
+        )
+        guard case .foreign(let id) = decoded else {
+            Issue.record("expected .foreign, got \(decoded)")
+            return
+        }
+        #expect(id == "com.apple.photo")
+    }
+
+    @Test func reportsUneditedAssetAsNone() {
+        let decoded = StoredEdit.decode(
+            adjustmentData: nil,
+            formatIdentifier: nil,
+            formatVersion: nil,
+            assetHasAdjustments: false,
+            assetFormatIdentifier: nil
+        )
+        guard case .none = decoded else {
+            Issue.record("expected .none, got \(decoded)")
+            return
+        }
+    }
+
+    @Test func draftBaselineDistinguishesUnreadableEditsAndDropsStaleDrafts() {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "drafts-unreadable-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let drafts = RecipeDrafts(directory: dir)
+        var original = Recipe(decoder: .none)
+        original.setScalar(.exposure, 0.5, at: testClock.now())
+        var unsaved = original
+        unsaved.setScalar(.exposure, 1.5, at: testClock.now())
+
+        let oursBaseline = DraftBaseline.of(.ours(original))
+        let unreadableBaseline = DraftBaseline.of(.unreadable("damaged"))
+        #expect(oursBaseline != unreadableBaseline)
+        #expect(unreadableBaseline != .none)
+
+        // A draft saved against .ours is dropped when the stored edit becomes .unreadable.
+        drafts.save(unsaved, for: "asset-1", baseline: oursBaseline)
+        #expect(drafts.load(for: "asset-1", matching: unreadableBaseline) == nil)
+
+        // A draft explicitly saved during an .unreadable session matches and reloads.
+        drafts.save(unsaved, for: "asset-1", baseline: unreadableBaseline)
+        #expect(drafts.load(for: "asset-1", matching: unreadableBaseline)?.scalar(.exposure) == 1.5)
     }
 }

@@ -32,9 +32,15 @@ import UniformTypeIdentifiers
         #expect(url.host() == "edit")
         // "+" must survive: unencoded, URL readers turn it into a space.
         #expect(url.absoluteString.contains("offset=%2B09:00"))
+        #expect(url.absoluteString.contains("ext=heic"))
         let decoded = try #require(PhotoHandoff(url: url))
         #expect(decoded.photo == photo)
         #expect(decoded.photo.name == "dscf2030")
+        #expect(decoded.photo.fileExtension == "heic")
+        // Legacy URLs without `ext` still decode cleanly.
+        let legacy = try #require(PhotoHandoff(url: URL(string: "lighteditor://edit?name=dscf2030&taken=2025:01:31%2021:15:41")!))
+        #expect(legacy.photo.name == "dscf2030")
+        #expect(legacy.photo.fileExtension == nil)
     }
 
     @Test func urlWithoutOptionalFields() throws {
@@ -95,9 +101,74 @@ import UniformTypeIdentifiers
 
     @Test func rawPlusJPEGMatchesEitherName() {
         let created = date(zone: "Asia/Tokyo")
-        let photo = SharedPhoto(name: "DSC04319.JPG", taken: "2025:01:31 21:15:41", offset: "+09:00")
-        let match = SharedPhotoMatcher.rank(photo, among: [candidate("pair", ["DSC04319.JPG", "DSC04319.ARW"], created: created)])
-        #expect(match.map(\.id) == ["pair"])
+        let pair = [candidate("pair", ["DSC04319.JPG", "DSC04319.ARW"], created: created)]
+        for sharedName in ["DSC04319.JPG", "DSC04319.ARW", "DSC04319.heic"] {
+            let photo = SharedPhoto(name: sharedName, taken: "2025:01:31 21:15:41", offset: "+09:00")
+            let match = SharedPhotoMatcher.rank(photo, among: pair)
+            #expect(match.map(\.id) == ["pair"], "expected \(sharedName) to match the RAW+JPEG pair")
+        }
+    }
+
+    /// Issue #3: sharing an ARW from Files must never open a TIFF (or JPEG/HEIC)
+    /// in Photos that happens to share the same base name, capture time and size.
+    @Test func rawShareNeverMatchesNonRAWOriginal() {
+        let created = date(zone: "Asia/Tokyo")
+        let arw = SharedPhoto(name: "IMG_4506.ARW", taken: "2025:01:31 21:15:41", offset: "+09:00", pixelWidth: 9600, pixelHeight: 6376)
+        #expect(arw.isRAW)
+        let match = SharedPhotoMatcher.rank(arw, among: [
+            candidate("tif", ["IMG_4506.TIF"], created: created, size: (9600, 6376)),
+            candidate("jpg", ["IMG_4506.JPG"], created: created, size: (9600, 6376)),
+            candidate("heic", ["IMG_4506.HEIC"], created: created, size: (9600, 6376)),
+            candidate("other-raw", ["IMG_4506.DNG"], created: created, size: (9600, 6376)),
+        ])
+        #expect(match.isEmpty)
+    }
+
+    /// When both IMG_4506.TIF and IMG_4506.ARW exist with the same capture time,
+    /// sharing either opens the exact one (never the other).
+    @Test func exactFilenameDistinguishesSameNameRAWAndTIFF() {
+        let created = date(zone: "Asia/Tokyo")
+        let library = [
+            candidate("tif", ["IMG_4506.TIF"], created: created, size: (9600, 6376)),
+            candidate("arw", ["IMG_4506.ARW"], created: created, size: (9600, 6376)),
+        ]
+        let sharedARW = SharedPhoto(name: "IMG_4506.ARW", taken: "2025:01:31 21:15:41", offset: "+09:00", pixelWidth: 9600, pixelHeight: 6376)
+        #expect(SharedPhotoMatcher.rank(sharedARW, among: library).map(\.id) == ["arw"])
+
+        let sharedTIF = SharedPhoto(name: "IMG_4506.TIF", taken: "2025:01:31 21:15:41", offset: "+09:00", pixelWidth: 9600, pixelHeight: 6376)
+        #expect(SharedPhotoMatcher.rank(sharedTIF, among: library).map(\.id) == ["tif"])
+
+        // .tiff and .TIF are the same UTType, and exact filename beats base name even when cropped.
+        let croppedTIFF = SharedPhoto(name: "IMG_4506.tiff", taken: "2025:01:31 21:15:41", offset: "+09:00", pixelWidth: 4000, pixelHeight: 3000)
+        #expect(SharedPhotoMatcher.rank(croppedTIFF, among: library).map(\.id) == ["tif"])
+    }
+
+    /// Photos itself renames shared renditions (e.g. a HEIC original shared as JPEG);
+    /// the base-name fallback stays working while still preferring an exact match.
+    @Test func heicOriginalMatchesSharedJPEGAndExactMatchWinsWhenBothExist() {
+        let created = date(zone: "UTC")
+        let sharedJPEG = SharedPhoto(name: "IMG_1234.jpeg", taken: "2025:01:31 21:15:41", pixelWidth: 4032, pixelHeight: 3024)
+        let heicOnly = [candidate("heic", ["IMG_1234.HEIC"], created: created, size: (4032, 3024))]
+        #expect(SharedPhotoMatcher.rank(sharedJPEG, among: heicOnly).map(\.id) == ["heic"])
+
+        let both = [
+            candidate("heic", ["IMG_1234.HEIC"], created: created, size: (4032, 3024)),
+            candidate("jpg", ["IMG_1234.JPG"], created: created, size: (4032, 3024)),
+        ]
+        #expect(SharedPhotoMatcher.rank(sharedJPEG, among: both).map(\.id) == ["jpg"])
+    }
+
+    /// A renamed RAW shared by size still matches the matching RAW, never a same-size TIFF.
+    @Test func renamedRAWMatchesSameFormatBySizeOnly() {
+        let created = date(zone: "UTC")
+        let renamedARW = SharedPhoto(name: "export_copy.ARW", taken: "2025:01:31 21:15:41", pixelWidth: 9600, pixelHeight: 6376)
+        #expect(SharedPhotoMatcher.rank(renamedARW, among: [
+            candidate("tif", ["IMG_4506.TIF"], created: created, size: (9600, 6376)),
+        ]).isEmpty)
+        #expect(SharedPhotoMatcher.rank(renamedARW, among: [
+            candidate("tif", ["IMG_4506.TIF"], created: created, size: (9600, 6376)),
+            candidate("arw", ["IMG_4506.ARW"], created: created, size: (9600, 6376)),
+        ]).map(\.id) == ["arw"])
     }
 
     @Test func croppedEditStillMatchesByName() {
@@ -169,8 +240,17 @@ import UniformTypeIdentifiers
         #expect(photo.taken == "2025:01:31 21:15:41")
         #expect(photo.offset == "-08:00")
         #expect(photo.pixelWidth == 40 && photo.pixelHeight == 20)
-        // An item provider's suggested name wins over the temporary file's.
-        #expect(SharedPhoto(imageAt: url, name: "IMG_0001")?.name == "img_0001")
+        // An item provider's suggested name wins over the temporary file's, while
+        // keeping the temporary file's extension when the suggested name omits it.
+        let suggested = try #require(SharedPhoto(imageAt: url, name: "IMG_0001"))
+        #expect(suggested.name == "img_0001")
+        #expect(suggested.fileExtension == "heic")
+        // A RAW file whose provider suggested name has no extension still keeps its RAW extension.
+        let rawNamed = try writeJPEG(named: "IMG_4506.ARW", in: directory, taken: "2025:01:31 21:15:41", offset: "+08:00", size: 40)
+        let rawShared = try #require(SharedPhoto(imageAt: rawNamed, name: "IMG_4506"))
+        #expect(rawShared.name == "img_4506")
+        #expect(rawShared.fileExtension == "arw")
+        #expect(rawShared.isRAW)
     }
 
     @Test func folderLibraryFindsTheSharedPhoto() async throws {

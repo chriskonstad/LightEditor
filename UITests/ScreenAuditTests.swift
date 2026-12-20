@@ -71,7 +71,10 @@ final class ScreenAuditTests: XCTestCase {
             segment.tap()
             auditor.capture("tab-\(tab.lowercased())")
         }
-        if tap(["mask.create.Radial gradient", "Radial gradient"]) {
+        if scrollPanel() {
+            auditor.capture("tab-masks-scrolled")
+        }
+        if tap(["mask.create.Radial gradient", "Radial gradient"]) || tapScrollingTools("mask.create.Radial gradient") {
             auditor.capture("mask-radial")
         }
         if tap(["editor.crop", "Crop"]) {

@@ -143,7 +143,6 @@ struct PhotoCanvas: View {
                             .buttonStyle(AccentButtonStyle())
                             .accessibilityIdentifier("editor.retry")
                     }
-                    .accessibilityIdentifier("editor.failed")
                 }
             }
             .contentShape(Rectangle())

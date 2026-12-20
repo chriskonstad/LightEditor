@@ -37,12 +37,6 @@ struct LightEditorApp: App {
             CrashGuard.shared.appWillTerminate()
         }
         #elseif os(macOS)
-        NotificationCenter.default.addObserver(forName: NSApplication.didHideNotification, object: nil, queue: nil) { _ in
-            CrashGuard.shared.appDidEnterBackground()
-        }
-        NotificationCenter.default.addObserver(forName: NSApplication.didUnhideNotification, object: nil, queue: nil) { _ in
-            CrashGuard.shared.appWillEnterForeground()
-        }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
             CrashGuard.shared.appWillTerminate()
         }

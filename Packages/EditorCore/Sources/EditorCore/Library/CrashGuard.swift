@@ -163,7 +163,9 @@ public final class CrashGuard: CrashGuarding {
                     activePreviews[key.assetID] = key.digest
                 }
             }
-            let activeSaves = Set(saveCounts.compactMap { $0.value > 0 ? $0.key : nil })
+            let activeSaves: Set<String> = inBackground
+                ? []
+                : Set(saveCounts.compactMap { $0.value > 0 ? $0.key : nil })
             return PersistedState(
                 activeEditor: inBackground ? nil : currentEditor,
                 activeSaves: activeSaves,

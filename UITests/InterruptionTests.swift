@@ -51,20 +51,15 @@ final class InterruptionTests: XCTestCase {
         _ = raiseExposure()
     }
 
-    /// Killed while idle in the background (the system does this to background apps):
+    /// Killed while in the background (the system does this to background apps):
     /// does not trigger safe mode, and the edit is back when the photo opens again.
     func testAnEditSurvivesTheAppBeingKilled() throws {
         launch(reset: true)
         let value = raiseExposure()
+        // Drafts are written in the background within a moment of each change.
+        pause(2)
         XCUIDevice.shared.press(.home)
-        // Wait for the background save triggered on scenePhase == .background to finish
-        // so the app is idle in the background (dying mid-save intentionally triggers safe mode).
-        let rendered = library.appending(path: ".raweditor/DSC04921.ARW.rendered")
-        let deadline = Date().addingTimeInterval(60)
-        while Date() < deadline && !FileManager.default.fileExists(atPath: rendered.path) {
-            pause(0.5)
-        }
-        pause(1)
+        pause(2)
         app.terminate()
         launch(reset: false)
         XCTAssertTrue(exposure.waitForExistence(timeout: 10))

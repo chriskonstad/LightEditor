@@ -125,24 +125,33 @@ import Testing
         #expect(launch2.shouldSkipPreview(for: "photo-1", digest: "any"))
     }
 
-    @Test func crashDuringBackgroundSaveTriggersSafeOpenButIdleBackgroundKillDoesNot() {
-        // Case 1: app backgrounds, starts saving, crashes mid-save -> safe open.
-        let crashStore = MemoryCrashGuardStore()
-        let launch1 = CrashGuard(store: crashStore)
+    @Test func backgroundSavePausedByOSDoesNotTriggerSafeOpenButResumedSaveCrashDoes() {
+        // Case 1: app backgrounds (RenderAvailability pauses GPU renders), save starts paused,
+        // and OS kills the backgrounded app -> not a crash, draft restores normally.
+        let bgStore = MemoryCrashGuardStore()
+        let launch1 = CrashGuard(store: bgStore)
         launch1.beginEditing(assetID: "photo-1")
         launch1.appDidEnterBackground()
         launch1.beginSaving(assetID: "photo-1")
-        #expect(crashStore.read() != nil, "active save stays guarded in background")
-        #expect(CrashGuard(store: crashStore).needsSafeOpen(for: "photo-1"))
+        #expect(bgStore.read() == nil, "paused background save clears active marker while backgrounded")
+        #expect(!CrashGuard(store: bgStore).needsSafeOpen(for: "photo-1"))
 
-        // Case 2: app backgrounds, save finishes cleanly, then OS kills idle app -> no safe open.
+        // Case 2: user returns to foreground -> save resumes and marker re-arms -> crash triggers safe open.
+        launch1.endEditing(assetID: "photo-1")
+        launch1.appWillEnterForeground()
+        #expect(bgStore.read() != nil, "returning to foreground re-arms in-flight save marker")
+        #expect(CrashGuard(store: bgStore).needsSafeOpen(for: "photo-1"))
+
+        // Case 3: resumed save finishes cleanly -> marker clears.
         let cleanStore = MemoryCrashGuardStore()
         let launch2 = CrashGuard(store: cleanStore)
         launch2.beginEditing(assetID: "photo-1")
         launch2.appDidEnterBackground()
         launch2.beginSaving(assetID: "photo-1")
+        launch2.endEditing(assetID: "photo-1")
+        launch2.appWillEnterForeground()
         launch2.endSaving(assetID: "photo-1")
-        #expect(cleanStore.read() == nil, "once background save ends, idle background kill is not a crash")
+        #expect(cleanStore.read() == nil)
         #expect(!CrashGuard(store: cleanStore).needsSafeOpen(for: "photo-1"))
     }
 

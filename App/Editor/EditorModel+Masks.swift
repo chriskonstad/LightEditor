@@ -37,6 +37,7 @@ extension EditorModel {
 
     /// Creates a mask from one shape and selects it.
     func addMask(_ shape: MaskShape) {
+        let wasEmpty = masks.isEmpty
         let name = uniqueName(shape.displayName)
         let component = MaskComponent(shape: shape)
         let layer = MaskLayer(name: name, order: recipe.nextMaskOrder, components: [component])
@@ -44,6 +45,7 @@ extension EditorModel {
         selectedMaskID = layer.id
         selectedComponentID = component.id
         tab = .masks
+        if wasEmpty { panelScrollTarget = "masks.top" }
         maskOverlay.refineSelection()
         computeAIIfNeeded(shape)
     }

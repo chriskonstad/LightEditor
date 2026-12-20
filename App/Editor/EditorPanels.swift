@@ -80,11 +80,22 @@ struct ColorPanel: View {
 
             PanelHeader(title: "HSL mixer")
                 .id("section.hsl")
-            Picker("Mixer view", selection: $mixerMode) {
-                Text("Color").tag(MixerMode.byColor)
-                ForEach(HSLComponent.allCases, id: \.self) { Text($0.displayName).tag(MixerMode.byProperty($0)) }
+            ViewThatFits(in: .horizontal) {
+                Picker("Mixer view", selection: $mixerMode) {
+                    Text("Color").fixedSize().tag(MixerMode.byColor)
+                    ForEach(HSLComponent.allCases, id: \.self) { Text($0.displayName).fixedSize().tag(MixerMode.byProperty($0)) }
+                }
+                .pickerStyle(.segmented)
+                Picker("Mixer view", selection: $mixerMode) {
+                    Text("Color").tag(MixerMode.byColor)
+                    ForEach(HSLComponent.allCases, id: \.self) { component in
+                        Text(Self.shortHSLName(for: component))
+                            .accessibilityLabel(component.displayName)
+                            .tag(MixerMode.byProperty(component))
+                    }
+                }
+                .pickerStyle(.segmented)
             }
-            .pickerStyle(.segmented)
             .labelsHidden()
             .accessibilityIdentifier("hsl.mode")
             switch mixerMode {
@@ -106,6 +117,14 @@ struct ColorPanel: View {
             GradeWheelsSection(model: model)
             ParamSlider(model: model, key: .gradeBlending)
             ParamSlider(model: model, key: .gradeBalance)
+        }
+    }
+
+    private static func shortHSLName(for component: HSLComponent) -> String {
+        switch component {
+        case .hue: "Hue"
+        case .saturation: "Sat"
+        case .luminance: "Lum"
         }
     }
 }
@@ -266,12 +285,22 @@ private struct CameraRowLabel: View {
 
 struct PresetsPanel: View {
     let model: EditorModel
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
     @State private var importing = false
     @State private var naming = false
     @State private var newName = ""
     @State private var message: String?
 
-    private let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+    private var columns: [GridItem] {
+        #if os(iOS)
+        let count = verticalSizeClass == .compact ? 2 : 3
+        #else
+        let count = 3
+        #endif
+        return Array(repeating: GridItem(.flexible(), spacing: 8), count: count)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

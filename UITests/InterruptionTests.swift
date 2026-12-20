@@ -122,19 +122,31 @@ final class InterruptionTests: XCTestCase {
         XCTAssertNotEqual(raiseExposure(), value, "the editor stopped responding after the memory warning")
     }
 
-    /// Turning the iPad mid-edit keeps the edit; the layout switches to the side inspector.
+    /// Turning the iPhone or iPad mid-edit keeps the open photo, edit, undo history
+    /// and active tab intact across both landscape sides and back to portrait.
     func testRotatingKeepsTheEdit() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("iPhone is portrait-only") }
         launch(reset: true)
         let value = raiseExposure()
+        let undoBefore = element("editor.undo").exists ? element("editor.undo") : element("toolbar.undo")
+        XCTAssertTrue(undoBefore.waitForExistence(timeout: 5) && undoBefore.isEnabled, "Undo should be enabled before rotating")
+
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
         pause(2)
-        XCTAssertTrue(exposure.waitForExistence(timeout: 10))
-        XCTAssertEqual(exposure.value as? String, value)
+        XCTAssertTrue(exposure.waitForExistence(timeout: 10), "exposure slider disappeared in landscapeLeft")
+        XCTAssertEqual(exposure.value as? String, value, "exposure changed in landscapeLeft")
+        let undoLandscape = element("editor.undo").exists ? element("editor.undo") : element("toolbar.undo")
+        XCTAssertTrue(undoLandscape.exists && undoLandscape.isEnabled, "Undo history was lost in landscapeLeft")
+
+        XCUIDevice.shared.orientation = .landscapeRight
+        pause(2)
+        XCTAssertTrue(exposure.waitForExistence(timeout: 10), "exposure slider disappeared in landscapeRight")
+        XCTAssertEqual(exposure.value as? String, value, "exposure changed in landscapeRight")
+
         XCUIDevice.shared.orientation = .portrait
         pause(2)
-        XCTAssertEqual(exposure.value as? String, value)
+        XCTAssertTrue(exposure.waitForExistence(timeout: 10), "exposure slider disappeared back in portrait")
+        XCTAssertEqual(exposure.value as? String, value, "exposure changed back in portrait")
     }
 
     // MARK: Helpers

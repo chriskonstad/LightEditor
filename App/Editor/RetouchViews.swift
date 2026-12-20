@@ -134,13 +134,29 @@ struct RetouchTools: View {
                 .disabled(!available)
             }
         } label: {
-            HStack(spacing: 4) {
-                if let title { Text(title + ":").foregroundStyle(Theme.textSecondary) }
-                Text(selection.displayName)
-                Image(systemName: "chevron.up.chevron.down").font(.caption2)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) {
+                    if let title { Text(title + ":").foregroundStyle(Theme.textSecondary).fixedSize() }
+                    Text(selection.displayName).fixedSize()
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    if let title { Text(title).font(.caption).foregroundStyle(Theme.textSecondary) }
+                    HStack(spacing: 4) {
+                        Text(selection.displayName)
+                        Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                    }
+                }
             }
             .font(.subheadline)
+            .frame(minHeight: Theme.minTouch, alignment: .leading)
+            .contentShape(Rectangle())
         }
+        #if os(iOS)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .foregroundStyle(Theme.accent)
+        #endif
         .accessibilityIdentifier("retouch.engine")
     }
 

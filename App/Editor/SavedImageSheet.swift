@@ -13,6 +13,9 @@ struct SavedImageSheet: View {
     @State private var sample: (bytes: Int, pixels: Double)?
     @State private var savedBytes: Int?
     @State private var loadedSaved = false
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
 
     private var deviceDefault: PhotosCopy { PhotosCopy(maxMegapixels: defaultMegapixels, quality: defaultQuality) }
     private var draft: PhotosCopy { PhotosCopy(maxMegapixels: megapixels, quality: quality) }
@@ -91,7 +94,15 @@ struct SavedImageSheet: View {
                 loadedSaved = true
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents(detents)
+    }
+
+    private var detents: Set<PresentationDetent> {
+        #if os(iOS)
+        verticalSizeClass == .compact ? [.large] : [.medium, .large]
+        #else
+        [.medium, .large]
+        #endif
     }
 
     private var estimateText: String {

@@ -1039,7 +1039,16 @@ final class EditorModel: Identifiable {
     private func frameDrawn(_ time: Duration) {
         if !renderedReduced { fullQualityFrameTime = time }
         if viewport.drawableSize != renderer.lastDrawableSize {
+            let previous = viewport.drawableSize
             viewport.drawableSize = renderer.lastDrawableSize
+            // Growing the canvas (rotating to landscape or entering full screen) can
+            // outgrow the smaller preview proxy that fit portrait; re-grade from the
+            // cached decode without re-decoding the RAW.
+            if base != nil,
+               renderer.lastDrawableSize.width > previous.width + 1 || renderer.lastDrawableSize.height > previous.height + 1,
+               sourceLongEdge < min(neededLongEdge, Double(longEdge)) * 0.97 {
+                render()
+            }
         }
     }
 

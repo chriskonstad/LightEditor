@@ -18,9 +18,17 @@ struct MasksPanel: View {
                     } label: {
                         Label("New", systemImage: "plus")
                             .font(.caption.weight(.semibold))
+                            .frame(minWidth: Theme.minTouch, minHeight: Theme.minTouch, alignment: .trailing)
+                            .contentShape(Rectangle())
                     }
+                    #if os(iOS)
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.accent)
+                    #endif
                     .accessibilityIdentifier("mask.new")
                 }
+                .id("masks.top")
                 ForEach(model.masks) { layer in
                     MaskRow(model: model, layer: layer)
                 }
@@ -106,9 +114,9 @@ struct MaskRow: View {
 
     var body: some View {
         let selected = layer.id == model.selectedMaskID
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             Image(systemName: layer.components.first?.shape.systemImage ?? "circle.dashed")
-                .frame(width: 28)
+                .frame(width: 22)
                 .foregroundStyle(selected ? Theme.onAccent : Theme.textSecondary)
             VStack(alignment: .leading, spacing: 1) {
                 Text(layer.name).font(.subheadline.weight(.medium))
@@ -117,29 +125,34 @@ struct MaskRow: View {
                     .font(.caption2)
                     .foregroundStyle(selected ? Theme.onAccent.opacity(0.8) : Theme.textSecondary)
             }
-            Spacer()
-            Button {
-                model.setMaskEnabled(layer.id, !layer.isEnabled)
-            } label: {
-                Image(systemName: layer.isEnabled ? "eye" : "eye.slash")
-                    .frame(width: Theme.minTouch, height: Theme.minTouch)
-                    .contentShape(Rectangle())
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 6)
+            Spacer(minLength: 2)
+            HStack(spacing: 0) {
+                Button {
+                    model.setMaskEnabled(layer.id, !layer.isEnabled)
+                } label: {
+                    Image(systemName: layer.isEnabled ? "eye" : "eye.slash")
+                        .frame(width: Theme.minTouch, height: Theme.minTouch)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(layer.isEnabled ? "Hide \(layer.name)" : "Show \(layer.name)")
+                Menu {
+                    Button("Duplicate", systemImage: "plus.square.on.square") { model.duplicateMask(layer.id) }
+                    Button("Delete", systemImage: "trash", role: .destructive) { model.deleteMask(layer.id) }
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: Theme.minTouch, height: Theme.minTouch).contentShape(Rectangle())
+                }
+                #if os(iOS)
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                #endif
+                .accessibilityLabel("\(layer.name) options")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(layer.isEnabled ? "Hide \(layer.name)" : "Show \(layer.name)")
-            Menu {
-                Button("Duplicate", systemImage: "plus.square.on.square") { model.duplicateMask(layer.id) }
-                Button("Delete", systemImage: "trash", role: .destructive) { model.deleteMask(layer.id) }
-            } label: {
-                Image(systemName: "ellipsis").frame(width: Theme.minTouch, height: Theme.minTouch).contentShape(Rectangle())
-            }
-            #if os(iOS)
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            #endif
-            .accessibilityLabel("\(layer.name) options")
         }
-        .padding(.horizontal, 10)
+        .padding(.leading, 10)
+        .padding(.trailing, 2)
         .frame(minHeight: Theme.minTouch)
         .foregroundStyle(selected ? Theme.onAccent : Theme.textPrimary)
         .background(selected ? Theme.accent : Theme.panelRaised, in: RoundedRectangle(cornerRadius: 8))
@@ -180,8 +193,16 @@ struct SelectedMaskEditor: View {
                         }
                     }
                 } label: {
-                    Label("Add", systemImage: "plus").font(.caption.weight(.semibold))
+                    Label("Add", systemImage: "plus")
+                        .font(.caption.weight(.semibold))
+                        .frame(minWidth: Theme.minTouch, minHeight: Theme.minTouch, alignment: .trailing)
+                        .contentShape(Rectangle())
                 }
+                #if os(iOS)
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.accent)
+                #endif
                 .accessibilityIdentifier("mask.addPart")
             }
             ForEach(layer.components) { component in
@@ -285,6 +306,7 @@ struct ComponentRow: View {
             Image(systemName: component.shape.systemImage)
             Text(component.shape.displayName + (component.inverted ? " (inverted)" : ""))
                 .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer()
             if let status = model.aiStatus(component.shape) {
                 if model.computingAI.contains(AIMaskStore.canonical(component.shape)) {
@@ -306,11 +328,14 @@ struct ComponentRow: View {
                     model.deleteComponent(component.id)
                 }
             } label: {
-                Image(systemName: "ellipsis.circle").frame(width: 32, height: 32)
+                Image(systemName: "ellipsis.circle")
+                    .frame(width: Theme.minTouch, height: Theme.minTouch)
+                    .contentShape(Rectangle())
             }
         }
-        .padding(.horizontal, 8)
-        .frame(minHeight: 40)
+        .padding(.leading, 8)
+        .padding(.trailing, 2)
+        .frame(minHeight: Theme.minTouch)
         .background(selected ? Theme.panelRaised : .clear, in: RoundedRectangle(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(selected ? Theme.accent.opacity(0.7) : .clear))
         .contentShape(Rectangle())

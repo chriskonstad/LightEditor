@@ -22,6 +22,7 @@ struct GradeWheelsSection: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     #endif
 
     var body: some View {
@@ -77,7 +78,12 @@ struct GradeWheelsSection: View {
 
     private func openWheel(_ range: ToneRange) -> some View {
         let side = sideBySide
-        let diameter = side ? min(max(width * 0.46, 140), 300) : min(max(width - 24, 140), 300)
+        #if os(iOS)
+        let maxStackedDiameter: CGFloat = verticalSizeClass == .compact ? 168 : 300
+        #else
+        let maxStackedDiameter: CGFloat = 300
+        #endif
+        let diameter = side ? min(max(width * 0.46, 140), 300) : min(max(width - 24, 140), maxStackedDiameter)
         let layout = side
             ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
             : AnyLayout(VStackLayout(alignment: .center, spacing: 12))

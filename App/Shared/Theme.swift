@@ -242,15 +242,14 @@ private struct ThemedSheetListModifier: ViewModifier {
     @Environment(\.interfaceTheme) private var theme
 
     func body(content: Content) -> some View {
-        if theme == .gray {
-            content
-                .scrollContentBackground(.hidden)
-                .background(Theme.ground)
-                .listRowSeparatorTint(Theme.divider)
-                .foregroundStyle(Theme.textPrimary, Theme.textSecondary)
-        } else {
-            content
-        }
+        content
+            .scrollContentBackground(theme == .gray ? .hidden : .automatic)
+            .background(theme == .gray ? Theme.ground : Color.clear)
+            .listRowSeparatorTint(theme == .gray ? Theme.divider : nil)
+            .foregroundStyle(
+                theme == .gray ? AnyShapeStyle(Theme.textPrimary) : AnyShapeStyle(.primary),
+                theme == .gray ? AnyShapeStyle(Theme.textSecondary) : AnyShapeStyle(.secondary)
+            )
     }
 }
 
@@ -258,13 +257,9 @@ private struct ThemedListRowsModifier: ViewModifier {
     @Environment(\.interfaceTheme) private var theme
 
     func body(content: Content) -> some View {
-        if theme == .gray {
-            content
-                .listRowBackground(Theme.panelRaised)
-                .listRowSeparatorTint(Theme.divider)
-        } else {
-            content
-        }
+        content
+            .listRowBackground(theme == .gray ? Theme.panelRaised : nil)
+            .listRowSeparatorTint(theme == .gray ? Theme.divider : nil)
     }
 }
 
@@ -272,14 +267,13 @@ private struct ThemedSheetSurfaceModifier: ViewModifier {
     @Environment(\.interfaceTheme) private var theme
 
     func body(content: Content) -> some View {
-        if theme == .gray {
-            content
-                .background(Theme.ground)
-                .presentationBackground(theme.groundColor)
-                .foregroundStyle(Theme.textPrimary, Theme.textSecondary)
-        } else {
-            content
-        }
+        content
+            .background(theme == .gray ? Theme.ground : Color.clear)
+            .presentationBackground(theme == .gray ? AnyShapeStyle(theme.groundColor) : AnyShapeStyle(.background))
+            .foregroundStyle(
+                theme == .gray ? AnyShapeStyle(Theme.textPrimary) : AnyShapeStyle(.primary),
+                theme == .gray ? AnyShapeStyle(Theme.textSecondary) : AnyShapeStyle(.secondary)
+            )
     }
 }
 
@@ -287,13 +281,12 @@ private struct ThemedPopoverSurfaceModifier: ViewModifier {
     @Environment(\.interfaceTheme) private var theme
 
     func body(content: Content) -> some View {
-        if theme == .gray {
-            content
-                .presentationBackground(theme.panelColor)
-                .foregroundStyle(Theme.textPrimary, Theme.textSecondary)
-        } else {
-            content
-        }
+        content
+            .presentationBackground(theme == .gray ? AnyShapeStyle(theme.panelColor) : AnyShapeStyle(.background))
+            .foregroundStyle(
+                theme == .gray ? AnyShapeStyle(Theme.textPrimary) : AnyShapeStyle(.primary),
+                theme == .gray ? AnyShapeStyle(Theme.textSecondary) : AnyShapeStyle(.secondary)
+            )
     }
 }
 
@@ -301,13 +294,13 @@ private struct ThemedBarBackgroundModifier: ViewModifier {
     @Environment(\.interfaceTheme) private var theme
 
     func body(content: Content) -> some View {
-        if theme == .gray {
-            content
-                .background(Theme.panel)
-                .overlay(alignment: .top) { Rectangle().fill(Theme.divider).frame(height: 0.5) }
-        } else {
-            content.background(.bar)
-        }
+        content
+            .background(theme == .gray ? AnyShapeStyle(Theme.panel) : AnyShapeStyle(.bar))
+            .overlay(alignment: .top) {
+                if theme == .gray {
+                    Rectangle().fill(Theme.divider).frame(height: 0.5)
+                }
+            }
     }
 }
 

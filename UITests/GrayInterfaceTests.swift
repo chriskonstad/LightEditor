@@ -56,14 +56,17 @@ final class GrayInterfaceTests: XCTestCase {
         XCTAssertTrue(darkBgAfter.isSelected, "explicit Dark canvas background was overwritten by interface switch")
         dismissMenu()
 
-        // Go back to Library and verify Settings › Editor reflects Gray and switches live.
+        // Go back to Library and verify Settings › Editor reflects Gray and switches live
+        // without losing the sheet's scroll position.
         leaveEditor()
         if tapIfPresent("library.settings") {
             let picker = element("interfaceTheme")
             XCTAssertTrue(picker.waitForExistence(timeout: 5), "no Interface picker in Settings")
-            // Scroll the Editor section clearly into view for visual proof.
-            if !picker.isHittable || picker.frame.maxY > app.frame.height * 0.72 {
-                app.swipeUp()
+            // Gently scroll so the Editor section (Interface + Background) sits cleanly in view.
+            for _ in 0..<2 where !picker.isHittable || picker.frame.maxY > app.frame.height * 0.65 {
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.38))
+                start.press(forDuration: 0.05, thenDragTo: end)
                 pause(0.5)
             }
             let graySeg = picker.buttons["Gray"].firstMatch
@@ -74,6 +77,7 @@ final class GrayInterfaceTests: XCTestCase {
             darkSeg.tap()
             pause(0.6)
             XCTAssertTrue(darkSeg.isSelected, "tapping Dark in Settings didn't update live")
+            XCTAssertTrue(picker.isHittable, "toggling Dark in Settings reset the scroll position")
             saveScreenshot("settings-editor-dark")
             graySeg.tap()
             pause(0.5)

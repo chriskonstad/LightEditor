@@ -52,8 +52,13 @@ struct PhotoCanvas: View {
     @Bindable var model: EditorModel
     var showOverlays = true
     @Environment(\.displayScale) private var displayScale
-    @AppStorage(CanvasBackground.defaultsKey) private var background = CanvasBackground.default
+    @Environment(\.interfaceTheme) private var interfaceTheme
+    @AppStorage(CanvasBackground.defaultsKey) private var storedBackground: String?
     @State private var panStart: CGPoint?
+
+    private var background: CanvasBackground {
+        CanvasBackground.resolved(storedRawValue: storedBackground, for: interfaceTheme)
+    }
     @State private var pinchStart: (rect: CGRect, scale: Double)?
     @State private var twoFingers = false
     #if os(macOS)
@@ -177,15 +182,19 @@ struct PhotoCanvas: View {
 
     @ViewBuilder
     private func failedView(message: String, minHeight: CGFloat) -> some View {
+        let needsCard = interfaceTheme == .gray || background == .midGray || background == .lightGray || background == .white
         let retry = Button("Try Again") { model.retryOpen() }
             .buttonStyle(AccentButtonStyle())
             .accessibilityIdentifier("editor.retry")
         let compact = VStack(spacing: 10) {
-            Label("Couldn't open photo", systemImage: "exclamationmark.triangle")
-                .font(.headline)
-                .foregroundStyle(Theme.textPrimary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+            Label {
+                Text("Couldn't open photo").foregroundStyle(Theme.textPrimary)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.accent)
+            }
+            .font(.headline)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
             Text(message)
                 .font(.subheadline)
                 .foregroundStyle(Theme.textSecondary)
@@ -195,17 +204,30 @@ struct PhotoCanvas: View {
                 .padding(.top, 2)
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity)
+        .padding(.vertical, 14)
+        .frame(maxWidth: needsCard ? 420 : .infinity)
+        .background(needsCard ? AnyShapeStyle(Theme.panelRaised) : AnyShapeStyle(Color.clear), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(needsCard ? Theme.divider : Color.clear, lineWidth: 1))
+        .padding(needsCard ? 12 : 0)
 
         ViewThatFits(in: .vertical) {
             ContentUnavailableView {
-                Label("Couldn't open photo", systemImage: "exclamationmark.triangle")
+                Label {
+                    Text("Couldn't open photo").foregroundStyle(Theme.textPrimary)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.accent)
+                }
             } description: {
-                Text(message)
+                Text(message).foregroundStyle(Theme.textSecondary)
             } actions: {
                 retry
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 8)
+            .background(needsCard ? AnyShapeStyle(Theme.panelRaised) : AnyShapeStyle(Color.clear), in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(needsCard ? Theme.divider : Color.clear, lineWidth: 1))
+            .padding(needsCard ? 16 : 0)
+            .frame(maxWidth: needsCard ? 420 : .infinity)
             compact
             ScrollView {
                 compact

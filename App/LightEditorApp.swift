@@ -54,8 +54,7 @@ struct LightEditorApp: App {
             RootView(app: app)
                 // "Edit in LightEditor" from the share sheet in Photos.
                 .onOpenURL { app.open($0) }
-                .preferredColorScheme(.dark)
-                .tint(Theme.accent)
+                .themedInterface()
                 .task {
                     await app.start()
                     #if DEBUG
@@ -72,8 +71,7 @@ struct LightEditorApp: App {
         // Help › Report a Problem…, Settings › Report a Problem….
         Window("Report a Problem", id: FeedbackCenter.windowID) {
             FeedbackWindow()
-                .preferredColorScheme(.dark)
-                .tint(Theme.accent)
+                .themedInterface()
         }
         .windowResizability(.contentSize)
         .restorationBehavior(.disabled)
@@ -81,8 +79,7 @@ struct LightEditorApp: App {
         // LightEditor › Settings… (⌘,): about, privacy and licenses.
         Settings {
             SettingsSheet(inWindow: true)
-                .preferredColorScheme(.dark)
-                .tint(Theme.accent)
+                .themedInterface()
                 .frame(width: 520, height: 620)
         }
         #endif
@@ -213,6 +210,8 @@ struct EditorCommands: Commands {
             Button("Full Screen") { editor?.fullScreen.toggle() }
                 .keyboardShortcut("f", modifiers: [])
                 .disabled(editor == nil)
+            InterfaceThemePicker()
+                .pickerStyle(.menu)
             CanvasBackgroundPicker()
                 .pickerStyle(.menu)
             Divider()

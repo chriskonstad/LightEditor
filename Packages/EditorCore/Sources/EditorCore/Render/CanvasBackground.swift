@@ -17,6 +17,13 @@ public enum CanvasBackground: String, CaseIterable, Identifiable, Sendable {
     public static let defaultsKey = "canvasBackground"
     public static let `default` = CanvasBackground.dark
 
+    /// The canvas background to show for `interface`: the user's explicit choice
+    /// if one is stored, otherwise the interface theme's default (`dark` for Dark,
+    /// `midGray` for Gray).
+    public static func resolved(storedRawValue: String?, for interface: InterfaceTheme) -> CanvasBackground {
+        storedRawValue.flatMap(CanvasBackground.init(rawValue:)) ?? interface.defaultCanvasBackground
+    }
+
     public var id: String { rawValue }
 
     public var displayName: String {

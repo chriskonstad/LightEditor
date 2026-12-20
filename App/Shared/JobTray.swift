@@ -6,6 +6,7 @@ struct JobTrayPill: View {
     let jobs: JobCenter
     /// Show "No jobs running" when idle (Mac), or hide entirely (iPhone).
     var alwaysVisible = false
+    @Environment(\.interfaceTheme) private var interfaceTheme
     @State private var showingTray = false
 
     var body: some View {
@@ -21,7 +22,7 @@ struct JobTrayPill: View {
                         Text(photos > 0 ? "\(photos) photo\(photos == 1 ? "" : "s") left" : "\(count)")
                             .font(.caption.monospacedDigit().weight(.semibold))
                     } else if jobs.visibleJobs.contains(where: { if case .failed = $0.state { true } else { false } }) {
-                        Image(systemName: "exclamationmark.circle").foregroundStyle(.red)
+                        Image(systemName: "exclamationmark.circle").themedDestructive(compact: true)
                     } else if !jobs.visibleJobs.isEmpty {
                         Image(systemName: "checkmark.circle").foregroundStyle(Theme.accent)
                     } else {
@@ -39,7 +40,9 @@ struct JobTrayPill: View {
             .accessibilityIdentifier("jobTray")
             .popover(isPresented: $showingTray) {
                 JobTrayList(jobs: jobs)
+                    .environment(\.interfaceTheme, interfaceTheme)
                     .presentationCompactAdaptation(.popover)
+                    .themedPopoverSurface()
             }
         }
     }
@@ -93,7 +96,7 @@ struct JobRow: View {
                 case .cancelled:
                     Text("Cancelled").font(.caption).foregroundStyle(Theme.textSecondary)
                 case .failed(let message):
-                    Text(message).font(.caption).foregroundStyle(.red).lineLimit(3)
+                    Text(message).font(.caption).themedDestructive().lineLimit(3)
                 }
             }
             if job.isActive {

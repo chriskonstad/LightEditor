@@ -49,7 +49,12 @@ struct CompactEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityShowButtonShapes) private var showButtonShapes
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @AppStorage(CanvasBackground.defaultsKey) private var canvasBackground = CanvasBackground.default
+    @Environment(\.interfaceTheme) private var interfaceTheme
+    @AppStorage(CanvasBackground.defaultsKey) private var storedCanvasBackground: String?
+
+    private var canvasBackground: CanvasBackground {
+        CanvasBackground.resolved(storedRawValue: storedCanvasBackground, for: interfaceTheme)
+    }
 
     private var isLandscape: Bool { !roomy && verticalSizeClass == .compact }
 
@@ -148,6 +153,7 @@ struct CompactEditorView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(10)
                             .background(Theme.panelRaised, in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.divider, lineWidth: 0.75))
                             .padding(.horizontal, horizontalPadding)
                             .padding(.top, horizontalPadding)
                             .frame(maxWidth: roomy ? 680 : .infinity)
@@ -548,6 +554,8 @@ struct EditorMoreMenu: View {
             Divider()
             Toggle("Show clipping", systemImage: "exclamationmark.triangle", isOn: $model.showClipping)
             Toggle("Before/after split", systemImage: "rectangle.split.2x1", isOn: $model.splitView)
+            InterfaceThemePicker()
+                .pickerStyle(.menu)
             CanvasBackgroundPicker()
                 .pickerStyle(.menu)
             Button("Redo", systemImage: "arrow.uturn.forward") { model.redo() }
@@ -623,6 +631,7 @@ struct WorkspaceEditorView: View {
     /// Where the filmstrip goes, or nil for none.
     let filmstrip: Filmstrip.Axis?
     let onSelect: (PhotoAsset) -> Void
+    @Environment(\.interfaceTheme) private var interfaceTheme
     @State private var showInspector = true
     @State private var showHistory = false
 
@@ -753,9 +762,16 @@ struct WorkspaceEditorView: View {
                 .help("Split before/after")
                 .accessibilityIdentifier("view.split")
             Menu {
-                CanvasBackgroundPicker()
-                    .pickerStyle(.inline)
-                    .labelsHidden()
+                Section("Canvas background") {
+                    CanvasBackgroundPicker()
+                        .pickerStyle(.inline)
+                        .labelsHidden()
+                }
+                Section("Interface") {
+                    InterfaceThemePicker()
+                        .pickerStyle(.inline)
+                        .labelsHidden()
+                }
             } label: {
                 // The frame inside the label is what makes the menu's hit area 44 pt.
                 Label("Background", systemImage: "circle.lefthalf.filled")
@@ -817,12 +833,13 @@ struct WorkspaceEditorView: View {
                     Text(model.isRedecoding ? "Re-decoding RAW \(model.info?.decoderVersion ?? "")" : model.filename)
                         .font(.headline)
                         .lineLimit(1)
-                    Text(model.badge).font(.caption).foregroundStyle(Theme.textSecondary)
+                    Text(model.badge).font(.caption).foregroundStyle(interfaceTheme.textSecondaryColor)
                 }
                 .accessibilityIdentifier("editor.title")
                 PreviewStatusIndicator(model: model, showsLabel: true)
                 JobTrayPill(jobs: model.app.jobs, alwaysVisible: true)
             }
+            .environment(\.interfaceTheme, interfaceTheme)
             // macOS 27 draws a glass capsule behind toolbar items and clips to it; without
             // room inside, the title's first letters and the pill's edge were cut off.
             .padding(.horizontal, 10)
@@ -837,9 +854,13 @@ struct WorkspaceEditorView: View {
             Toggle(isOn: $model.compare) { Label("Compare", systemImage: "square.split.2x1") }
                 .accessibilityIdentifier("toolbar.compare")
             EditorMoreMenu(model: model, pasting: $model.showPaste, inToolbar: true)
+                .environment(\.interfaceTheme, interfaceTheme)
             Button("Export", systemImage: "square.and.arrow.up") { model.showExport = true }
                 .buttonStyle(.borderedProminent)
-                .tint(Theme.accent)
+                // Toolbars host tint/foreground outside custom SwiftUI environment entries on
+                // iPad/Mac, so pass concrete theme colors here to keep Export in Gray's amber.
+                .tint(interfaceTheme.accentColor)
+                .foregroundStyle(interfaceTheme.onAccentColor)
                 .disabled(model.phase != .ready)
                 .accessibilityIdentifier("toolbar.export")
             Button("Inspector", systemImage: "sidebar.trailing") { showInspector.toggle() }
@@ -850,6 +871,7 @@ struct WorkspaceEditorView: View {
 /// Tab picker, histogram and the active panel.
 struct EditorInspector: View {
     @Bindable var model: EditorModel
+    @Environment(\.interfaceTheme) private var interfaceTheme
 
     var body: some View {
         VStack(spacing: 0) {
@@ -869,7 +891,11 @@ struct EditorInspector: View {
             #if os(macOS)
             HistogramView(histogram: model.histogram)
                 .frame(height: 70)
+                .padding(interfaceTheme == .gray ? 6 : 0)
+                .background(interfaceTheme == .gray ? Theme.controlWell : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(interfaceTheme == .gray ? Theme.divider : .clear, lineWidth: 0.5))
                 .padding(.horizontal)
+                .padding(.top, interfaceTheme == .gray ? 6 : 0)
             #endif
             PanelScroller(model: model) {
                 if model.safeOpenRecovery != nil {
@@ -880,7 +906,10 @@ struct EditorInspector: View {
                     Label(notice, systemImage: "exclamationmark.triangle")
                         .font(.footnote).foregroundStyle(Theme.textSecondary)
                         .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Theme.panelRaised, in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.divider, lineWidth: 0.75))
+                        .padding(.top, 8)
                         .accessibilityIdentifier("editNotice")
                 }
                 EditorPanel(model: model, tab: model.tab)
@@ -897,6 +926,7 @@ struct EditorInspector: View {
 /// stored edit unless they act.
 struct SafeOpenBanner: View {
     let model: EditorModel
+    @Environment(\.interfaceTheme) private var interfaceTheme
 
     var body: some View {
         if model.safeOpenRecovery != nil {
@@ -925,7 +955,7 @@ struct SafeOpenBanner: View {
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.panelRaised, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.accent.opacity(0.4), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.accent.opacity(interfaceTheme == .gray ? 0.65 : 0.4), lineWidth: 1))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("safeOpen.banner")
         }
@@ -946,7 +976,7 @@ struct SafeOpenBanner: View {
                 .foregroundStyle(Theme.textPrimary)
                 .padding(.horizontal, 16)
                 .frame(minHeight: Theme.minTouch)
-                .background(Theme.panel, in: Capsule())
+                .background(interfaceTheme == .gray ? Theme.controlWell : Theme.panel, in: Capsule())
                 .overlay(Capsule().strokeBorder(Theme.divider, lineWidth: 1))
                 .contentShape(Capsule())
         }
@@ -984,31 +1014,36 @@ struct HistoryList: View {
 
     var body: some View {
         List {
-            Section {
-                Button("Take snapshot", systemImage: "camera.on.rectangle") { model.takeSnapshot() }
-            }
-            if !model.snapshots.isEmpty {
-                Section("Snapshots") {
-                    ForEach(model.snapshots) { step in
-                        Button(step.label) { model.jump(to: step) }
-                    }
+            Group {
+                Section {
+                    Button("Take snapshot", systemImage: "camera.on.rectangle") { model.takeSnapshot() }
                 }
-            }
-            Section("History") {
-                ForEach(Array(model.history.enumerated()).reversed(), id: \.element.id) { index, step in
-                    Button {
-                        model.jump(to: step)
-                    } label: {
-                        HStack {
-                            Text(step.label).foregroundStyle(index == model.historyIndex ? Theme.accent : Theme.textPrimary)
-                            Spacer()
-                            if index == model.historyIndex { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+                if !model.snapshots.isEmpty {
+                    Section("Snapshots") {
+                        ForEach(model.snapshots) { step in
+                            Button(step.label) { model.jump(to: step) }
                         }
                     }
-                    .buttonStyle(.plain)
+                }
+                Section("History") {
+                    ForEach(Array(model.history.enumerated()).reversed(), id: \.element.id) { index, step in
+                        Button {
+                            model.jump(to: step)
+                        } label: {
+                            HStack {
+                                Text(step.label).foregroundStyle(index == model.historyIndex ? Theme.accent : Theme.textPrimary)
+                                Spacer()
+                                if index == model.historyIndex { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
+            .themedListRows()
         }
+        .themedSheetList()
+        .themedSheetSurface()
     }
 }
 

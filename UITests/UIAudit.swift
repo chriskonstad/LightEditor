@@ -45,6 +45,13 @@ enum UITestConfig {
         environment["UITEST_FIXTURES"].map { URL(fileURLWithPath: $0) } ?? repoRoot.appending(path: "Fixtures")
     }
 
+    /// Optional interface theme override (`dark` or `gray`) passed through
+    /// `TEST_RUNNER_UITEST_INTERFACE_THEME` by `scripts/test-ui.sh --gray`.
+    static var interfaceTheme: String? {
+        guard let value = environment["UITEST_INTERFACE_THEME"], !value.isEmpty else { return nil }
+        return value
+    }
+
     /// Set by scripts/test-checkers.sh: launch the app with the Main Thread Checker
     /// and the Thread Performance Checker loaded, reporting to the system log, which
     /// the script reads after the run.
@@ -135,16 +142,22 @@ final class ScreenAuditor {
     let app: XCUIApplication
     let contentSize: ContentSize
     let orientation: String
+    let interfaceTheme: String?
     private(set) var findings: [AuditFinding] = []
     private(set) var screens: [String] = []
 
-    init(app: XCUIApplication, contentSize: ContentSize, orientation: String) {
+    init(app: XCUIApplication, contentSize: ContentSize, orientation: String, interfaceTheme: String? = UITestConfig.interfaceTheme) {
         self.app = app
         self.contentSize = contentSize
         self.orientation = orientation
+        self.interfaceTheme = interfaceTheme
     }
 
-    var configuration: String { "\(orientation)-\(contentSize.shortName)" }
+    var baselineConfiguration: String { "\(orientation)-\(contentSize.shortName)" }
+    var configuration: String {
+        if let interfaceTheme, interfaceTheme != "dark" { return "\(baselineConfiguration)-\(interfaceTheme)" }
+        return baselineConfiguration
+    }
     var folder: URL { UITestConfig.outputFolder.appending(path: configuration) }
 
     /// Screenshots and audits whatever is on screen now. `audit: false` only takes the
@@ -177,7 +190,7 @@ final class ScreenAuditor {
 
     private func record(_ kind: AuditFinding.Kind, _ screen: String, _ element: String, _ detail: String, enforced: Bool) {
         var finding = AuditFinding(kind: kind, screen: screen, element: element, detail: detail, status: enforced ? .fail : .warn)
-        if enforced, AuditBaseline.entries.contains(finding.baselineKey(configuration: configuration)) { finding.status = .known }
+        if enforced, AuditBaseline.entries.contains(finding.baselineKey(configuration: baselineConfiguration)) { finding.status = .known }
         // The same element on the same screen once is enough (Apple's audit repeats some).
         guard !findings.contains(where: { $0.screen == screen && $0.kind == kind && $0.element == element && $0.detail == detail }) else { return }
         findings.append(finding)
@@ -294,8 +307,8 @@ final class ScreenAuditor {
     func finish(file: StaticString = #filePath, line: UInt = #line) {
         let failures = findings.filter { $0.status == .fail }
         let known = findings.filter { $0.status == .known }
-        let current = Set(findings.filter { $0.status != .warn }.map { $0.baselineKey(configuration: configuration) })
-        let prefix = "\(UITestConfig.deviceName) | \(configuration) | "
+        let current = Set(findings.filter { $0.status != .warn }.map { $0.baselineKey(configuration: baselineConfiguration) })
+        let prefix = "\(UITestConfig.deviceName) | \(baselineConfiguration) | "
         let walked = Set(screens)
         let stale = AuditBaseline.entries.filter { entry in
             guard entry.hasPrefix(prefix), !current.contains(entry) else { return false }

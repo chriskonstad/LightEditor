@@ -79,8 +79,10 @@ struct GradeWheelsSection: View {
     private func openWheel(_ range: ToneRange) -> some View {
         let side = sideBySide
         #if os(iOS)
-        let maxStackedDiameter: CGFloat = verticalSizeClass == .compact ? 168 : 300
+        let isCompactHeight = verticalSizeClass == .compact
+        let maxStackedDiameter: CGFloat = isCompactHeight ? 152 : 300
         #else
+        let isCompactHeight = false
         let maxStackedDiameter: CGFloat = 300
         #endif
         let diameter = side ? min(max(width * 0.46, 140), 300) : min(max(width - 24, 140), maxStackedDiameter)
@@ -88,7 +90,7 @@ struct GradeWheelsSection: View {
             ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
             : AnyLayout(VStackLayout(alignment: .center, spacing: 12))
         let selection = Binding(get: { range }, set: { open = $0 })
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: isCompactHeight ? 4 : 8) {
             // One row: back, then the wheel chips. Narrower widths and larger text
             // drop the back button's title, then turn the chips into a menu.
             ViewThatFits(in: .horizontal) {

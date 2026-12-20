@@ -67,6 +67,7 @@ struct LibraryView: View {
     #if os(iOS)
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     #endif
+    @Environment(\.interfaceTheme) private var interfaceTheme
     @State private var selecting = false
     @State private var selection: Set<String> = []
     @State private var pasting = false
@@ -275,6 +276,7 @@ struct LibraryView: View {
             #endif
             ToolbarItem(placement: .primaryAction) {
                 JobTrayPill(jobs: app.jobs)
+                    .environment(\.interfaceTheme, interfaceTheme)
             }
             ToolbarItem(placement: .primaryAction) {
                 Button("Devices", systemImage: "ipad.and.iphone") { showingDevices = true }
@@ -330,11 +332,12 @@ struct LibraryView: View {
                 app.bulkApply(.reset, to: selectedAssets, label: "Resetting \(selection.count) photos")
                 endSelection()
             }
+            .themedDestructive()
             .disabled(selection.isEmpty)
         }
         .labelStyle(.titleAndIcon)
         .padding()
-        .background(.bar)
+        .themedBarBackground()
     }
 }
 
@@ -359,7 +362,7 @@ struct AccessView: View {
                         .frame(maxWidth: 420)
                     if app.authorization == .denied {
                         Text("Access is turned off. Allow it in Settings › Privacy › Photos.")
-                            .foregroundStyle(.red)
+                            .themedDestructive()
                     } else {
                         Button("Allow Photos Access") { Task { await app.requestAccess() } }
                             .buttonStyle(AccentButtonStyle())
@@ -454,66 +457,70 @@ struct BulkExportSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Picker("Format", selection: $format) {
-                    ForEach(ExportFormat.allCases) { Text($0.displayName).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                Picker("Size", selection: $megapixels) {
-                    Text("Full size").tag(0.0)
-                    ForEach(ExportSizing.megapixelPresets, id: \.self) { Text("Up to \(Int($0)) MP").tag($0) }
-                }
-                HStack {
-                    Text("Quality")
-                    Slider(value: $quality, in: 0.5...1, step: 0.05)
-                    Text("\(Int((quality * 100).rounded()))%").monospacedDigit().foregroundStyle(Theme.textSecondary)
-                }
-                Section {
-                    Button("Save \(noun) to \(app.remoteLibrary?.displayName ?? app.photosLibrary.displayName)", systemImage: "photo.badge.plus") {
-                        app.export(assets, options: options, to: .photos)
-                        finish()
+                Group {
+                    Picker("Format", selection: $format) {
+                        ForEach(ExportFormat.allCases) { Text($0.displayName).tag($0) }
                     }
-                    .accessibilityIdentifier("bulkExport.photos")
-                    if app.remoteLibrary == nil {
-                        Button("Save \(noun) to a Folder…", systemImage: "folder") { choosingFolder = true }
-                            .accessibilityIdentifier("bulkExport.folder")
+                    .pickerStyle(.segmented)
+                    Picker("Size", selection: $megapixels) {
+                        Text("Full size").tag(0.0)
+                        ForEach(ExportSizing.megapixelPresets, id: \.self) { Text("Up to \(Int($0)) MP").tag($0) }
                     }
-                    if !shared.isEmpty {
-                        ShareLink(items: shared) { Label("Share \(noun)", systemImage: "square.and.arrow.up") }
-                            .accessibilityIdentifier("bulkExport.shareNow")
-                    } else {
-                        Button {
-                            share()
-                        } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Label(working ? (activeShare?.detail ?? "Rendering…") : "Export to Share…", systemImage: "square.and.arrow.up")
-                                    Spacer()
-                                    if working { ProgressView() }
-                                }
-                                if working, let progress = activeShare?.progress, progress > 0 {
-                                    ProgressView(value: progress).tint(Theme.accent)
-                                }
-                            }
-                        }
-                        .disabled(working)
-                        .accessibilityIdentifier("bulkExport.share")
+                    HStack {
+                        Text("Quality")
+                        Slider(value: $quality, in: 0.5...1, step: 0.05)
+                        Text("\(Int((quality * 100).rounded()))%").monospacedDigit().foregroundStyle(Theme.textSecondary)
                     }
-                } footer: {
-                    Text("Only the edited photos are exported, never the RAWs or their edits.")
-                }
-                if app.filesLibrary != nil, app.photosLibrary is any EditablePhotoImport {
                     Section {
-                        Button("Add \(noun) to \(app.photosLibrary.displayName), Editable", systemImage: "plus.rectangle.on.rectangle") {
-                            app.export(assets, options: options, to: .editableInPhotos)
+                        Button("Save \(noun) to \(app.remoteLibrary?.displayName ?? app.photosLibrary.displayName)", systemImage: "photo.badge.plus") {
+                            app.export(assets, options: options, to: .photos)
                             finish()
                         }
-                        .accessibilityIdentifier("bulkExport.editable")
+                        .accessibilityIdentifier("bulkExport.photos")
+                        if app.remoteLibrary == nil {
+                            Button("Save \(noun) to a Folder…", systemImage: "folder") { choosingFolder = true }
+                                .accessibilityIdentifier("bulkExport.folder")
+                        }
+                        if !shared.isEmpty {
+                            ShareLink(items: shared) { Label("Share \(noun)", systemImage: "square.and.arrow.up") }
+                                .accessibilityIdentifier("bulkExport.shareNow")
+                        } else {
+                            Button {
+                                share()
+                            } label: {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack {
+                                        Label(working ? (activeShare?.detail ?? "Rendering…") : "Export to Share…", systemImage: "square.and.arrow.up")
+                                        Spacer()
+                                        if working { ProgressView() }
+                                    }
+                                    if working, let progress = activeShare?.progress, progress > 0 {
+                                        ProgressView(value: progress).tint(Theme.accent)
+                                    }
+                                }
+                            }
+                            .disabled(working)
+                            .accessibilityIdentifier("bulkExport.share")
+                        }
                     } footer: {
-                        Text("Adds the RAWs with their edits to \(app.photosLibrary.displayName), where you can keep editing them. The files here stay as they are.")
+                        Text("Only the edited photos are exported, never the RAWs or their edits.")
                     }
+                    if app.filesLibrary != nil, app.photosLibrary is any EditablePhotoImport {
+                        Section {
+                            Button("Add \(noun) to \(app.photosLibrary.displayName), Editable", systemImage: "plus.rectangle.on.rectangle") {
+                                app.export(assets, options: options, to: .editableInPhotos)
+                                finish()
+                            }
+                            .accessibilityIdentifier("bulkExport.editable")
+                        } footer: {
+                            Text("Adds the RAWs with their edits to \(app.photosLibrary.displayName), where you can keep editing them. The files here stay as they are.")
+                        }
+                    }
+                    if let errorMessage { Text(errorMessage).themedDestructive() }
                 }
-                if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
+                .themedListRows()
             }
+            .themedSheetList()
             .navigationTitle("Export \(noun)")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -531,6 +538,7 @@ struct BulkExportSheet: View {
                 if app.batchShare?.isWorking == false { app.batchShare = nil }
             }
         }
+        .themedSheetSurface()
         .presentationDetents(detents)
     }
 

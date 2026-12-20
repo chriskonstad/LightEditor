@@ -4,19 +4,29 @@ This spec comes from the mocks at https://claude.ai/artifact/RWe7rQCDhk5K45MKNW6
 
 ## Visual language
 
-- **Dark UI**, because photo editing needs a neutral, dim surround:
+- **Interface: Dark · Gray** (a per-device viewing preference, default **Dark** so existing users see no change; never part of an edit, preset or export). It lives in Settings › Editor next to Background, the iPhone More menu, the iPad/Mac view bar's Background menu, and the Mac's Photo menu, and switches live without closing the open photo.
+- **Dark UI (default)**, a neutral, dim surround:
   - Ground `#0E0F11`
   - Panels `#141518` and `#1A1B1F`
   - Dividers `#23252A`
-- **Text:** primary `#ECECEC`, secondary `#9DA1A8`.
-- **One accent:** amber `#E8A33D`, used for selection, primary actions, slider fill and progress. Text on amber is `#1A1206`.
+  - Text: primary `#ECECEC`, secondary `#9DA1A8`
+  - Accent: amber `#E8A33D` (text on amber `#1A1206`); destructive red `#FF453A`
+- **Gray UI (opt-in)**, strictly neutral grays (`R = G = B`, no tint) pushed as close to 18% middle gray (`#767676`, `L* = 49.6`) as WCAG 2.1 AA (≥ 4.5:1) allows for primary, secondary and amber accent text, using light text and the dark system appearance so system menus, alerts and keyboards never flash white next to the photo:
+  - Ground `#666666` (`L* = 43.2`, library grid, iPhone panel, sheet backdrop)
+  - Panels `#626262` (`L* = 41.6`, bars, sidebar, inspector, filmstrip, popovers) and recessed cards `#565656` (`L* = 36.6`, grouped rows, tiles, chips)
+  - Dividers `#7C7C7C` (`L* = 52.0`)
+  - Control wells and slider tracks `#424242` (`L* = 28.0`)
+  - Text: primary `#FFFFFF`, secondary `#E6E6E6`
+  - Accent: amber `#FFE654` (text on amber `#1A1206`); destructive red `#FF665E` on dark-red well `#361717` (5.66:1, unmistakably red)
+- **One accent:** amber, used for selection, primary actions, slider fill and progress.
 - **System font** (SF). Use tabular numerals for all values.
 - **Native controls** where a system control fits: segmented tab pickers, standard sheets and menus. Editing sliders and color wheels are custom (see "Adjusting values"), because the system slider can't do fine adjustment, hold-to-compare or double-tap reset.
 - **Touch targets** are at least 44 pt on iPhone and iPad.
 
 ## Canvas background
 
-- The color around the photo in the editor is a viewing preference, kept on each device and never part of the edit or an export: **Black**, **Dark** (the ground, `#0E0F11`, the default), **Dark gray** (`#333333`), **Mid gray (18%)** (`#767676`, neutral 18% gray in linear light, for judging exposure), **Light gray** (`#BDBDBD`) and **White**.
+- The color around the photo in the editor is a viewing preference, kept on each device and never part of the edit or an export: **Black**, **Dark** (`#0E0F11`), **Dark gray** (`#333333`), **Mid gray (18%)** (`#767676`, neutral 18% gray in linear light, for judging exposure), **Light gray** (`#BDBDBD`) and **White**.
+- Until the user explicitly picks a background, it follows the Interface setting (**Dark** → Dark `#0E0F11`, **Gray** → Mid gray 18% `#767676`). An explicit Background choice always wins.
 - It's under **Background** in the iPhone More menu, the iPad/Mac view bar, the Mac's Photo menu, and Settings › Editor. The change shows at once.
 - Nothing from an edit draws outside the photo: vignette, grain, dehaze and the clipping and mask overlays stay inside it at any zoom, pan and crop. (The crop overlay still dims the uncropped frame around the crop box.)
 

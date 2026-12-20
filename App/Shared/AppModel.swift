@@ -141,6 +141,8 @@ final class AppModel {
             CrashGuard.shared.reset()
             UserDefaults.standard.removeObject(forKey: "clipboard")
             UserDefaults.standard.removeObject(forKey: "currentLocation")
+            UserDefaults.standard.removeObject(forKey: CanvasBackground.defaultsKey)
+            UserDefaults.standard.removeObject(forKey: InterfaceTheme.defaultsKey)
             try? FileManager.default.removeItem(at: LocationStore.defaultFile)
             for part in LastUsedFinishing.Part.allCases { part.clear() }
         }

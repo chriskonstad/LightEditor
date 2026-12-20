@@ -25,14 +25,22 @@ struct LightPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .lastTextBaseline) {
-                PanelHeader(title: "Light", model: model, group: .light)
-                Button("Auto") { model.autoTone() }
-                    .font(.caption.weight(.semibold))
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(model.phase != .ready)
-                    .accessibilityIdentifier("light.auto")
+            let autoButton = Button("Auto") { model.autoTone() }
+                .font(.caption.weight(.semibold))
+                .themedBorderedButton()
+                .controlSize(.small)
+                .fixedSize()
+                .disabled(model.phase != .ready)
+                .accessibilityIdentifier("light.auto")
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .lastTextBaseline) {
+                    PanelHeader(title: "Light", model: model, group: .light)
+                    autoButton
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    PanelHeader(title: "Light", model: model, group: .light)
+                    autoButton
+                }
             }
             ForEach([ParamKey.exposure, .contrast, .highlights, .shadows, .whites, .blacks], id: \.self) { key in
                 ParamSlider(model: model, key: key)

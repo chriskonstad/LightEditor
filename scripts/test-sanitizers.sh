@@ -28,7 +28,8 @@ failed=0
 run() {
     local sanitizers=$1 name=${1// /+} flags=()
     for s in ${=sanitizers}; do flags+=(--sanitize=$s); done
-    swift test --package-path Packages/EditorCore --scratch-path Packages/EditorCore/.build-${name%%+*} $flags $skip \
+    # Tests with a wall-clock limit loosen it under a sanitizer, which runs code several times slower.
+    EDITORCORE_SANITIZER=$name swift test --package-path Packages/EditorCore --scratch-path Packages/EditorCore/.build-${name%%+*} $flags $skip \
         > build/sanitizers/$name.log 2>&1
 }
 pids=()

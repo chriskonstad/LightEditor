@@ -218,7 +218,11 @@ import Testing
         let assets = await library.assets(in: .recents)
         let elapsed = start.duration(to: .now)
         #expect(assets.count == 5000)
-        #expect(elapsed < .seconds(1), "listing 5000 files took \(elapsed)")
+        // A sanitizer (scripts/test-sanitizers.sh) runs code several times slower, beside
+        // the rest of `just check`; the looser limit still catches listing that grows
+        // faster than the folder does.
+        let limit: Duration = ProcessInfo.processInfo.environment["EDITORCORE_SANITIZER"] == nil ? .seconds(1) : .seconds(10)
+        #expect(elapsed < limit, "listing 5000 files took \(elapsed)")
     }
 }
 

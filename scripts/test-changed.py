@@ -81,6 +81,15 @@ RULES = [
       "App/Editor/MasksPanel.swift", "App/Editor/FinishPanel.swift", "App/Shared/Theme.swift",
       "UITests/ScreenAuditTests.swift"],
      "ui", "iPhone 12 Pro|ScreenAuditTests/testEditorWithButtonShapes"),
+    (["App/Editor/EditorScreens.swift", "App/Editor/EditorSheets.swift", "App/Editor/PhotoCanvas.swift",
+      "App/Editor/RetouchViews.swift", "App/Editor/MasksPanel.swift", "App/Editor/FinishPanel.swift",
+      "App/Editor/Controls/GradeWheels.swift", "App/Library/LibraryView.swift",
+      "App/LightEditorApp.swift", "App/Shared/Theme.swift", "project.yml",
+      "UITests/ScreenAuditTests.swift"],
+     "ui", "ScreenAuditTests/testScreensInLandscape"),
+    (["App/Editor/EditorScreens.swift", "App/Shared/Theme.swift", "App/Shared/InterfaceThemePicker.swift",
+      "App/Shared/CanvasBackgroundPicker.swift", "UITests/ScreenAuditTests.swift"],
+     "ui", "ScreenAuditTests/testScreensInLandscapeInGray"),
     (["App/Editor/EditorScreens.swift", "App/Editor/FinishPanel.swift", "App/Editor/WatermarkOverlay.swift", "App/Editor/LastUsedFinishing.swift"],
      "ui", "EditorBehaviorTests"),
     (["App/Library/**", "App/Editor/EditorSheets.swift", "App/Editor/SavedImageSheet.swift", "App/Editor/EditorModel.swift",
@@ -123,7 +132,7 @@ PUBLIC_API = re.compile(r"^\s*(@\w+\s+)*(public|open)\s")
 MAC_MARKERS = re.compile(r"os\(macOS\)|canImport\(AppKit\)|\bNS(View|Image|Color|Window|Event|Pasteboard|Workspace)\b|"
                          r"\.onExitCommand|\.keyboardShortcut|MacRootView")
 # The iPad has layouts of its own; a UI change mentioning them is tried there too.
-IPAD_MARKERS = re.compile(r"horizontalSizeClass|userInterfaceIdiom|\.pad\b|isPad|\.regular\b|landscape|iPad")
+IPAD_MARKERS = re.compile(r"horizontalSizeClass|verticalSizeClass|userInterfaceIdiom|\.pad\b|isPad|\.regular\b|landscape|iPad")
 
 SLICES = ["core", "raw", "models", "thread", "memory", "scripts", "build", "ui", "mac-ui"]
 

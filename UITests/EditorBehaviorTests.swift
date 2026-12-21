@@ -37,9 +37,9 @@ final class EditorBehaviorTests: XCTestCase {
         XCTAssertEqual(field.value as? String, "Hello watermark", "the watermark changed when committed")
     }
 
-    /// The same in landscape on iPad, where the editor's controls are a side inspector.
+    /// The same in landscape, where iPhone uses the trailing controls column and iPad
+    /// uses the side inspector.
     func testTypingAWatermarkInLandscape() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("iPhone is portrait-only") }
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
         try testTypingAWatermarkKeepsEveryCharacter()

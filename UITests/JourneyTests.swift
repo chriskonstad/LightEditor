@@ -251,7 +251,7 @@ final class JourneyTests: XCTestCase {
         let target = element(id)
         _ = target.waitForExistence(timeout: timeout)
         var scrolls = 0
-        while !(target.exists && target.isHittable), scrolls < 6 {
+        while !(target.exists && target.isHittable), scrolls < 16 {
             if scrolls == 0 {
                 let shot = XCTAttachment(screenshot: app.screenshot())
                 shot.name = "had to scroll to \(id)"

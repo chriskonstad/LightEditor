@@ -152,13 +152,24 @@ On the photo (uncropped):
 
 The photo shows the corrected, straightened frame with the crop rectangle, corner handles, a fine square grid and the thirds, and the area outside the crop is dimmed.
 
+## iPhone — Editor (landscape)
+
+- Turning the iPhone to landscape left or landscape right (not upside down) switches the compact editor to a side-by-side layout while keeping the same view tree, Metal canvas, scroll position, active tab, undo history, open color wheel, crop/retouch mode and sheets intact without re-decoding the RAW.
+- **Leading side:** the photo as large as possible (`PhotoCanvas` and the 2 pt re-decode progress line), bleeding the active canvas background (resolved from the interface theme unless explicitly chosen) into the leading, top and bottom safe areas so the Dynamic Island and home indicator sit cleanly without seams. Overlays (histogram, camera badge, compare toggle, split compare, Crop, Retouch and Masks) stay aligned to the photo frame.
+- **Trailing column** (284–320 pt, ~41% of available width, separated by a 1 pt divider):
+  1. **Top bar:** Back (dropping "Library" to a chevron when space is tight), filename or decode status, Undo, Redo and the More menu, bleeding the panel surface into the top and trailing safe areas.
+  2. **Tab picker** (icon segmented control with the current tab's name below) and scrolling **panel content** (or **Crop** / **Retouch** tools when active). In compact height, the HSL mixer falls back to short labels (`Hue` · `Sat` · `Lum`), Presets use 2 columns, and an open color wheel caps at 152 pt so the full wheel fits on iPhone SE without clipping.
+  3. **Bottom bar:** Copy edits · Crop · Retouch · Export (accent), adapting labels/icons via `ViewThatFits` so every control keeps ≥ 44 pt touch targets without clipping or overflow even with Bold Text, Button Shapes or AX5 text sizes, bleeding into the bottom and trailing safe areas.
+- **Full screen:** tapping the photo hides the chrome, status bar and home indicator and shows the photo edge to edge across both safe areas.
+- **Sheets:** Export, Saved image size, Paste, Bulk export, Devices and connection approval open at the `.large` detent in compact height so nothing clips in 375 pt height.
+
 ## iPad in portrait
 
 The side-by-side workspace (filmstrip, photo with view bar, inspector) needs about 1100 pt, more than any iPad has in portrait. Below that width, including narrow Split View, the iPad uses the stacked editor: the photo takes the top half, and the tab picker, panel and bottom bar sit below, at most 680 pt wide and centered. Landscape keeps the workspace.
 
 ## iPhone — Library and bulk paste
 
-- **Library grid:** 3 columns of square thumbnails with 2 pt gaps, and a "Today's import"-style album title.
+- **Library grid:** 3 columns of square thumbnails with 2 pt gaps in portrait, switching to adaptive 110 pt columns when the iPhone rotates to landscape, and a "Today's import"-style album title.
 - **Select mode:** Cancel / "N Selected" / Select All in the top bar. Selected tiles show an amber check; unselected tiles show a white ring.
 - **Header chip:** "Copied: IMG_4821" whenever the clipboard holds a recipe.
 - **Paste sheet** (medium detent):

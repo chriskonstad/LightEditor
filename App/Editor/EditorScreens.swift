@@ -36,7 +36,11 @@ extension FocusedValues {
 // MARK: - iPhone
 
 #if os(iOS)
-/// The compact editor: photo on top, tabs below, actions along the bottom.
+/// The compact editor: photo on top and tabs below in portrait (or roomy on iPad/Duo
+/// upright), and photo on the leading side with a trailing controls column in iPhone
+/// landscape (compact vertical size class). Both orientations stay inside the same
+/// view and layout hierarchy so rotation preserves the Metal canvas, panel scroll
+/// position, open color wheel, active mode and sheets without re-decoding.
 struct CompactEditorView: View {
     @Bindable var model: EditorModel
     /// Regular width (iPad in portrait, iPhone Duo's inner screen upright): a taller
@@ -44,10 +48,26 @@ struct CompactEditorView: View {
     var roomy = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityShowButtonShapes) private var showButtonShapes
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.interfaceTheme) private var interfaceTheme
+    @AppStorage(CanvasBackground.defaultsKey) private var storedCanvasBackground: String?
+
+    private var canvasBackground: CanvasBackground {
+        CanvasBackground.resolved(storedRawValue: storedCanvasBackground, for: interfaceTheme)
+    }
+
+    private var isLandscape: Bool { !roomy && verticalSizeClass == .compact }
 
     private var photoFraction: CGFloat {
         if model.isCropping || model.isRetouching { return roomy ? 0.6 : 0.55 }
         return roomy ? 0.5 : 0.42
+    }
+
+    /// Trailing controls column width in iPhone landscape: leaves the photo as large as
+    /// possible while keeping the 7-tab segmented picker, HSL segments, color wheels and
+    /// >= 44 pt chrome buttons unclipped (including with Button Shapes and AX5 text).
+    private static func landscapePanelWidth(for availableWidth: CGFloat) -> CGFloat {
+        min(max((availableWidth * 0.41).rounded(), 284), 320)
     }
 
     var body: some View {
@@ -55,59 +75,19 @@ struct CompactEditorView: View {
             if model.fullScreen {
                 PhotoCanvas(model: model)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea()
             } else {
-                VStack(spacing: 0) {
+                CompactEditorLayout(
+                    isLandscape: isLandscape,
+                    photoFraction: photoFraction,
+                    panelWidth: Self.landscapePanelWidth(for: proxy.size.width)
+                ) {
                     topBar
-                    PhotoCanvas(model: model)
-                        .frame(height: proxy.size.height * photoFraction)
-                    ProgressLine(active: model.isRedecoding || model.phase == .decoding || model.isOpening)
-                    if model.isCropping {
-                        CropTools(model: model) { model.isCropping = false }
-                            .padding()
-                            .frame(maxWidth: roomy ? 680 : .infinity)
-                            .frame(maxWidth: .infinity)
-                    } else if model.isRetouching {
-                        ScrollView {
-                            RetouchTools(model: model) { model.isRetouching = false }
-                                .padding()
-                                .frame(maxWidth: roomy ? 680 : .infinity)
-                                .frame(maxWidth: .infinity)
-                        }
-                    } else {
-                        tabPicker
-                        PanelScroller(model: model) {
-                            if model.safeOpenRecovery != nil {
-                                SafeOpenBanner(model: model)
-                                    .padding([.horizontal, .top])
-                                    .frame(maxWidth: roomy ? 680 : .infinity)
-                                    .frame(maxWidth: .infinity)
-                            }
-                            if let notice = model.foreignEdit {
-                                Label(notice, systemImage: "exclamationmark.triangle")
-                                    .font(.footnote).foregroundStyle(Theme.textSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(10)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(Theme.panelRaised, in: RoundedRectangle(cornerRadius: 8))
-                                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.divider, lineWidth: 0.75))
-                                    .padding([.horizontal, .top])
-                                    .frame(maxWidth: roomy ? 680 : .infinity)
-                                    .frame(maxWidth: .infinity)
-                                    .accessibilityIdentifier("editNotice")
-                            }
-                            EditorPanel(model: model, tab: model.tab)
-                                .padding(.horizontal)
-                                .padding(.bottom, 12)
-                                .frame(maxWidth: roomy ? 680 : .infinity)
-                                .frame(maxWidth: .infinity)
-                        }
-                        .scrollDismissesKeyboard(.immediately)
-                        bottomBar
-                    }
+                    photoSection
+                    toolsSection
                 }
-                // Keep the editor column strictly within the viewport width so no child
-                // can ever expand the stack and shift sibling bars or the canvas off screen.
+                // Keep the editor strictly within the viewport so no child can ever
+                // expand the layout and shift sibling bars or the canvas off screen.
                 .frame(width: proxy.size.width, height: proxy.size.height)
             }
         }
@@ -116,8 +96,9 @@ struct CompactEditorView: View {
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         .statusBarHidden(model.fullScreen)
+        .persistentSystemOverlays(model.fullScreen ? .hidden : .automatic)
         #endif
-        .overlay(alignment: .bottom) { ToastView(message: model.app.toast).padding(.bottom, 70) }
+        .overlay(alignment: .bottom) { ToastView(message: model.app.toast).padding(.bottom, isLandscape ? 16 : 70) }
         .animation(.default, value: model.app.toast)
         .sheet(isPresented: $model.showExport) { ExportSheet(model: model) }
         .sheet(isPresented: $model.showSavedImage) { SavedImageSheet(model: model) }
@@ -128,15 +109,96 @@ struct CompactEditorView: View {
         }
     }
 
+    private var photoSection: some View {
+        VStack(spacing: 0) {
+            PhotoCanvas(model: model)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ProgressLine(active: model.isRedecoding || model.phase == .decoding || model.isOpening)
+        }
+        .background(
+            isLandscape ? canvasBackground.color : Theme.ground,
+            ignoresSafeAreaEdges: isLandscape ? [.leading, .top, .bottom] : []
+        )
+    }
+
+    private var toolsSection: some View {
+        let horizontalPadding: CGFloat = isLandscape ? 12 : 16
+        return VStack(spacing: 0) {
+            if model.isCropping {
+                CropTools(model: model) { model.isCropping = false }
+                    .padding(horizontalPadding)
+                    .frame(maxWidth: roomy ? 680 : .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            } else if model.isRetouching {
+                ScrollView {
+                    RetouchTools(model: model) { model.isRetouching = false }
+                        .padding(horizontalPadding)
+                        .frame(maxWidth: roomy ? 680 : .infinity)
+                        .frame(maxWidth: .infinity)
+                }
+            } else {
+                tabPicker
+                PanelScroller(model: model) {
+                    if model.safeOpenRecovery != nil {
+                        SafeOpenBanner(model: model)
+                            .padding(.horizontal, horizontalPadding)
+                            .padding(.top, horizontalPadding)
+                            .frame(maxWidth: roomy ? 680 : .infinity)
+                            .frame(maxWidth: .infinity)
+                    }
+                    if let notice = model.foreignEdit {
+                        Label(notice, systemImage: "exclamationmark.triangle")
+                            .font(.footnote).foregroundStyle(Theme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                            .background(Theme.panelRaised, in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.divider, lineWidth: 0.75))
+                            .padding(.horizontal, horizontalPadding)
+                            .padding(.top, horizontalPadding)
+                            .frame(maxWidth: roomy ? 680 : .infinity)
+                            .frame(maxWidth: .infinity)
+                            .accessibilityIdentifier("editNotice")
+                    }
+                    EditorPanel(model: model, tab: model.tab)
+                        .padding(.horizontal, horizontalPadding)
+                        .padding(.bottom, 12)
+                        .frame(maxWidth: roomy ? 680 : .infinity)
+                        .frame(maxWidth: .infinity)
+                }
+                .scrollDismissesKeyboard(.immediately)
+                bottomBar
+            }
+        }
+        .background(Theme.ground, ignoresSafeAreaEdges: isLandscape ? [.trailing, .bottom] : [])
+        .overlay(alignment: .leading) {
+            if isLandscape {
+                Rectangle()
+                    .fill(Theme.divider)
+                    .frame(width: 1)
+                    .ignoresSafeArea(edges: .bottom)
+            }
+        }
+    }
+
     private var topBar: some View {
         ViewThatFits(in: .horizontal) {
             topBarRow(showBackTitle: true, fixedTitle: true)
+            topBarRow(showBackTitle: false, fixedTitle: true)
             topBarRow(showBackTitle: false, fixedTitle: false)
         }
-        .padding(.horizontal, roomy ? 16 : 8)
+        .padding(.horizontal, roomy ? 16 : (isLandscape ? 6 : 8))
         .padding(.vertical, 2)
         .frame(maxWidth: .infinity, minHeight: 48)
-        .background(Theme.panel)
+        .background(Theme.panel, ignoresSafeAreaEdges: isLandscape ? [.top, .trailing] : .top)
+        .overlay(alignment: .leading) {
+            if isLandscape {
+                Rectangle()
+                    .fill(Theme.divider)
+                    .frame(width: 1)
+                    .ignoresSafeArea(edges: .top)
+            }
+        }
     }
 
     private func topBarRow(showBackTitle: Bool, fixedTitle: Bool) -> some View {
@@ -192,12 +254,14 @@ struct CompactEditorView: View {
             }
         }
         .font(.subheadline.weight(.medium))
+        .dynamicTypeSize(...(isLandscape ? DynamicTypeSize.xxLarge : DynamicTypeSize.accessibility5))
         .lineLimit(1)
         .truncationMode(.middle)
-        .minimumScaleFactor(fixed ? 1 : 0.6)
+        .minimumScaleFactor(fixed ? 1 : (isLandscape ? 0.55 : 0.6))
         .fixedSize(horizontal: fixed, vertical: false)
         .layoutPriority(1)
         .foregroundStyle(Theme.textPrimary)
+        .chromeLargeContentViewer(model.filename, systemImage: "photo")
         .accessibilityIdentifier("editor.title")
     }
 
@@ -244,7 +308,7 @@ struct CompactEditorView: View {
                 }
             }
             .pickerStyle(.segmented)
-            VStack(spacing: 4) {
+            VStack(spacing: isLandscape ? 2 : 4) {
                 Picker("Tab", selection: $model.tab) {
                     ForEach(EditorModel.Tab.allCases) { tab in
                         Image(systemName: tab.systemImage).accessibilityLabel(tab.title).tag(tab)
@@ -254,13 +318,14 @@ struct CompactEditorView: View {
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 Text(model.tab.title)
                     .font(.caption.weight(.semibold))
+                    .dynamicTypeSize(...(isLandscape ? DynamicTypeSize.accessibility1 : DynamicTypeSize.accessibility5))
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                     .foregroundStyle(Theme.textSecondary)
             }
         }
-        .padding(.horizontal)
-        .padding(.vertical, 8)
+        .padding(.horizontal, isLandscape ? 12 : 16)
+        .padding(.vertical, isLandscape ? 5 : 8)
         .frame(maxWidth: roomy ? 680 : .infinity)
         .accessibilityIdentifier("editor.tabs")
     }
@@ -281,11 +346,11 @@ struct CompactEditorView: View {
             bottomBarContent(density: .iconsWithExportText)
             bottomBarContent(density: .iconsOnly)
         }
-        .padding(.horizontal, roomy ? 16 : 12)
-        .padding(.vertical, 6)
+        .padding(.horizontal, roomy ? 16 : (isLandscape ? 8 : 12))
+        .padding(.vertical, isLandscape ? 4 : 6)
         .frame(maxWidth: roomy ? 680 : .infinity)
         .frame(maxWidth: .infinity)
-        .background(Theme.panel)
+        .background(Theme.panel, ignoresSafeAreaEdges: isLandscape ? [.bottom, .trailing] : .bottom)
     }
 
     private func bottomBarContent(density: BottomBarDensity) -> some View {
@@ -384,6 +449,63 @@ struct CompactEditorView: View {
         .accessibilityLabel(accessibilityLabel)
         .chromeLargeContentViewer(accessibilityLabel, systemImage: systemImage)
         .accessibilityIdentifier("editor.\(id)")
+    }
+}
+
+/// Arranges `CompactEditorView`'s three persistent subviews (`topBar`, `photoSection`,
+/// `toolsSection`) either stacked vertically (portrait / roomy) or side by side
+/// (iPhone landscape) without changing structural identity on rotation.
+private struct CompactEditorLayout: Layout {
+    let isLandscape: Bool
+    let photoFraction: CGFloat
+    let panelWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 0, height: proposal.height ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 3 else { return }
+        let topBar = subviews[0]
+        let photo = subviews[1]
+        let tools = subviews[2]
+
+        if isLandscape {
+            let panelW = min(panelWidth, max(bounds.width * 0.5, 0))
+            let photoW = max(bounds.width - panelW, 0)
+            let topH = min(topBar.sizeThatFits(ProposedViewSize(width: panelW, height: nil)).height, bounds.height)
+            let toolsH = max(bounds.height - topH, 0)
+
+            photo.place(
+                at: CGPoint(x: bounds.minX, y: bounds.minY),
+                proposal: ProposedViewSize(width: photoW, height: bounds.height)
+            )
+            topBar.place(
+                at: CGPoint(x: bounds.minX + photoW, y: bounds.minY),
+                proposal: ProposedViewSize(width: panelW, height: topH)
+            )
+            tools.place(
+                at: CGPoint(x: bounds.minX + photoW, y: bounds.minY + topH),
+                proposal: ProposedViewSize(width: panelW, height: toolsH)
+            )
+        } else {
+            let topH = min(topBar.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height, bounds.height)
+            let photoH = min(bounds.height * photoFraction + 2, max(bounds.height - topH, 0))
+            let toolsH = max(bounds.height - topH - photoH, 0)
+
+            topBar.place(
+                at: CGPoint(x: bounds.minX, y: bounds.minY),
+                proposal: ProposedViewSize(width: bounds.width, height: topH)
+            )
+            photo.place(
+                at: CGPoint(x: bounds.minX, y: bounds.minY + topH),
+                proposal: ProposedViewSize(width: bounds.width, height: photoH)
+            )
+            tools.place(
+                at: CGPoint(x: bounds.minX, y: bounds.minY + topH + photoH),
+                proposal: ProposedViewSize(width: bounds.width, height: toolsH)
+            )
+        }
     }
 }
 #endif

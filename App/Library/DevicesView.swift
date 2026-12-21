@@ -5,6 +5,9 @@ import SwiftUI
 struct DevicesSheet: View {
     @Bindable var remote: RemoteModel
     @Environment(\.dismiss) private var dismiss
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
 
     var body: some View {
         Group {
@@ -117,7 +120,15 @@ struct DevicesSheet: View {
             }
         }
         .themedSheetSurface()
-        .presentationDetents([.medium, .large])
+        .presentationDetents(detents)
+    }
+
+    private var detents: Set<PresentationDetent> {
+        #if os(iOS)
+        verticalSizeClass == .compact ? [.large] : [.medium, .large]
+        #else
+        [.medium, .large]
+        #endif
     }
 }
 
@@ -125,46 +136,61 @@ struct DevicesSheet: View {
 struct ConnectionApprovalView: View {
     let remote: RemoteModel
     let pending: RemoteModel.Pending
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
 
     var body: some View {
-        VStack(spacing: 18) {
-            Image(systemName: "ipad.and.iphone")
-                .font(.system(size: 44))
-                .foregroundStyle(Theme.accent)
-            Text(pending.isHost ? "Let \(pending.peerName) edit your photos?" : "Edit the photos on \(pending.peerName)?")
-                .font(.title3.weight(.semibold))
-                .multilineTextAlignment(.center)
-            Text(pending.code)
-                .font(.system(size: 44, weight: .semibold, design: .rounded).monospacedDigit())
-                .accessibilityLabel("Code \(pending.code)")
-                .accessibilityIdentifier("approval.code")
-            Text("Check that \(pending.peerName) shows the same code, then allow on both devices.")
-                .font(.subheadline)
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-            if pending.allowed {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Waiting for \(pending.peerName)…").foregroundStyle(Theme.textSecondary)
-                }
-                Button("Cancel", role: .cancel) { remote.respond(allow: false) }
-                    .accessibilityIdentifier("approval.cancel")
-            } else {
-                HStack(spacing: 12) {
-                    Button("Don't Allow", role: .cancel) { remote.respond(allow: false) }
-                        .themedSecondaryActionButton()
-                        .accessibilityIdentifier("approval.decline")
-                    Button("Allow") { remote.respond(allow: true) }
-                        .buttonStyle(AccentButtonStyle())
-                        .accessibilityIdentifier("approval.allow")
+        ScrollView {
+            VStack(spacing: 18) {
+                Image(systemName: "ipad.and.iphone")
+                    .font(.system(size: 44))
+                    .foregroundStyle(Theme.accent)
+                Text(pending.isHost ? "Let \(pending.peerName) edit your photos?" : "Edit the photos on \(pending.peerName)?")
+                    .font(.title3.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                Text(pending.code)
+                    .font(.system(size: 44, weight: .semibold, design: .rounded).monospacedDigit())
+                    .accessibilityLabel("Code \(pending.code)")
+                    .accessibilityIdentifier("approval.code")
+                Text("Check that \(pending.peerName) shows the same code, then allow on both devices.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+                if pending.allowed {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Waiting for \(pending.peerName)…").foregroundStyle(Theme.textSecondary)
+                    }
+                    Button("Cancel", role: .cancel) { remote.respond(allow: false) }
+                        .accessibilityIdentifier("approval.cancel")
+                } else {
+                    HStack(spacing: 12) {
+                        Button("Don't Allow", role: .cancel) { remote.respond(allow: false) }
+                            .themedSecondaryActionButton()
+                            .accessibilityIdentifier("approval.decline")
+                        Button("Allow") { remote.respond(allow: true) }
+                            .buttonStyle(AccentButtonStyle())
+                            .accessibilityIdentifier("approval.allow")
+                    }
                 }
             }
+            .padding(24)
+            .frame(maxWidth: 420)
+            .frame(maxWidth: .infinity)
         }
-        .padding(24)
-        .frame(maxWidth: 420)
+        .scrollBounceBehavior(.basedOnSize)
         .themedSheetSurface()
         .interactiveDismissDisabled()
-        .presentationDetents([.medium])
+        .presentationDetents(detents)
+    }
+
+    private var detents: Set<PresentationDetent> {
+        #if os(iOS)
+        verticalSizeClass == .compact ? [.large] : [.medium]
+        #else
+        [.medium]
+        #endif
     }
 }
 

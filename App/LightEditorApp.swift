@@ -90,6 +90,9 @@ struct LightEditorApp: App {
 struct RootView: View {
     @Bindable var app: AppModel
     @Environment(\.horizontalSizeClass) private var sizeClass
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
     @Environment(\.scenePhase) private var scenePhase
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
@@ -143,14 +146,17 @@ struct RootView: View {
     private func editor(for asset: PhotoAsset) -> some View {
         EditorContainer(app: app, asset: asset) { model in
             GeometryReader { proxy in
-                // Keyed to the window, not the device, so iPad, iPad Split View and iPhone
-                // Duo's inner screen each get what fits. The side-by-side workspace needs
-                // about 1100 pt for filmstrip, photo and inspector, or 800 pt without the
-                // filmstrip in a landscape window (the Duo's inner screen turned sideways).
-                // Anything else stacks the photo over the tools; `roomy` is the
-                // regular-width version of that (iPad and the Duo's inner screen upright).
+                // Keyed to the window, not the device, so iPhone, iPad, iPad Split View and
+                // iPhone Duo's inner screen each get what fits. Compact width or compact
+                // height (every iPhone in portrait or landscape, including Pro Max whose
+                // landscape width is regular but height is compact) stays in
+                // `CompactEditorView` so rotation never tears down the editor, canvas or
+                // panel scroll view; it switches to side-by-side when height is compact.
+                // Regular-height windows get the side-by-side workspace from 1100 pt with
+                // a filmstrip, or from 800 pt in landscape without one (Duo's inner screen
+                // sideways); narrower regular-height windows get the roomy stacked editor.
                 let size = proxy.size
-                if sizeClass == .compact {
+                if sizeClass == .compact || verticalSizeClass == .compact {
                     CompactEditorView(model: model)
                 } else if size.width >= WorkspaceEditorView.minimumWidth {
                     WorkspaceEditorView(model: model, filmstrip: .vertical) { app.editing = $0 }

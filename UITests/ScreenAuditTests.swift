@@ -25,12 +25,18 @@ final class ScreenAuditTests: XCTestCase {
         try walkScreens(contentSize: .accessibilityExtraExtraExtraLarge)
     }
 
-    /// The iPhone app is portrait-only; iPads also get a landscape pass.
+    /// Both iPhone and iPad get a landscape pass.
     func testScreensInLandscape() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("iPhone is portrait-only") }
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
         try walkScreens(contentSize: .large, orientation: "landscape")
+    }
+
+    /// Runs the landscape screen walk in the Gray interface as well.
+    func testScreensInLandscapeInGray() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        try walkScreens(contentSize: .large, orientation: "landscape", interfaceTheme: "gray")
     }
 
     /// Walks the editor with Accessibility › Button Shapes enabled (set by
@@ -279,10 +285,17 @@ final class ScreenAuditTests: XCTestCase {
                 return true
             }
             if attempt == 0 { _ = element.waitForExistence(timeout: 2) }
-            // Drag the lower part of the screen up, along the left padding.
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.9)).withOffset(CGVector(dx: 4, dy: 0))
-            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.6)).withOffset(CGVector(dx: 4, dy: 0))
-            start.press(forDuration: 0.05, thenDragTo: end)
+            if let scroller = app.scrollViews.allElementsBoundByIndex.last(where: { $0.frame.height > 80 && $0.isHittable }) {
+                let origin = scroller.coordinate(withNormalizedOffset: .zero)
+                let start = origin.withOffset(CGVector(dx: 4, dy: scroller.frame.height * 0.85))
+                let end = origin.withOffset(CGVector(dx: 4, dy: scroller.frame.height * 0.2))
+                start.press(forDuration: 0.05, thenDragTo: end)
+            } else {
+                // Drag the lower trailing part of the screen up.
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.9))
+                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.6))
+                start.press(forDuration: 0.05, thenDragTo: end)
+            }
             Thread.sleep(forTimeInterval: 0.5)
         }
         return false
@@ -322,9 +335,10 @@ final class ScreenAuditTests: XCTestCase {
     /// Scrolls the editor's control panel by about half a screen, dragging along its
     /// left padding so no slider is grabbed. Returns false when there's nothing to scroll.
     private func scrollPanel() -> Bool {
-        let tabs = app.segmentedControls.firstMatch.frame
+        let tabsControl = app.segmentedControls["editor.tabs"].exists ? app.segmentedControls["editor.tabs"] : app.segmentedControls.firstMatch
+        let tabs = tabsControl.frame
         let panel = app.scrollViews.allElementsBoundByIndex
-            .filter { $0.frame.minY >= tabs.maxY - 1 && $0.frame.height > 150 }
+            .filter { $0.frame.minY >= tabs.maxY - 1 && $0.frame.height > 120 }
             .min { $0.frame.minY < $1.frame.minY }
         guard let panel else { return false }
         let before = panel.descendants(matching: .any).firstMatch.frame

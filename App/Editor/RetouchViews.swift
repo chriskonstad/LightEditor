@@ -5,6 +5,9 @@ import SwiftUI
 struct RetouchTools: View {
     @Bindable var model: EditorModel
     var onDone: () -> Void
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
     @AppStorage(DiffusionTerms.defaultsKey) private var diffusionAccepted = false
     /// The engine choice waiting for the diffusion license to be accepted.
     @State private var pendingDiffusion: (() -> Void)?
@@ -113,9 +116,21 @@ struct RetouchTools: View {
         }
     }
 
+    /// iPhone landscape: the engine's caption sits above its menu, so the row fits the
+    /// narrow tools column.
+    private var stacksEngineCaption: Bool {
+        #if os(iOS)
+        verticalSizeClass == .compact
+        #else
+        false
+        #endif
+    }
+
     /// Picks how Remove fills: LaMa at full resolution, fast LaMa, or diffusion.
+    @ViewBuilder
     private func engineMenu(title: String?, selection: RemoveEngine, set: @escaping (RemoveEngine) -> Void) -> some View {
-        Menu {
+        let stacked = stacksEngineCaption && title != nil
+        let menu = Menu {
             ForEach(RemoveEngine.allCases) { engine in
                 let available = engine != .diffusion || DiffusionInpainter.shared.isAvailable
                 Button {
@@ -136,13 +151,29 @@ struct RetouchTools: View {
             }
         } label: {
             HStack(spacing: 4) {
-                if let title { Text(title + ":").foregroundStyle(Theme.textSecondary) }
+                if !stacked, let title { Text(title + ":").foregroundStyle(Theme.textSecondary) }
                 Text(selection.displayName)
                 Image(systemName: "chevron.up.chevron.down").font(.caption2)
             }
             .font(.subheadline)
+            .frame(minHeight: Theme.minTouch, alignment: .leading)
+            .contentShape(Rectangle())
         }
+        #if os(iOS)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .foregroundStyle(Theme.accent)
+        #endif
         .accessibilityIdentifier("retouch.engine")
+
+        if stacked, let title {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).font(.caption).foregroundStyle(Theme.textSecondary)
+                menu
+            }
+        } else {
+            menu
+        }
     }
 
     private var hint: String {

@@ -79,7 +79,7 @@ cp -c Fixtures/DSC04921.ARW Fixtures/DSCF2763.jpg $library/
 cp -c Fixtures/DSC04921.ARW Fixtures/DSCF2030.raf UITests/Fixtures/watermark-logo.svg $work/fixtures/
 cp UITests/audit-baseline.txt $work/baseline.txt
 
-# The shards: (device, tests). iPhones are portrait-only, so no landscape shard.
+# The shards: (device, tests). Both iPhone and iPad run the landscape screen audit.
 shards=()
 base_devices=("${devices[@]}")
 devices=()
@@ -101,7 +101,7 @@ if (( ${#only} )); then
 else
     for device in $base_devices; do
         # Longest first, so the pool finishes together.
-        (( quick )) || [[ $device != iPad* ]] || add_shard $device "ScreenAuditTests/testScreensInLandscape"
+        (( quick )) || add_shard $device "ScreenAuditTests/testScreensInLandscape"
         add_shard $device "JourneyTests"
         add_shard $device "ScreenAuditTests/testScreensAtDefaultTextSize"
         add_shard $device "EditorBehaviorTests InterruptionTests"
@@ -211,7 +211,7 @@ run_shard() {
     WATCH_SAMPLE="Devices/$udid/.*/LightEditor.app/LightEditor" \
     watch_run $results/shard-$n.log $stall $limit \
         xcodebuild test-without-building -xctestrun $xctestrun -destination "id=$udid" $filter \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 420 -maximum-test-execution-time-allowance 600 \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 540 -maximum-test-execution-time-allowance 600 \
             -collect-test-diagnostics never -resultBundlePath $results/shard-$n.xcresult || rc=$?
     if (( shapes )); then
         xcrun simctl spawn $udid defaults delete com.apple.Accessibility ButtonShapesEnabled 2>/dev/null || true

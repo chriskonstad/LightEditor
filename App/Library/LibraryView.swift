@@ -64,6 +64,9 @@ struct LibraryView: View {
     @Bindable var app: AppModel
     let onOpen: (PhotoAsset) -> Void
     @Environment(\.horizontalSizeClass) private var sizeClass
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
     @Environment(\.interfaceTheme) private var interfaceTheme
     @State private var selecting = false
     @State private var selection: Set<String> = []
@@ -77,10 +80,23 @@ struct LibraryView: View {
     @State private var showingSettings = false
 
     private var columns: [GridItem] {
+        #if os(iOS)
+        if verticalSizeClass == .compact {
+            return [GridItem(.adaptive(minimum: 110), spacing: 2)]
+        }
+        #endif
         if sizeClass == .compact {
             return Array(repeating: GridItem(.flexible(), spacing: 2), count: 3)
         }
         return [GridItem(.adaptive(minimum: 150), spacing: 2)]
+    }
+
+    private var isCompactHeight: Bool {
+        #if os(iOS)
+        verticalSizeClass == .compact
+        #else
+        false
+        #endif
     }
 
     var body: some View {
@@ -134,7 +150,7 @@ struct LibraryView: View {
                     app.bulkApply(.paste(clip, groups: groups, mode: mode), to: selectedAssets, label: "Pasting edits to \(selection.count) photos")
                     endSelection()
                 }
-                .frame(minWidth: 420, minHeight: 480)
+                .frame(minWidth: isCompactHeight ? nil : 420, minHeight: isCompactHeight ? nil : 480)
             }
         }
         .sheet(isPresented: $adjusting) {
@@ -142,7 +158,7 @@ struct LibraryView: View {
                 app.bulkApply(.values(values, mode: mode), to: selectedAssets, label: "Editing \(selection.count) photos")
                 endSelection()
             }
-            .frame(minWidth: 420, minHeight: 560)
+            .frame(minWidth: isCompactHeight ? nil : 420, minHeight: isCompactHeight ? nil : 560)
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result, !urls.isEmpty { app.importFiles(urls) }
@@ -155,7 +171,7 @@ struct LibraryView: View {
         }
         .sheet(isPresented: $exporting) {
             BulkExportSheet(app: app, assets: selectedAssets) { endSelection() }
-                .frame(minWidth: 420, minHeight: 520)
+                .frame(minWidth: isCompactHeight ? nil : 420, minHeight: isCompactHeight ? nil : 520)
         }
         .onChange(of: app.addFolderRequested) { if app.addFolderRequested { app.addFolderRequested = false; addingFolder = true } }
         .confirmationDialog("Apply preset", isPresented: $presetPicking) {
@@ -333,42 +349,47 @@ struct AccessView: View {
     @State private var addingFolder = false
 
     var body: some View {
-        VStack(spacing: 20) {
-            Image(systemName: "camera.aperture")
-                .font(.system(size: 56))
-                .foregroundStyle(Theme.accent)
-            Text("LightEditor").font(.largeTitle.bold())
-            Text("Your photos stay in \(app.library.displayName). Edits are saved non-destructively alongside the originals, and iCloud Photos syncs them to your other devices.")
-                .multilineTextAlignment(.center)
-                .foregroundStyle(Theme.textSecondary)
-                .frame(maxWidth: 420)
-            if app.authorization == .denied {
-                Text("Access is turned off. Allow it in Settings › Privacy › Photos.")
-                    .themedDestructive()
-            } else {
-                Button("Allow Photos Access") { Task { await app.requestAccess() } }
-                    .buttonStyle(AccentButtonStyle())
-                    .accessibilityIdentifier("access.allow")
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 20) {
+                    Image(systemName: "camera.aperture")
+                        .font(.system(size: 56))
+                        .foregroundStyle(Theme.accent)
+                    Text("LightEditor").font(.largeTitle.bold())
+                    Text("Your photos stay in \(app.library.displayName). Edits are saved non-destructively alongside the originals, and iCloud Photos syncs them to your other devices.")
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(maxWidth: 420)
+                    if app.authorization == .denied {
+                        Text("Access is turned off. Allow it in Settings › Privacy › Photos.")
+                            .themedDestructive()
+                    } else {
+                        Button("Allow Photos Access") { Task { await app.requestAccess() } }
+                            .buttonStyle(AccentButtonStyle())
+                            .accessibilityIdentifier("access.allow")
+                    }
+                    Button("Edit Photos on Another Device…", systemImage: "ipad.and.iphone") { showingDevices = true }
+                        .accessibilityIdentifier("access.devices")
+                    Button("Edit RAWs in a Folder…", systemImage: "folder") { addingFolder = true }
+                        .accessibilityIdentifier("access.addFolder")
+                    ForEach(app.locations) { location in
+                        Button("Open “\(location.name)”", systemImage: "folder") { app.open(location) }
+                    }
+                    Button("About and Licenses") { showingSettings = true }
+                        .font(.footnote)
+                        .foregroundStyle(Theme.textSecondary)
+                        .accessibilityIdentifier("access.settings")
+                }
+                .padding()
+                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
-            Button("Edit Photos on Another Device…", systemImage: "ipad.and.iphone") { showingDevices = true }
-                .accessibilityIdentifier("access.devices")
-            Button("Edit RAWs in a Folder…", systemImage: "folder") { addingFolder = true }
-                .accessibilityIdentifier("access.addFolder")
-            ForEach(app.locations) { location in
-                Button("Open “\(location.name)”", systemImage: "folder") { app.open(location) }
-            }
-            Button("About and Licenses") { showingSettings = true }
-                .font(.footnote)
-                .foregroundStyle(Theme.textSecondary)
-                .accessibilityIdentifier("access.settings")
+            .scrollBounceBehavior(.basedOnSize)
         }
         .sheet(isPresented: $showingDevices) { DevicesSheet(remote: app.remote) }
         .sheet(isPresented: $showingSettings) { SettingsSheet() }
         .fileImporter(isPresented: $addingFolder, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result { app.addFolder(url) }
         }
-        .padding()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.ground)
     }
 }
@@ -416,6 +437,9 @@ struct BulkExportSheet: View {
     @AppStorage("exportMegapixels") private var megapixels: Double = 0
     @AppStorage("exportQuality") private var quality: Double = 0.9
     @State private var choosingFolder = false
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
 
     private var options: ExportOptions {
         ExportOptions(format: format, maxMegapixels: megapixels == 0 ? nil : megapixels, quality: quality)
@@ -515,7 +539,15 @@ struct BulkExportSheet: View {
             }
         }
         .themedSheetSurface()
-        .presentationDetents([.medium, .large])
+        .presentationDetents(detents)
+    }
+
+    private var detents: Set<PresentationDetent> {
+        #if os(iOS)
+        verticalSizeClass == .compact ? [.large] : [.medium, .large]
+        #else
+        [.medium, .large]
+        #endif
     }
 
     private func finish() {

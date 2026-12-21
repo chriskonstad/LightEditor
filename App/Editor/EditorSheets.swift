@@ -20,9 +20,13 @@ struct CropTools: View {
     /// While placing the four perspective corners.
     private var cornerTools: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Drag the four corners onto something that should be rectangular, like a building, a sign or a painting. Perspective straightens without cutting — crop afterward in Crop & Rotate if you like.")
-                .font(.caption).foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                Text("Drag the four corners onto something that should be rectangular, like a building, a sign or a painting. Perspective straightens without cutting — crop afterward in Crop & Rotate if you like.")
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
             let remove = Button("Remove Corners") {
                 model.set(.perspectiveCorners, nil)
                 model.editingCorners = false
@@ -81,7 +85,9 @@ struct CropTools: View {
                             Button {
                                 if let aspect = model.crop.aspect { setAspect(AspectRatio(aspect.height, aspect.width)) }
                             } label: {
-                                Image(systemName: "rotate.right").frame(width: Theme.minTouch, height: 32)
+                                Image(systemName: "rotate.right")
+                                    .frame(width: Theme.minTouch, height: 32)
+                                    .touchTarget(layoutHeight: 32)
                             }
                             .disabled(model.crop.aspect == nil)
                             .accessibilityLabel("Swap orientation")
@@ -247,9 +253,10 @@ struct CropTools: View {
             Text(title)
                 .font(.subheadline.weight(selected ? .semibold : .regular))
                 .padding(.horizontal, 12)
-                .frame(minHeight: 32)
+                .frame(minWidth: Theme.minTouch, minHeight: 32)
                 .background(selected ? Theme.accent : Theme.panelRaised, in: Capsule())
                 .foregroundStyle(selected ? Theme.onAccent : Theme.textPrimary)
+                .touchTarget(layoutHeight: 32)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("aspect.\(title)")
@@ -270,6 +277,9 @@ struct ExportSheet: View {
     @State private var moving: URL?
     @State private var errorMessage: String?
     @State private var sample: (bytes: Int, pixels: Double)?
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
 
     private var fullSize: CGSize { model.exportFullSize ?? model.displayedImageSize }
 
@@ -390,7 +400,15 @@ struct ExportSheet: View {
             }
         }
         .themedSheetSurface()
-        .presentationDetents([.medium, .large])
+        .presentationDetents(detents)
+    }
+
+    private var detents: Set<PresentationDetent> {
+        #if os(iOS)
+        verticalSizeClass == .compact ? [.large] : [.medium, .large]
+        #else
+        [.medium, .large]
+        #endif
     }
 
     private func sizeRow(_ choice: Double) -> some View {
@@ -436,6 +454,7 @@ struct PasteSheet: View {
     @State private var mode: PasteMode = .set
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     #endif
 
     var body: some View {
@@ -507,7 +526,7 @@ struct PasteSheet: View {
     /// it showed, hiding the title, Cancel and Paste (found by JourneyTests).
     private var detents: Set<PresentationDetent> {
         #if os(iOS)
-        sizeClass == .compact ? [.large] : [.medium, .large]
+        (sizeClass == .compact || verticalSizeClass == .compact) ? [.large] : [.medium, .large]
         #else
         [.medium, .large]
         #endif

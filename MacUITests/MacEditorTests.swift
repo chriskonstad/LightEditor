@@ -148,7 +148,24 @@ final class MacInterruptionTests: XCTestCase {
         XCTAssertNotEqual(app.sliderValue("light.exposure"), value, "the editor stopped responding after coming back")
     }
 
+    /// Quitting with ⌘Q is a clean quit: the photo reopens with its edit, not in safe mode.
     func testAnEditSurvivesQuitting() throws {
+        launch(reset: true)
+        app.drag(exposure, to: 0.7)
+        let value = app.sliderValue("light.exposure")
+        XCTAssertNotEqual(value, "0.00", "dragging didn't change exposure")
+        Thread.sleep(forTimeInterval: 2)  // Drafts are written within a moment of each change.
+        app.typeKey("q", modifierFlags: .command)
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 30), "⌘Q didn't quit the app")
+        launch(reset: false)
+        XCTAssertTrue(exposure.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Restore edits"].exists, "a clean quit opened the photo in safe mode")
+        XCTAssertEqual(app.sliderValue("light.exposure"), value, "the edit was lost when the app quit")
+    }
+
+    /// `terminate()` kills the app, which looks like a crash with the photo open: it
+    /// reopens without the edit (the crash-loop guard), and Restore edits brings it back.
+    func testAKilledEditorReopensInSafeModeAndRestores() throws {
         launch(reset: true)
         app.drag(exposure, to: 0.7)
         let value = app.sliderValue("light.exposure")
@@ -156,7 +173,11 @@ final class MacInterruptionTests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)  // Drafts are written within a moment of each change.
         app.terminate()
         launch(reset: false)
-        XCTAssertTrue(exposure.waitForExistence(timeout: 10))
-        XCTAssertEqual(app.sliderValue("light.exposure"), value, "the edit was lost when the app quit")
+        let restore = app.buttons["Restore edits"]
+        XCTAssertTrue(restore.waitForExistence(timeout: 10), "a killed editor didn't reopen in safe mode")
+        XCTAssertEqual(app.sliderValue("light.exposure"), "0.00", "safe mode should open the original")
+        restore.click()
+        XCTAssertTrue(restore.waitForNonExistence(timeout: 5), "the safe-mode banner stayed after Restore edits")
+        XCTAssertEqual(app.sliderValue("light.exposure"), value, "Restore edits didn't bring the edit back")
     }
 }

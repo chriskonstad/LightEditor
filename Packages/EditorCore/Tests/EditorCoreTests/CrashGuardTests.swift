@@ -98,6 +98,25 @@ import Testing
         #expect(!launch2.shouldSkipPreview(for: "photo-2", digest: "abc"))
     }
 
+    /// The Mac's ⌘Q: the app is told it will terminate, then the window closes, the
+    /// editor closes and starts a save, and the process exits before it finishes.
+    @Test func workStartedAfterTerminationBeginsDoesNotTriggerSafeOpen() {
+        let store = MemoryCrashGuardStore()
+        let launch1 = CrashGuard(store: store)
+        launch1.beginEditing(assetID: "photo-1")
+        launch1.appWillTerminate()
+        launch1.beginSaving(assetID: "photo-1")
+        launch1.endEditing(assetID: "photo-1")
+        launch1.beginEditing(assetID: "photo-2")
+        launch1.beginPreviewRender(assetID: "photo-3", digest: "abc")
+        #expect(store.read() == nil)
+
+        let launch2 = CrashGuard(store: store)
+        #expect(!launch2.needsSafeOpen(for: "photo-1"))
+        #expect(!launch2.needsSafeOpen(for: "photo-2"))
+        #expect(!launch2.shouldSkipPreview(for: "photo-3", digest: "abc"))
+    }
+
     @Test func lateEndEditingForPreviousPhotoDoesNotClearCurrentPhoto() {
         let store = MemoryCrashGuardStore()
         let launch1 = CrashGuard(store: store)

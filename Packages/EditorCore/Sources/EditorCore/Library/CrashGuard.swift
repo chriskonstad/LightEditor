@@ -150,6 +150,10 @@ public final class CrashGuard: CrashGuarding {
 
     private struct RuntimeState {
         var inBackground = false
+        /// Set by `appWillTerminate`. On the Mac, ⌘Q posts it before the window closes,
+        /// and closing the editor then starts a save the exiting process never finishes;
+        /// a marker armed after this point would make a clean quit look like a crash.
+        var terminating = false
         var currentEditor: String?
         var saveCounts: [String: Int] = [:]
         var previewCounts: [PreviewKey: Int] = [:]
@@ -157,17 +161,18 @@ public final class CrashGuard: CrashGuarding {
         var crashedPreviews: [String: String] = [:]
 
         var persisted: PersistedState {
+            let quiet = inBackground || terminating
             var activePreviews: [String: String] = [:]
-            if !inBackground {
+            if !quiet {
                 for (key, count) in previewCounts where count > 0 {
                     activePreviews[key.assetID] = key.digest
                 }
             }
-            let activeSaves: Set<String> = inBackground
+            let activeSaves: Set<String> = quiet
                 ? []
                 : Set(saveCounts.compactMap { $0.value > 0 ? $0.key : nil })
             return PersistedState(
-                activeEditor: inBackground ? nil : currentEditor,
+                activeEditor: quiet ? nil : currentEditor,
                 activeSaves: activeSaves,
                 activePreviews: activePreviews,
                 crashedEditors: crashedEditors,
@@ -295,6 +300,7 @@ public final class CrashGuard: CrashGuarding {
 
     public func appWillTerminate() {
         mutate { state in
+            state.terminating = true
             state.currentEditor = nil
             state.saveCounts.removeAll()
             state.previewCounts.removeAll()

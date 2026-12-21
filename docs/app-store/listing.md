@@ -314,3 +314,20 @@ Shared by iOS and the Mac, so iPhone/iPad-only items say so.
 • Fixed: zooming past 40% on high-resolution RAW photos stays sharp and stable without memory crashes or edge artifacts.
 • Fixed: batch exports and shares on iPhone and iPad keep the screen awake and continue through standby and background transitions instead of failing mid-batch.
 ```
+
+## What's New (1.0.10)
+
+Shared by iOS and the Mac, so iPhone-only items say so.
+
+```
+• Gray interface: choose Gray in Settings › Editor › Interface, or from the editor's More menu, for neutral middle-gray surroundings that make color and brightness easier to judge. The canvas behind the photo follows it unless you picked one.
+• Edit with your iPhone held sideways: the photo stays large on one side, with the tools beside it (iPhone).
+• Undo now sits next to Redo at the top of the editor (iPhone).
+• If the app ever quits while applying a photo's edit, that photo reopens safely without the edit, and Restore edits or Discard lets you choose, instead of quitting again.
+• If a photo can't be read, the app now tries another copy from your library, and Try Again retries from scratch.
+• Fixed: with Button Shapes turned on in Accessibility, the editor's bars could overflow and push controls off screen (iPhone).
+• Fixed: a RAW shared from Files could open a different photo with the same name, such as a TIFF.
+• Fixed: TIFFs with several pages now open at full resolution.
+• Fixed: an edit deleted or changed in another app no longer comes back from an unsaved draft.
+• Fixed: some LUTs and imported presets with invalid values could crash the app.
+```

@@ -181,11 +181,16 @@ struct CompactEditorView: View {
         }
     }
 
+    /// The trailing buttons stay outside the `ViewThatFits`: the job pill coming and going
+    /// changes which row fits, and switching rows rebuilt the More menu and closed it.
     private var topBar: some View {
-        ViewThatFits(in: .horizontal) {
-            topBarRow(showBackTitle: true, fixedTitle: true)
-            topBarRow(showBackTitle: false, fixedTitle: true)
-            topBarRow(showBackTitle: false, fixedTitle: false)
+        HStack(spacing: 2) {
+            ViewThatFits(in: .horizontal) {
+                topBarLeading(showBackTitle: true, fixedTitle: true)
+                topBarLeading(showBackTitle: false, fixedTitle: true)
+                topBarLeading(showBackTitle: false, fixedTitle: false)
+            }
+            topBarTrailing
         }
         .padding(.horizontal, roomy ? 16 : (isLandscape ? 6 : 8))
         .padding(.vertical, 2)
@@ -201,13 +206,12 @@ struct CompactEditorView: View {
         }
     }
 
-    private func topBarRow(showBackTitle: Bool, fixedTitle: Bool) -> some View {
+    private func topBarLeading(showBackTitle: Bool, fixedTitle: Bool) -> some View {
         HStack(spacing: 2) {
             backButton(titled: showBackTitle)
             Spacer(minLength: 4)
             titleView(fixed: fixedTitle)
             Spacer(minLength: 4)
-            topBarTrailing
         }
     }
 

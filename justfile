@@ -75,8 +75,8 @@ test-mac-ui *flags:
 test-checkers *flags:
     scripts/test-checkers.sh "$@"
 
-# Use it to look at a UI change, e.g. `just ui-tour --device "iPad Pro 13-inch (M5)"`.
-[doc("Scripted tour of recent features, with screenshots and a video in build/ui-tour/.")]
+# A feature's demo for review: `just ui-tour --only testDepthMask` (add `--device "iPad Pro 13-inch (M5)"` for iPad).
+[doc("Scripted tour of recent features, or one demo, with screenshots and a video for review.")]
 [group('test')]
 ui-tour *flags:
     scripts/ui-tour.sh "$@"

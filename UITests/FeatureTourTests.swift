@@ -271,6 +271,47 @@ final class FeatureTourTests: XCTestCase {
         XCTAssertTrue(element("corners.edit").label.contains("Edit"), "the corners weren't kept")
     }
 
+    /// Editing with the phone held sideways (issue #6): the photo and the panel side by
+    /// side, a slider and undo and redo working, and other tabs. Record it with
+    /// `scripts/ui-tour.sh --only testEditingInLandscape --landscape`.
+    func testEditingInLandscape() throws {
+        let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: UITestConfig.libraryPath), to: library)
+        app = UITestConfig.makeApp()
+        app.launchArguments = [
+            "-FixtureLibrary", library.path, "-ResetState", "YES", "-ApplePersistenceIgnoreState", "YES",
+            "-OpenAsset", "DSC04921.ARW", "-EditorTab", "light",
+        ]
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        app.launch()
+        XCTAssertTrue(waitUntilEnabled("editor.export", timeout: 120), "the editor never finished decoding")
+        pause(1)
+        shot("landscape-editor")
+        let exposure = element("slider.light.exposure")
+        guard reveal(exposure, label: "Exposure") else {
+            XCTFail("couldn't find the exposure slider")
+            return
+        }
+        let before = exposure.value as? String
+        drag(exposure, from: 0.5, to: 0.8)
+        XCTAssertNotEqual(exposure.value as? String, before, "dragging didn't change exposure")
+        shot("landscape-exposure-raised")
+        if tapIfPresent("editor.undo") || tapIfPresent("Undo") {
+            pause(0.8)
+            XCTAssertEqual(exposure.value as? String, before, "Undo didn't put exposure back")
+            shot("landscape-undone")
+            _ = tapIfPresent("editor.redo") || tapIfPresent("Redo")
+            pause(0.8)
+        } else {
+            XCTFail("no Undo button in landscape")
+        }
+        tab("Color")
+        shot("landscape-color")
+        tab("Effects")
+        shot("landscape-effects")
+    }
+
     // MARK: Helpers
 
     private func element(_ id: String) -> XCUIElement {

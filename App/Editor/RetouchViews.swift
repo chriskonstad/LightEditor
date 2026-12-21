@@ -116,14 +116,20 @@ struct RetouchTools: View {
         }
     }
 
+    /// iPhone landscape: the engine's caption sits above its menu, so the row fits the
+    /// narrow tools column.
+    private var stacksEngineCaption: Bool {
+        #if os(iOS)
+        verticalSizeClass == .compact
+        #else
+        false
+        #endif
+    }
+
     /// Picks how Remove fills: LaMa at full resolution, fast LaMa, or diffusion.
     @ViewBuilder
     private func engineMenu(title: String?, selection: RemoveEngine, set: @escaping (RemoveEngine) -> Void) -> some View {
-        #if os(iOS)
-        let stacked = verticalSizeClass == .compact && title != nil
-        #else
-        let stacked = false
-        #endif
+        let stacked = stacksEngineCaption && title != nil
         let menu = Menu {
             ForEach(RemoveEngine.allCases) { engine in
                 let available = engine != .diffusion || DiffusionInpainter.shared.isAvailable

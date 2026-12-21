@@ -5,6 +5,9 @@ import SwiftUI
 struct RetouchTools: View {
     @Bindable var model: EditorModel
     var onDone: () -> Void
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
     @AppStorage(DiffusionTerms.defaultsKey) private var diffusionAccepted = false
     /// The engine choice waiting for the diffusion license to be accepted.
     @State private var pendingDiffusion: (() -> Void)?
@@ -114,8 +117,14 @@ struct RetouchTools: View {
     }
 
     /// Picks how Remove fills: LaMa at full resolution, fast LaMa, or diffusion.
+    @ViewBuilder
     private func engineMenu(title: String?, selection: RemoveEngine, set: @escaping (RemoveEngine) -> Void) -> some View {
-        Menu {
+        #if os(iOS)
+        let stacked = verticalSizeClass == .compact && title != nil
+        #else
+        let stacked = false
+        #endif
+        let menu = Menu {
             ForEach(RemoveEngine.allCases) { engine in
                 let available = engine != .diffusion || DiffusionInpainter.shared.isAvailable
                 Button {
@@ -135,19 +144,10 @@ struct RetouchTools: View {
                 .disabled(!available)
             }
         } label: {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 4) {
-                    if let title { Text(title + ":").foregroundStyle(Theme.textSecondary).fixedSize() }
-                    Text(selection.displayName).fixedSize()
-                    Image(systemName: "chevron.up.chevron.down").font(.caption2)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    if let title { Text(title).font(.caption).foregroundStyle(Theme.textSecondary) }
-                    HStack(spacing: 4) {
-                        Text(selection.displayName)
-                        Image(systemName: "chevron.up.chevron.down").font(.caption2)
-                    }
-                }
+            HStack(spacing: 4) {
+                if !stacked, let title { Text(title + ":").foregroundStyle(Theme.textSecondary) }
+                Text(selection.displayName)
+                Image(systemName: "chevron.up.chevron.down").font(.caption2)
             }
             .font(.subheadline)
             .frame(minHeight: Theme.minTouch, alignment: .leading)
@@ -159,6 +159,15 @@ struct RetouchTools: View {
         .foregroundStyle(Theme.accent)
         #endif
         .accessibilityIdentifier("retouch.engine")
+
+        if stacked, let title {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).font(.caption).foregroundStyle(Theme.textSecondary)
+                menu
+            }
+        } else {
+            menu
+        }
     }
 
     private var hint: String {

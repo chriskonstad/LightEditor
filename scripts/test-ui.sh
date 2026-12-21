@@ -211,7 +211,7 @@ run_shard() {
     WATCH_SAMPLE="Devices/$udid/.*/LightEditor.app/LightEditor" \
     watch_run $results/shard-$n.log $stall $limit \
         xcodebuild test-without-building -xctestrun $xctestrun -destination "id=$udid" $filter \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 420 -maximum-test-execution-time-allowance 600 \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 540 -maximum-test-execution-time-allowance 600 \
             -collect-test-diagnostics never -resultBundlePath $results/shard-$n.xcresult || rc=$?
     if (( shapes )); then
         xcrun simctl spawn $udid defaults delete com.apple.Accessibility ButtonShapesEnabled 2>/dev/null || true

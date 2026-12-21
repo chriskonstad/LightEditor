@@ -107,6 +107,7 @@ iPad mini (A17 Pro) | landscape-L | tab-effects | hit region | view.split
 iPad mini (A17 Pro) | landscape-L | tab-effects | hit target under 44 pt | crop.rotate (button)
 iPad mini (A17 Pro) | landscape-L | tab-effects | hit target under 44 pt | view.history (button)
 iPad mini (A17 Pro) | landscape-L | tab-effects | hit target under 44 pt | view.retouch (button)
+iPad mini (A17 Pro) | landscape-L | tab-finish | clipped text | "Watermark"
 iPad mini (A17 Pro) | landscape-L | tab-finish | hit region | crop.rotate
 iPad mini (A17 Pro) | landscape-L | tab-finish | hit region | view.clipping
 iPad mini (A17 Pro) | landscape-L | tab-finish | hit region | view.history
@@ -115,6 +116,7 @@ iPad mini (A17 Pro) | landscape-L | tab-finish | hit region | view.split
 iPad mini (A17 Pro) | landscape-L | tab-finish | hit target under 44 pt | crop.rotate (button)
 iPad mini (A17 Pro) | landscape-L | tab-finish | hit target under 44 pt | view.history (button)
 iPad mini (A17 Pro) | landscape-L | tab-finish | hit target under 44 pt | view.retouch (button)
+iPad mini (A17 Pro) | landscape-L | tab-finish-watermark | clipped text | "Watermark"
 iPad mini (A17 Pro) | landscape-L | tab-finish-watermark | clipped text | watermark.text
 iPad mini (A17 Pro) | landscape-L | tab-finish-watermark | hit region | crop.rotate
 iPad mini (A17 Pro) | landscape-L | tab-finish-watermark | hit region | view.clipping

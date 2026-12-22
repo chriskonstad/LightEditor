@@ -341,3 +341,16 @@ Shared by iOS and the Mac, so touch-only items say so.
 • Double-tapping an empty part of the tone curve no longer resets it. Use Reset curve instead.
 • Fixed: swiping over the tone curve changed the curve instead of scrolling the panel (iPhone and iPad).
 ```
+
+## What's New (1.0.12)
+
+Shared by iOS and the Mac.
+
+```
+• Color tone curves: separate Red, Green and Blue curves next to the RGB one, for color casts, faded shadows and film looks.
+• Luma curve: changes brightness while keeping hue and saturation.
+• Pick a tone from the photo: tap the crosshair by the tone curve and drag over the photo. A loupe shows what you're on and the curve marks its tone. Then drag the handle up or down to brighten or darken just that tone.
+• Imported Lightroom presets now bring their red, green and blue curves along. Import a preset again to add them.
+• The whole tone curve now fits in the panel on every screen size.
+• Fixed: dragging a tone curve point, especially one at either end, could miss it or add a second point.
+```

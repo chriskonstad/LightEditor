@@ -406,8 +406,8 @@ struct ColorWheel: View {
                 model.commit(.gradeWheel(range))
             },
             hold: { model.setHidden([.gradeWheel(range), .gradeLuminance(range)], hidden: $0, label: "\(range.displayName) wheel") },
-            doubleTap: { model.reset(.gradeWheel(range)) },
-            tap: onOpen
+            doubleTap: { _ in model.reset(.gradeWheel(range)) },
+            tap: onOpen.map { open in { _ in open() } }
         ))
         .sensoryFeedback(.selection, trigger: precision)
         .accessibilityElement()

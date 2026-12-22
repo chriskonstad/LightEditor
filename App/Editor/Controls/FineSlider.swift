@@ -94,7 +94,7 @@ struct FineSlider: View {
                     onEditingChanged(false)
                 },
                 hold: onHold,
-                doubleTap: onReset
+                doubleTap: { _ in onReset() }
             ))
         }
         .frame(height: Theme.minTouch)

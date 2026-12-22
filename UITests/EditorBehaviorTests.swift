@@ -157,7 +157,68 @@ final class EditorBehaviorTests: XCTestCase {
         XCTAssertTrue(area.buttons["Frame"].isSelected, "Frame placement should be selected")
     }
 
+    /// Issue #8: the graph fills most of the panel on an iPhone, so a swipe over it scrolls
+    /// the panel, both ways, and leaves the curve alone. Points are added by a tap or a
+    /// hold, moved by dragging, and removed by a double-tap.
+    func testSwipingOverTheToneCurveScrollsThePanel() throws {
+        let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: UITestConfig.libraryPath), to: library)
+        app = UITestConfig.makeApp()
+        app.launchArguments = [
+            "-FixtureLibrary", library.path, "-ResetState", "YES", "-ApplePersistenceIgnoreState", "YES",
+            "-OpenAssetIndex", "0", "-EditorTab", "light",
+        ]
+        app.launch()
+        XCTAssertTrue(waitUntilEnabled("editor.export", timeout: 120) || waitUntilEnabled("toolbar.export", timeout: 5), "the editor never finished decoding")
+        let reset = element("toneCurve.reset")
+        XCTAssertTrue(reset.waitForExistence(timeout: 3))
+        if !reset.isHittable { app.staticTexts["TONE CURVE"].firstMatch.tap(); pause(0.6) }
+        let curve = element("toneCurve")
+        XCTAssertTrue(curve.isHittable, "the tone curve isn't on screen")
+        XCTAssertEqual(curve.value as? String, "2 points")
+
+        // Swipe down over the graph, away from its points: the panel scrolls back up.
+        // An iPad's panel shows the whole tab, so there's nothing to scroll there.
+        let before = curve.frame.minY
+        point(on: curve, 0.3, 0.35).press(forDuration: 0.02, thenDragTo: point(on: curve, 0.3, 0.85))
+        pause(1)
+        XCTAssertEqual(curve.value as? String, "2 points", "a swipe added a point")
+        XCTAssertFalse(reset.isEnabled, "a swipe changed the curve")
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCTAssertGreaterThan(curve.frame.minY, before + 30, "a swipe over the graph didn't scroll the panel")
+        }
+        if !curve.isHittable || !reset.isHittable { reset.tap(); pause(0.6) }
+
+        // A tap adds a point, and dragging that point moves it without scrolling.
+        point(on: curve, 0.5, 0.3).tap()
+        pause(0.6)
+        XCTAssertEqual(curve.value as? String, "3 points", "a tap didn't add a point")
+        let settled = curve.frame.minY
+        point(on: curve, 0.5, 0.3).press(forDuration: 0.05, thenDragTo: point(on: curve, 0.5, 0.7), withVelocity: .slow, thenHoldForDuration: 0.1)
+        pause(0.6)
+        XCTAssertEqual(curve.frame.minY, settled, accuracy: 1, "dragging a point scrolled the panel")
+        XCTAssertEqual(curve.value as? String, "3 points")
+
+        // It's now where it was dragged: a double-tap there removes it.
+        point(on: curve, 0.5, 0.7).doubleTap()
+        pause(0.6)
+        XCTAssertEqual(curve.value as? String, "2 points", "a double-tap didn't remove the moved point")
+
+        // Touch and hold on empty space adds a point and keeps hold of it.
+        point(on: curve, 0.3, 0.3).press(forDuration: 0.7, thenDragTo: point(on: curve, 0.3, 0.55), withVelocity: .slow, thenHoldForDuration: 0.1)
+        pause(0.6)
+        XCTAssertEqual(curve.value as? String, "3 points", "touch and hold didn't add a point")
+        XCTAssertEqual(curve.frame.minY, settled, accuracy: 1, "dragging after a hold scrolled the panel")
+        reset.tap()
+        pause(0.6)
+        XCTAssertEqual(curve.value as? String, "2 points")
+    }
+
     // MARK: Helpers
+
+    private func point(on element: XCUIElement, _ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        element.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+    }
 
     private func element(_ id: String) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch

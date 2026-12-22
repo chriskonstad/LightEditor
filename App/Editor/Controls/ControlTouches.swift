@@ -6,18 +6,19 @@ import UIKit.UIGestureRecognizerSubclass
 import AppKit
 #endif
 
-/// Touch callbacks shared by the fine slider and the color wheels.
+/// Touch callbacks shared by the fine slider, the color wheels and the tone curve.
 struct ControlTouchHandlers {
     /// A drag started at a point in the control's coordinates.
     var began: (CGPoint) -> Void
     /// The drag moved. `fine` is true while a modifier asks for fine steps (Option on the Mac).
     var moved: (CGPoint, _ fine: Bool) -> Void
     var ended: () -> Void
-    /// Press and hold without moving: true on hold, false on release.
-    var hold: (Bool) -> Void
-    var doubleTap: () -> Void
+    /// Press and hold without moving: true on hold, false on release. Not called for
+    /// `.handles`, where a hold starts a drag.
+    var hold: (Bool) -> Void = { _ in }
+    var doubleTap: (CGPoint) -> Void
     /// A single tap, once it's clear it isn't a double-tap. Color wheels use it to open.
-    var tap: (() -> Void)? = nil
+    var tap: ((CGPoint) -> Void)? = nil
 }
 
 enum ControlTouchShape {
@@ -25,6 +26,19 @@ enum ControlTouchShape {
     case horizontalSlider
     /// Drags in any direction adjust (color wheels); the panel doesn't scroll from here.
     case freeform
+    /// Small handles on a larger surface (the tone curve). A drag that starts on a
+    /// handle, or after a press and hold anywhere, adjusts in any direction; any other
+    /// swipe scrolls the panel. The closure says whether a point is on a handle. A mouse
+    /// has no swipes to tell apart, so on the Mac every drag adjusts.
+    case handles((CGPoint) -> Bool)
+
+    fileprivate var isHorizontal: Bool {
+        if case .horizontalSlider = self { true } else { false }
+    }
+
+    fileprivate var isHandles: Bool {
+        if case .handles = self { true } else { false }
+    }
 }
 
 extension View {
@@ -33,7 +47,7 @@ extension View {
         #if os(iOS)
         overlay(TouchLayer(shape: shape, handlers: handlers))
         #else
-        modifier(MacControlTouches(handlers: handlers))
+        modifier(MacControlTouches(shape: shape, handlers: handlers))
         #endif
     }
 }
@@ -60,7 +74,7 @@ private struct TouchLayer: UIViewRepresentable {
 
     final class TouchView: UIView, UIGestureRecognizerDelegate {
         var shape: ControlTouchShape = .horizontalSlider {
-            didSet { pan?.horizontalOnly = shape == .horizontalSlider }
+            didSet { pan?.horizontalOnly = shape.isHorizontal }
         }
         var handlers: ControlTouchHandlers?
         private weak var pan: DirectionalPan?
@@ -84,7 +98,9 @@ private struct TouchLayer: UIViewRepresentable {
 
             let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap))
             doubleTap.numberOfTapsRequired = 2
+            doubleTap.delegate = self
             addGestureRecognizer(doubleTap)
+            self.doubleTap = doubleTap
 
             let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
             tap.require(toFail: doubleTap)
@@ -94,6 +110,7 @@ private struct TouchLayer: UIViewRepresentable {
         }
 
         private weak var tap: UITapGestureRecognizer?
+        private weak var doubleTap: UITapGestureRecognizer?
 
         required init?(coder: NSCoder) { fatalError("not used") }
 
@@ -118,6 +135,16 @@ private struct TouchLayer: UIViewRepresentable {
         }
 
         @objc private func handleHold(_ hold: UILongPressGestureRecognizer) {
+            if shape.isHandles {
+                // The hold becomes the drag: it has already won over the scroll view.
+                switch hold.state {
+                case .began: handlers?.began(hold.location(in: self))
+                case .changed: handlers?.moved(hold.location(in: self), false)
+                case .ended, .cancelled, .failed: handlers?.ended()
+                default: break
+                }
+                return
+            }
             switch hold.state {
             case .began: handlers?.hold(true)
             case .ended, .cancelled, .failed: handlers?.hold(false)
@@ -125,18 +152,25 @@ private struct TouchLayer: UIViewRepresentable {
             }
         }
 
-        @objc private func handleDoubleTap() {
-            handlers?.doubleTap()
+        @objc private func handleDoubleTap(_ doubleTap: UITapGestureRecognizer) {
+            handlers?.doubleTap(doubleTap.location(in: self))
         }
 
-        @objc private func handleTap() {
-            handlers?.tap?()
+        @objc private func handleTap(_ tap: UITapGestureRecognizer) {
+            handlers?.tap?(tap.location(in: self))
+        }
+
+        /// With `.handles`, a touch elsewhere never reaches the pan, so the scroll view
+        /// doesn't wait for it, nor the double-tap, so a single tap there acts at once.
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard case .handles(let isHandle) = shape, recognizer === pan || recognizer === doubleTap else { return true }
+            return isHandle(touch.location(in: self))
         }
 
         override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
             // Without a tap handler, don't hold up taps meant for views underneath.
             if recognizer === tap { return handlers?.tap != nil }
-            guard recognizer is UIPanGestureRecognizer, shape == .horizontalSlider else { return true }
+            guard shape.isHandles || (recognizer is UIPanGestureRecognizer && shape.isHorizontal) else { return true }
             // A touch that stops a scrolling panel shouldn't change a value.
             if let scrollView = enclosingScrollView, scrollView.isDecelerating || scrollView.isDragging { return false }
             return true
@@ -151,9 +185,9 @@ private struct TouchLayer: UIViewRepresentable {
             return nil
         }
 
-        /// Wheels win over the enclosing scroll view; sliders let it have vertical swipes.
+        /// Wheels and handles win over the enclosing scroll view; sliders let it have vertical swipes.
         func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            recognizer is UIPanGestureRecognizer && shape == .freeform && other.view is UIScrollView
+            recognizer === pan && !shape.isHorizontal && other.view is UIScrollView
         }
     }
 }
@@ -195,6 +229,7 @@ private final class DirectionalPan: UIPanGestureRecognizer {
 /// Mouse handling: drag to adjust (hold Option for fine steps), press and hold
 /// without moving to preview, double-click to reset.
 private struct MacControlTouches: ViewModifier {
+    let shape: ControlTouchShape
     let handlers: ControlTouchHandlers
     @State private var start: CGPoint?
     @State private var dragging = false
@@ -209,11 +244,14 @@ private struct MacControlTouches: ViewModifier {
                     .onChanged { drag in
                         if start == nil {
                             start = drag.startLocation
-                            holdTask = Task { @MainActor in
-                                try? await Task.sleep(for: .milliseconds(400))
-                                guard !Task.isCancelled, !dragging else { return }
-                                holding = true
-                                handlers.hold(true)
+                            // Handles have no hold preview: a drag after a pause still drags.
+                            if !shape.isHandles {
+                                holdTask = Task { @MainActor in
+                                    try? await Task.sleep(for: .milliseconds(400))
+                                    guard !Task.isCancelled, !dragging else { return }
+                                    holding = true
+                                    handlers.hold(true)
+                                }
                             }
                         }
                         let moved = hypot(drag.translation.width, drag.translation.height)
@@ -236,8 +274,8 @@ private struct MacControlTouches: ViewModifier {
                     }
             )
             .simultaneousGesture(
-                TapGesture(count: 2).onEnded { handlers.doubleTap() }
-                    .exclusively(before: TapGesture(count: 1).onEnded { handlers.tap?() })
+                SpatialTapGesture(count: 2).onEnded { handlers.doubleTap($0.location) }
+                    .exclusively(before: SpatialTapGesture(count: 1).onEnded { handlers.tap?($0.location) })
             )
     }
 }

@@ -312,6 +312,45 @@ final class FeatureTourTests: XCTestCase {
         shot("landscape-effects")
     }
 
+    /// The tone curve on an iPhone (issue #8): swipes over the graph scroll the panel; a
+    /// tap adds a point, a drag moves it, and dragging it off the graph removes it.
+    func testToneCurve() throws {
+        let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: UITestConfig.libraryPath), to: library)
+        app = UITestConfig.makeApp()
+        app.launchArguments = [
+            "-FixtureLibrary", library.path, "-ResetState", "YES", "-ApplePersistenceIgnoreState", "YES",
+            "-OpenAsset", "DSC04921.ARW", "-EditorTab", "light",
+        ]
+        app.launch()
+        XCTAssertTrue(waitUntilEnabled("editor.export", timeout: 120), "the editor never finished decoding")
+        pause(1)
+        let curve = element("toneCurve"), reset = element("toneCurve.reset")
+        func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { curve.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+        func showCurve() {
+            if !reset.isHittable { app.staticTexts["TONE CURVE"].firstMatch.tap(); pause(0.8) }
+        }
+        showCurve()
+        shot("curve-untouched")
+        at(0.3, 0.3).press(forDuration: 0.02, thenDragTo: at(0.3, 0.9))
+        shot("swipe-over-the-graph-scrolled-up")
+        XCTAssertFalse(reset.isEnabled, "the swipe changed the curve")
+        showCurve()
+
+        at(0.3, 0.6).tap()
+        shot("tap-added-a-point")
+        at(0.3, 0.6).press(forDuration: 0.05, thenDragTo: at(0.3, 0.82), withVelocity: .slow, thenHoldForDuration: 0.3)
+        shot("point-dragged-down")
+        at(0.7, 0.3).press(forDuration: 0.7, thenDragTo: at(0.72, 0.15), withVelocity: .slow, thenHoldForDuration: 0.3)
+        shot("hold-and-drag-made-an-s-curve")
+        XCTAssertEqual(curve.value as? String, "4 points")
+        at(0.72, 0.15).press(forDuration: 0.05, thenDragTo: at(0.72, -0.35), withVelocity: .slow, thenHoldForDuration: 0.3)
+        shot("dragged-off-the-graph-removed")
+        XCTAssertEqual(curve.value as? String, "3 points")
+        reset.tap()
+        shot("curve-reset")
+    }
+
     // MARK: Helpers
 
     private func element(_ id: String) -> XCUIElement {
@@ -368,8 +407,8 @@ final class FeatureTourTests: XCTestCase {
     }
 
     /// Brings `target` on screen by tapping its text label, which XCUITest scrolls into
-    /// view first. Dragging the panel to scroll it can grab a control instead (a drag
-    /// that starts on the tone curve moves a curve point).
+    /// view first. Dragging the panel to scroll it can grab a control instead (a color
+    /// wheel, or a point on the tone curve).
     private func reveal(_ target: XCUIElement, label: String) -> Bool {
         _ = target.waitForExistence(timeout: 2)
         if target.exists, target.isHittable { return true }

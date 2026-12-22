@@ -50,33 +50,41 @@ struct HueSwatches: View {
     }
 }
 
-/// A point-curve editor over a histogram-free grid. Drag anywhere to add and
-/// move a point; drag a point off the top or bottom, or double-tap it, to remove
-/// it; double-tap empty space to reset the curve.
+/// A point-curve editor over a histogram-free grid. Drag a point to move it; tap, or
+/// touch and hold and then drag, to add one; drag a point off the top or bottom, or
+/// double-tap it, to remove it. Swipes that don't start on a point scroll the panel:
+/// the graph fills most of it on an iPhone, so it must not trap them.
 struct ToneCurveEditor: View {
     let model: EditorModel
 
-    private static let identity = [CurvePoint(x: 0, y: 0), CurvePoint(x: 1, y: 1)]
-    /// How far past the top or bottom a point is dragged to remove it.
-    private static let removeMargin = 0.12
+    /// How close a touch must be to grab a point: a full-size touch target around it.
+    private static let grabRadius = Theme.minTouch / 2
 
     private var points: [CurvePoint] {
         if case .curve(let points)? = model.recipe[.toneCurve], points.count >= 2 { return points }
-        return Self.identity
+        return ToneCurveEdit.identity
     }
 
-    @State private var dragging: Int?
-    /// The curve before the drag, so a point dragged off and back returns.
-    @State private var dragStart: [CurvePoint]?
-    @State private var removing = false
+    private struct PointDrag {
+        /// The curve when the drag began, so a point dragged off and back returns.
+        var start: [CurvePoint]
+        var index: Int
+        /// From the finger to the point, so grabbing a point off-center doesn't move it.
+        var offset: CGSize
+        var removing = false
+    }
+
+    @State private var drag: PointDrag?
+    /// Counts grabs, for the haptic tap that says a point is held.
+    @State private var grabs = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             graph
             HStack {
-                Text(removing ? "Release to remove the point" : "Drag to add or move a point. Drag one off the graph or double-tap it to remove it.")
+                Text(drag?.removing == true ? "Release to remove the point" : Self.hint)
                     .font(.caption)
-                    .foregroundStyle(removing ? Theme.accent : Theme.textSecondary)
+                    .foregroundStyle(drag?.removing == true ? Theme.accent : Theme.textSecondary)
                 Spacer()
                 Button("Reset curve") { model.reset(.toneCurve) }
                     .font(.caption)
@@ -85,6 +93,12 @@ struct ToneCurveEditor: View {
             }
         }
     }
+
+    #if os(iOS)
+    private static let hint = "Tap to add a point, then drag it. Drag one off the graph or double-tap it to remove it."
+    #else
+    private static let hint = "Drag to add or move a point. Drag one off the graph or double-click it to remove it."
+    #endif
 
     private var graph: some View {
         GeometryReader { proxy in
@@ -108,85 +122,87 @@ struct ToneCurveEditor: View {
                 }
                 .stroke(Theme.textPrimary, lineWidth: 1.5)
                 ForEach(points.indices, id: \.self) { index in
+                    let held = drag?.index == index && drag?.removing == false
                     Circle()
-                        .fill(dragging == index ? (removing ? Color.red : Theme.accent) : Theme.textPrimary)
-                        .frame(width: 12, height: 12)
+                        .fill(held ? Theme.accent : Theme.textPrimary)
+                        .frame(width: held ? 18 : 12, height: held ? 18 : 12)
                         .position(x: points[index].x * size.width, y: (1 - points[index].y) * size.height)
                 }
             }
             .contentShape(Rectangle())
-            .gesture(drag(size: size))
-            .simultaneousGesture(
-                SpatialTapGesture(count: 2).onEnded { tap in
-                    let location = normalized(tap.location, size)
-                    if let index = nearestInterior(to: location, in: points) {
-                        var current = points
-                        current.remove(at: index)
-                        model.set(.toneCurve, current == Self.identity ? nil : .curve(current))
-                    } else {
-                        model.reset(.toneCurve)
-                    }
-                }
-            )
+            .controlTouches(.handles { grabbed(at: $0, size) != nil }, ControlTouchHandlers(
+                began: { begin(at: $0, size) },
+                moved: { location, _ in move(to: location, size) },
+                ended: end,
+                doubleTap: { remove(at: $0, size) },
+                tap: { add(at: $0, size) }
+            ))
         }
         .aspectRatio(1.6, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 6))
+        .sensoryFeedback(.selection, trigger: grabs)
+        .accessibilityElement()
         .accessibilityLabel("Tone curve")
+        .accessibilityValue("\(points.count) points")
         .accessibilityIdentifier("toneCurve")
     }
 
-    private func normalized(_ point: CGPoint, _ size: CGSize) -> CGPoint {
-        CGPoint(x: point.x / size.width, y: 1 - point.y / size.height)
+    // MARK: Touches
+
+    private func normalized(_ location: CGPoint, _ size: CGSize) -> CurvePoint {
+        CurvePoint(x: location.x / max(size.width, 1), y: 1 - location.y / max(size.height, 1))
     }
 
-    private func nearest(to point: CGPoint, in points: [CurvePoint]) -> Int? {
-        points.indices
-            .filter { hypot(points[$0].x - point.x, points[$0].y - point.y) < 0.08 }
-            .min { hypot(points[$0].x - point.x, points[$0].y - point.y) < hypot(points[$1].x - point.x, points[$1].y - point.y) }
+    private func grabbed(at location: CGPoint, _ size: CGSize) -> Int? {
+        ToneCurveEdit.grabbedPoint(
+            at: normalized(location, size), in: points, width: size.width, height: size.height, radius: Self.grabRadius
+        )
     }
 
-    /// Endpoints can't be removed, only moved up and down.
-    private func nearestInterior(to point: CGPoint, in points: [CurvePoint]) -> Int? {
-        nearest(to: point, in: points).flatMap { $0 > 0 && $0 < points.count - 1 ? $0 : nil }
+    private func begin(at location: CGPoint, _ size: CGSize) {
+        let touch = normalized(location, size)
+        let current = points
+        if let index = grabbed(at: location, size) {
+            let offset = CGSize(width: current[index].x - touch.x, height: current[index].y - touch.y)
+            drag = PointDrag(start: current, index: index, offset: offset)
+        } else if let added = ToneCurveEdit.adding(touch, to: current) {
+            drag = PointDrag(start: added.points, index: added.index, offset: .zero)
+            model.setLive(.toneCurve, .curve(added.points))
+        } else {
+            return
+        }
+        grabs += 1
     }
 
-    private func drag(size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 2)
-            .onChanged { drag in
-                let raw = normalized(drag.location, size)
-                if dragStart == nil {
-                    var current = points
-                    let start = normalized(drag.startLocation, size)
-                    if let near = nearest(to: start, in: current) {
-                        dragging = near
-                    } else {
-                        let added = CurvePoint(x: min(max(start.x, 0.02), 0.98), y: min(max(start.y, 0), 1))
-                        current.append(added)
-                        current.sort { $0.x < $1.x }
-                        dragging = current.firstIndex(of: added)
-                    }
-                    dragStart = current
-                }
-                guard var current = dragStart, let index = dragging, current.indices.contains(index) else { return }
-                let isEnd = index == 0 || index == current.count - 1
-                // Dragged well past the top or bottom: the point goes on release.
-                removing = !isEnd && (raw.y < -Self.removeMargin || raw.y > 1 + Self.removeMargin)
-                if removing {
-                    current.remove(at: index)
-                } else {
-                    // Endpoints only move vertically; others stay between their neighbors.
-                    let lower = index > 0 ? current[index - 1].x + 0.02 : 0
-                    let upper = index < current.count - 1 ? current[index + 1].x - 0.02 : 1
-                    current[index] = CurvePoint(x: isEnd ? current[index].x : min(max(raw.x, lower), upper), y: min(max(raw.y, 0), 1))
-                }
-                model.setLive(.toneCurve, current == Self.identity ? nil : .curve(current))
-            }
-            .onEnded { _ in
-                dragging = nil
-                dragStart = nil
-                removing = false
-                model.commit(.toneCurve)
-            }
+    private func move(to location: CGPoint, _ size: CGSize) {
+        guard var current = drag else { return }
+        let touch = normalized(location, size)
+        let target = CurvePoint(x: touch.x + current.offset.width, y: touch.y + current.offset.height)
+        let moved = ToneCurveEdit.moving(current.index, to: target, in: current.start)
+        current.removing = moved.removed
+        drag = current
+        // The recipe stores a straight line as no curve.
+        model.setLive(.toneCurve, .curve(moved.points))
+    }
+
+    private func end() {
+        guard drag != nil else { return }
+        drag = nil
+        model.commit(.toneCurve)
+    }
+
+    private func add(at location: CGPoint, _ size: CGSize) {
+        guard grabbed(at: location, size) == nil,
+              let added = ToneCurveEdit.adding(normalized(location, size), to: points) else { return }
+        grabs += 1
+        model.set(.toneCurve, .curve(added.points))
+    }
+
+    private func remove(at location: CGPoint, _ size: CGSize) {
+        var current = points
+        guard let index = grabbed(at: location, size), ToneCurveEdit.isRemovable(index, in: current) else { return }
+        current.remove(at: index)
+        model.set(.toneCurve, .curve(current))
     }
 }
 

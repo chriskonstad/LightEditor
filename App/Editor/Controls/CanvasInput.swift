@@ -17,6 +17,8 @@ struct CanvasInputHandlers {
     /// Pinch scale since the start, and the fingers' midpoint now.
     var zoomChanged: (_ scale: CGFloat, _ center: CGPoint) -> Void
     var zoomEnded: () -> Void
+    /// Whether resting a finger starts painting too, not only moving it.
+    var paintsOnHold = false
 }
 
 #if os(iOS)
@@ -37,6 +39,8 @@ struct CanvasInput: UIViewRepresentable {
     final class InputView: UIView, UIGestureRecognizerDelegate {
         var handlers: CanvasInputHandlers?
         private let paint = UIPanGestureRecognizer()
+        /// Paints like `paint`, after a short rest instead of a movement.
+        private let hold = UILongPressGestureRecognizer()
         private let tap = UITapGestureRecognizer()
         private let pinch = UIPinchGestureRecognizer()
         private let twoFingerPan = UIPanGestureRecognizer()
@@ -48,12 +52,14 @@ struct CanvasInput: UIViewRepresentable {
             isMultipleTouchEnabled = true
             paint.maximumNumberOfTouches = 1
             paint.addTarget(self, action: #selector(handlePaint))
+            hold.minimumPressDuration = 0.15
+            hold.addTarget(self, action: #selector(handleHold))
             tap.addTarget(self, action: #selector(handleTap))
             pinch.addTarget(self, action: #selector(handleTwoFingers))
             twoFingerPan.minimumNumberOfTouches = 2
             twoFingerPan.maximumNumberOfTouches = 2
             twoFingerPan.addTarget(self, action: #selector(handleTwoFingers))
-            for recognizer in [paint, tap, pinch, twoFingerPan] as [UIGestureRecognizer] {
+            for recognizer in [paint, hold, tap, pinch, twoFingerPan] as [UIGestureRecognizer] {
                 recognizer.delegate = self
                 addGestureRecognizer(recognizer)
             }
@@ -83,6 +89,30 @@ struct CanvasInput: UIViewRepresentable {
             }
         }
 
+        @objc private func handleHold(_ recognizer: UILongPressGestureRecognizer) {
+            let point = recognizer.location(in: self)
+            switch recognizer.state {
+            case .began:
+                guard !zooming else { return }
+                painting = true
+                handlers?.paintBegan(point)
+            case .changed:
+                if painting { handlers?.paintMoved(point) }
+            case .ended:
+                if painting { handlers?.paintEnded(point) }
+                painting = false
+            case .cancelled, .failed:
+                if painting { handlers?.paintCancelled() }
+                painting = false
+            default:
+                break
+            }
+        }
+
+        override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            recognizer !== hold || handlers?.paintsOnHold == true
+        }
+
         @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
             guard recognizer.state == .ended, !zooming else { return }
             handlers?.tapped(recognizer.location(in: self))
@@ -97,8 +127,10 @@ struct CanvasInput: UIViewRepresentable {
                     // The second finger landed mid-stroke: this is a zoom, not paint.
                     painting = false
                     handlers?.paintCancelled()
-                    paint.isEnabled = false
-                    paint.isEnabled = true
+                    for recognizer in [paint, hold] as [UIGestureRecognizer] {
+                        recognizer.isEnabled = false
+                        recognizer.isEnabled = true
+                    }
                 }
                 if !zooming {
                     zooming = true
@@ -123,8 +155,8 @@ struct CanvasInput: UIViewRepresentable {
         func gestureRecognizer(_ first: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith second: UIGestureRecognizer) -> Bool {
             // Pinch and two-finger pan together; painting yields to both.
             (first === pinch && second === twoFingerPan) || (first === twoFingerPan && second === pinch)
-                || (first === paint && (second === pinch || second === twoFingerPan))
-                || (second === paint && (first === pinch || first === twoFingerPan))
+                || ((first === paint || first === hold) && (second === pinch || second === twoFingerPan))
+                || ((second === paint || second === hold) && (first === pinch || first === twoFingerPan))
         }
     }
 }

@@ -21,6 +21,12 @@ public enum ToneCurveEdit {
         return points.indices.filter { distance($0) <= radius }.min { distance($0) < distance($1) }
     }
 
+    /// The point an input tone already has, or nil when a new one fits there. Near an
+    /// end, that's the end.
+    public static func point(forInput x: Double, in points: [CurvePoint]) -> Int? {
+        points.indices.filter { abs(points[$0].x - x) < minimumGap }.min { abs(points[$0].x - x) < abs(points[$1].x - x) }
+    }
+
     /// Adds a point at `location`, between the ends. Nil when a neighbor is too close.
     public static func adding(_ location: CurvePoint, to points: [CurvePoint]) -> (points: [CurvePoint], index: Int)? {
         guard let first = points.first, let last = points.last, location.x > first.x, location.x < last.x,

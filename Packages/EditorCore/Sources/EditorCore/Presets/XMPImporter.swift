@@ -31,8 +31,14 @@ public enum XMPImporter {
         "SupportsColor", "SupportsMonochrome", "SupportsHighDynamicRange", "SupportsNormalDynamicRange", "SupportsSceneReferred",
         "SupportsOutputReferred", "Name", "ShortName", "SortName", "Group", "Description", "Copyright", "ContactInfo",
         "CameraModelRestriction", "Cluster", "RequiresRGBTables", "WhiteBalance", "ToneCurveName2012", "ToneCurveName",
-        "OverrideLookVignette", "CompatibleVersion", "RawFileName", "ToneCurvePV2012Red", "ToneCurvePV2012Green", "ToneCurvePV2012Blue",
+        "OverrideLookVignette", "CompatibleVersion", "RawFileName",
         "ConvertToGrayscale", "Look",
+    ]
+
+    /// Lightroom's point curves. It has no luminance curve.
+    static let toneCurves: [String: ToneCurveChannel] = [
+        "crs:ToneCurvePV2012": .rgb, "crs:ToneCurvePV2012Red": .red,
+        "crs:ToneCurvePV2012Green": .green, "crs:ToneCurvePV2012Blue": .blue,
     ]
 
     static let directScalars: [String: (ParamKey, Double)] = [
@@ -76,7 +82,7 @@ public enum XMPImporter {
             settings["Temperature"] = nil
             settings["Tint"] = nil
         }
-        guard !settings.isEmpty || !collector.toneCurve.isEmpty else { throw ImportError.noSettings }
+        guard !settings.isEmpty || !collector.toneCurves.isEmpty else { throw ImportError.noSettings }
 
         var params: [ParamKey: ParamValue] = [:]
         var consumed = Set<String>()
@@ -115,13 +121,12 @@ public enum XMPImporter {
             params[.gradeWheel(wheel.range)] = .point(x: x, y: y)
         }
 
-        if !collector.toneCurve.isEmpty {
-            consumed.insert("ToneCurvePV2012")
-            let points = collector.toneCurve.compactMap { rawX, rawY -> CurvePoint? in
+        for (channel, curve) in collector.toneCurves {
+            let points = curve.compactMap { rawX, rawY -> CurvePoint? in
                 guard rawX.isFinite, rawY.isFinite else { return nil }
                 return CurvePoint(x: min(max(rawX / 255, 0), 1), y: min(max(rawY / 255, 0), 1))
             }
-            if !points.isEmpty, !points.isIdentityCurve { params[.toneCurve] = .curve(points) }
+            if !points.isEmpty, !points.isIdentityCurve { params[.toneCurve(channel)] = .curve(points) }
         }
 
         var unmapped: [String] = []
@@ -137,10 +142,10 @@ public enum XMPImporter {
     }
 
     /// Collects `crs:` attributes and simple elements, the preset name, and the
-    /// parametric tone curve.
+    /// point curves.
     private final class Collector: NSObject, XMLParserDelegate {
         var settings: [String: String] = [:]
-        var toneCurve: [(Double, Double)] = []
+        var toneCurves: [ToneCurveChannel: [(Double, Double)]] = [:]
         var name: String?
 
         private var stack: [String] = []
@@ -161,9 +166,9 @@ public enum XMPImporter {
         func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName: String?) {
             let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if elementName == "rdf:li" {
-                if stack.contains("crs:ToneCurvePV2012") {
+                if let channel = stack.lazy.compactMap({ XMPImporter.toneCurves[$0] }).first {
                     let parts = value.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
-                    if parts.count == 2 { toneCurve.append((parts[0], parts[1])) }
+                    if parts.count == 2 { toneCurves[channel, default: []].append((parts[0], parts[1])) }
                 } else if stack.contains("crs:Name"), name == nil, !value.isEmpty {
                     name = value
                 }

@@ -11,6 +11,7 @@ import os
 public enum Kernels {
     struct Compiled: @unchecked Sendable {
         let tone: CIColorKernel
+        let lumaCurve: CIColorKernel
         let hsl: CIColorKernel
         let grade: CIColorKernel
         let vignette: CIColorKernel
@@ -32,6 +33,7 @@ public enum Kernels {
         defer { Signposts.render.endInterval("CompileKernels", state) }
         return Compiled(
             tone: compile("toneKernel", toneSource),
+            lumaCurve: compile("lumaCurveKernel", lumaCurveSource),
             hsl: compile("hslKernel", hslSource),
             grade: compile("gradeKernel", gradeSource),
             vignette: compile("vignetteKernel", vignetteSource),
@@ -131,6 +133,38 @@ public enum Kernels {
         float v2 = max(toneMap(v, light, ends.x), 0.0);
         float y2 = pow(v2, 2.2);
         return float4(rgb * (y2 / y), s.a);
+    }
+    """#
+
+    static let lumaCurveSource = #"""
+    // ---- Luma curve -----------------------------------------------------------
+    // Gives each pixel the brightness the curve asks for and keeps its hue and
+    // saturation, by scaling RGB in linear light. `curved` is the pixel's luminance
+    // (0...1) after the curve.
+
+    // Linear sRGB to linear Display P3, to tell whether a color still fits P3, which
+    // is what the screen and saved files hold.
+    constant float3x3 kToP3 = float3x3(
+        float3(0.8224621, 0.0331941, 0.0170827),
+        float3(0.1775380, 0.9668058, 0.0723974),
+        float3(0.0,       0.0,       0.9105199));
+
+    extern "C" [[stitchable]] float4 lumaCurveKernel(coreimage::sample_t s, coreimage::sample_t curved) {
+        if (s.a <= 0.0) { return s; }
+        float y = max(dot(s.rgb, kLuma), 0.0);
+        // Past white, the curve's end sets the gain, so highlights keep their shape.
+        float gain = curved.r / max(min(y, 1.0), 1e-5);
+        float target = y > 1e-5 ? y * gain : curved.r;
+        // Lifting near-black multiplies its color noise along with it; past 4x (two
+        // stops) the extra light comes in neutral instead.
+        float3 color = (s.rgb - y) * min(gain, 4.0);
+        // A brightened color can leave P3. Clipping would shift its hue, so give up just
+        // enough saturation to fit. Colors already past white keep the room they had.
+        float peak = max3((kToP3 * color).r, (kToP3 * color).g, (kToP3 * color).b);
+        float3 before = kToP3 * s.rgb;
+        float room = max(max3(before.r, before.g, before.b), 1.0) - target;
+        if (gain > 1.0 && peak > room) { color *= max(room, 0.0) / peak; }
+        return float4(target + color, s.a);
     }
     """#
 

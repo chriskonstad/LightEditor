@@ -218,6 +218,86 @@ final class EditorBehaviorTests: XCTestCase {
         XCTAssertEqual(curve.value as? String, "2 points")
     }
 
+    /// The curve's ends sit in the graph's corners; they still have to be easy to grab.
+    func testDraggingTheToneCurvesEnds() throws {
+        let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: UITestConfig.libraryPath), to: library)
+        app = UITestConfig.makeApp()
+        app.launchArguments = [
+            "-FixtureLibrary", library.path, "-ResetState", "YES", "-ApplePersistenceIgnoreState", "YES",
+            "-OpenAssetIndex", "0", "-EditorTab", "light",
+        ]
+        app.launch()
+        XCTAssertTrue(waitUntilEnabled("editor.export", timeout: 120) || waitUntilEnabled("toolbar.export", timeout: 5), "the editor never finished decoding")
+        let reset = element("toneCurve.reset"), curve = element("toneCurve")
+        reset.tap()  // Still disabled: this only scrolls it on screen.
+        pause(0.6)
+        // Grabbed 8 pt in from the corner and dragged along the edge, away from the point:
+        // where the drag is recognized is already out of its reach.
+        for (name, x, y, inset) in [("black", 0.0, 1.0, CGVector(dx: 8, dy: -8)), ("white", 1, 0, CGVector(dx: -8, dy: 8))] {
+            let start = point(on: curve, x, y).withOffset(inset)
+            start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: inset.dy * 6)), withVelocity: .slow, thenHoldForDuration: 0.2)
+            pause(0.6)
+            XCTAssertTrue(reset.isEnabled, "the \(name) end didn't move")
+            XCTAssertEqual(curve.value as? String, "2 points", "dragging the \(name) end added a point")
+            reset.tap()
+            pause(0.6)
+        }
+    }
+
+    /// Picking a tone on the photo marks it on the curve without changing anything;
+    /// dragging the handle left there adds the point, on the chosen curve only.
+    func testPickingAToneOnThePhoto() throws {
+        let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: UITestConfig.libraryPath), to: library)
+        app = UITestConfig.makeApp()
+        app.launchArguments = [
+            "-FixtureLibrary", library.path, "-ResetState", "YES", "-ApplePersistenceIgnoreState", "YES",
+            "-OpenAssetIndex", "0", "-EditorTab", "light",
+        ]
+        app.launch()
+        XCTAssertTrue(waitUntilEnabled("editor.export", timeout: 120) || waitUntilEnabled("toolbar.export", timeout: 5), "the editor never finished decoding")
+        let reset = element("toneCurve.reset"), curve = element("toneCurve"), handle = element("tonePicker.handle")
+        reset.tap()  // Still disabled: this only scrolls it on screen.
+        pause(0.6)
+        let undo = element("editor.undo").exists ? element("editor.undo") : element("toolbar.undo")
+
+        element("toneCurve.pick").tap()
+        let canvas = element("tonePicker.canvas")
+        XCTAssertTrue(canvas.waitForExistence(timeout: 3), "the tone picker didn't open")
+        point(on: canvas, 0.35, 0.45).press(forDuration: 0.3, thenDragTo: point(on: canvas, 0.5, 0.5), withVelocity: .slow, thenHoldForDuration: 0.2)
+        XCTAssertTrue(handle.waitForExistence(timeout: 3), "no handle where a tone was picked")
+        XCTAssertEqual(curve.value as? String, "2 points", "picking alone changed the curve")
+        XCTAssertFalse(undo.isEnabled, "picking alone made an undo step")
+
+        // The handle is taller than it looks and its middle is the ring.
+        let picked = handle.value as? String
+        point(on: handle, 0.5, 0.5).press(forDuration: 0.1, thenDragTo: point(on: handle, 0.5, 0.5).withOffset(CGVector(dx: 0, dy: -50)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        pause(0.6)
+        XCTAssertEqual(curve.value as? String, "3 points", "dragging the handle didn't add a point")
+        XCTAssertNotEqual(handle.value as? String, picked)
+        undo.tap()
+        pause(0.8)
+        XCTAssertEqual(curve.value as? String, "2 points", "adding and moving the point wasn't one undo step")
+        element("editor.redo").exists ? element("editor.redo").tap() : element("toolbar.redo").tap()
+        pause(0.8)
+
+        // Another curve has points of its own; the pick carries over.
+        if element("toneCurve.channel.red").exists {
+            element("toneCurve.channel.red").tap()
+        } else {
+            element("toneCurve.channelMenu").tap()
+            app.buttons["Red"].firstMatch.tap()
+        }
+        pause(0.6)
+        XCTAssertEqual(curve.value as? String, "2 points", "the red curve took the RGB curve's points")
+        XCTAssertTrue(handle.exists, "switching curves lost the pick")
+
+        element("tonePicker.done").tap()
+        pause(0.4)
+        XCTAssertFalse(canvas.exists, "Done didn't close the tone picker")
+    }
+
     // MARK: Helpers
 
     private func point(on element: XCUIElement, _ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {

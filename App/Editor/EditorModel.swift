@@ -78,7 +78,10 @@ final class EditorModel: Identifiable {
                 CrashGuard.shared.beginEditing(assetID: asset.id)
             }
         }
-        didSet { render() }
+        didSet {
+            dropStaleTonePick(since: oldValue)
+            render()
+        }
     }
     private var savedParams: [ParamKey: ParamValue] = [:]
     private(set) var history: [Step] = []
@@ -115,6 +118,29 @@ final class EditorModel: Identifiable {
         }
     }
 
+    // Tone curve (EditorModel+ToneCurve)
+    /// The curve the graph shows and the tone picker adjusts.
+    var curveChannel = ToneCurveChannel.rgb
+    var isPickingTone = false {
+        didSet {
+            guard !isPickingTone else { return }
+            tonePick = nil
+            toneLoupe = nil
+            showsToneLoupe = false
+        }
+    }
+    var tonePick: TonePick?
+    /// The photo around the finger while picking.
+    var toneLoupe: SendableImage?
+    /// While a finger is picking. The histogram makes way for the loupe.
+    var showsToneLoupe = false
+    /// The curve and the point the photo's handle is moving.
+    @ObservationIgnored var toneDrag: (points: [CurvePoint], index: Int)?
+    @ObservationIgnored var tonePickTask: Task<Void, Never>?
+    @ObservationIgnored var tonePickWaiting: (point: NormalizedPoint, pointsWide: CGFloat, loupeSpan: CGFloat?)?
+    /// What the last frame was graded from, to measure the same pixels.
+    @ObservationIgnored private(set) var tonePickSource: (image: CIImage, inputs: GradeInputs)?
+
     // Masks
     var selectedMaskID: UUID? { didSet { render() } }
     var selectedComponentID: UUID?
@@ -144,7 +170,7 @@ final class EditorModel: Identifiable {
 
     // Retouch
     /// Retouch starts at Fit; pinch with two fingers to zoom in while painting.
-    var isRetouching = false { didSet { if isRetouching { fullScreen = false }; if isRetouching != oldValue { keepZoomIfSameFrame() }; render() } }
+    var isRetouching = false { didSet { if isRetouching { fullScreen = false; isPickingTone = false }; if isRetouching != oldValue { keepZoomIfSameFrame() }; render() } }
     var retouchKind: RetouchSpot.Kind = Inpainter.shared.isAvailable ? .remove : .heal
     var retouchBrushSize = 0.03
     /// The engine new Remove spots use: the last one picked, else LaMa + diffusion when this
@@ -171,7 +197,7 @@ final class EditorModel: Identifiable {
     var showsOriginalFrame: Bool { isEditingMasks || isRetouching }
     var isCropping = false {
         didSet {
-            if isCropping { fullScreen = false }
+            if isCropping { fullScreen = false; isPickingTone = false }
             if isCropping != oldValue { keepZoomIfSameFrame() }
             if !isCropping { editingCorners = false }
             render()
@@ -192,6 +218,7 @@ final class EditorModel: Identifiable {
     }
     var tab: Tab = .light {
         didSet {
+            if tab != .light { isPickingTone = false }
             guard (oldValue == .masks) != (tab == .masks) else { return }
             keepZoomIfSameFrame()
             render()
@@ -778,6 +805,7 @@ final class EditorModel: Identifiable {
         inputs.hslSelection = hslSelection
         inputs.inpaints = inpaintStore
         inputs.presenceGuide = presenceGuide(forSourceLongEdge: sourceLongEdge, decoded)
+        tonePickSource = (source, inputs)
         let image = GradeGraph.apply(displayRecipe, to: source, inputs: inputs)
         var geometry: CIImage?
         if showsSplit || tileCache != nil {

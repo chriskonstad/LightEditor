@@ -116,6 +116,35 @@ public struct GradeInputs: Sendable {
 /// same recipe match.
 public enum GradeGraph {
     public static func apply(_ recipe: Recipe, to base: CIImage, inputs: GradeInputs) -> CIImage {
+        var image = beforeToneCurves(recipe, base, inputs)
+        image = ToneCurves.apply(recipe, to: image)
+        image = color(image, recipe)
+        image = hsl(image, recipe)
+        if let band = inputs.hslSelection, let index = HueBand.allCases.firstIndex(of: band) {
+            image = Kernels.compiled.hslSelection.apply(extent: image.extent, arguments: [image, Float(index)]) ?? image
+        }
+        image = colorGrade(image, recipe)
+        let masks = recipe.masks
+        if !masks.isEmpty { image = MaskRenderer.apply(masks, to: image, inputs: inputs) }
+        image = lut(image, recipe, inputs.luts)
+        if inputs.applyGeometry { image = geometry(image, recipe) }
+        image = vignette(image, recipe)
+        image = grain(image, recipe)
+        if inputs.showClipping { image = Kernels.compiled.clipping.apply(extent: image.extent, arguments: [image]) ?? image }
+        // Last, on the cropped photo: a white border isn't clipping.
+        if inputs.applyGeometry && inputs.applyFinishing { image = FinishingRenderer.apply(recipe, to: image, files: inputs.luts) }
+        return image
+    }
+
+    /// The photo as the tone curves see it, in the frame it's shown in (cropped and
+    /// straightened, without a border): what picking a tone on the photo measures.
+    public static func toneCurveInput(_ recipe: Recipe, base: CIImage, inputs: GradeInputs) -> CIImage {
+        let image = beforeToneCurves(recipe, base, inputs)
+        return inputs.applyGeometry ? geometry(image, recipe) : image
+    }
+
+    /// The stages up to the tone curves.
+    private static func beforeToneCurves(_ recipe: Recipe, _ base: CIImage, _ inputs: GradeInputs) -> CIImage {
         var image = base
         let retouches = recipe.retouches
         if !retouches.isEmpty {
@@ -136,24 +165,7 @@ public enum GradeGraph {
             }
             guide = tone(whiteBalance(LensCorrection.vignette(small, recipe), recipe, inputs.defaults), recipe)
         }
-        image = presence(image, recipe, guide: guide)
-        image = toneCurve(image, recipe)
-        image = color(image, recipe)
-        image = hsl(image, recipe)
-        if let band = inputs.hslSelection, let index = HueBand.allCases.firstIndex(of: band) {
-            image = Kernels.compiled.hslSelection.apply(extent: image.extent, arguments: [image, Float(index)]) ?? image
-        }
-        image = colorGrade(image, recipe)
-        let masks = recipe.masks
-        if !masks.isEmpty { image = MaskRenderer.apply(masks, to: image, inputs: inputs) }
-        image = lut(image, recipe, inputs.luts)
-        if inputs.applyGeometry { image = geometry(image, recipe) }
-        image = vignette(image, recipe)
-        image = grain(image, recipe)
-        if inputs.showClipping { image = Kernels.compiled.clipping.apply(extent: image.extent, arguments: [image]) ?? image }
-        // Last, on the cropped photo: a white border isn't clipping.
-        if inputs.applyGeometry && inputs.applyFinishing { image = FinishingRenderer.apply(recipe, to: image, files: inputs.luts) }
-        return image
+        return presence(image, recipe, guide: guide)
     }
 
     // MARK: Stages
@@ -185,23 +197,6 @@ public enum GradeGraph {
         guard exposure != 0 || light != CIVector(x: 0, y: 0, z: 0, w: 0) || blacks != 0 else { return image }
         let ends = CIVector(x: blacks, y: pow(2, exposure), z: 0, w: 0)
         return Kernels.compiled.tone.apply(extent: image.extent, arguments: [image, light, ends]) ?? image
-    }
-
-    static func toneCurve(_ image: CIImage, _ recipe: Recipe) -> CIImage {
-        guard case .curve(let points)? = recipe[.toneCurve], !points.isIdentityCurve else { return image }
-        let samples = ToneCurveSampler.sample(points, count: 256)
-        var rgb = [Float]()
-        rgb.reserveCapacity(samples.count * 3)
-        for value in samples { rgb += [value, value, value] }
-        let filter = CIFilter(name: "CIColorCurves")!
-        filter.setValue(image, forKey: kCIInputImageKey)
-        filter.setValue(rgb.withUnsafeBufferPointer { Data(buffer: $0) }, forKey: "inputCurvesData")
-        filter.setValue(CIVector(x: 0, y: 1), forKey: "inputCurvesDomain")
-        // Display P3, not sRGB: the filter clamps each channel to 0...1 in this space,
-        // and P3 holds every color the display and exports can show. Grays curve the
-        // same in both (same transfer curve and white point).
-        filter.setValue(RenderContext.displayP3, forKey: "inputColorSpace")
-        return filter.outputImage ?? image
     }
 
     static func color(_ image: CIImage, _ recipe: Recipe) -> CIImage {

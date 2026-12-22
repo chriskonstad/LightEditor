@@ -111,6 +111,14 @@ import UniformTypeIdentifiers
         Case("tone-curve") {
             $0.set(.toneCurve, .curve([CurvePoint(x: 0, y: 0.08), CurvePoint(x: 0.25, y: 0.2), CurvePoint(x: 0.75, y: 0.82), CurvePoint(x: 1, y: 0.95)]), at: stampClock.now())
         },
+        Case("tone-curve-channels") {
+            $0.set(.toneCurve, .curve([CurvePoint(x: 0, y: 0.04), CurvePoint(x: 0.5, y: 0.52), CurvePoint(x: 1, y: 0.98)]), at: stampClock.now())
+            $0.set(.toneCurve(.red), .curve([CurvePoint(x: 0, y: 0), CurvePoint(x: 0.25, y: 0.18), CurvePoint(x: 0.75, y: 0.84), CurvePoint(x: 1, y: 1)]), at: stampClock.now())
+            $0.set(.toneCurve(.blue), .curve([CurvePoint(x: 0, y: 0.12), CurvePoint(x: 1, y: 0.9)]), at: stampClock.now())
+        },
+        Case("tone-curve-luma") {
+            $0.set(.toneCurve(.luma), .curve([CurvePoint(x: 0, y: 0.06), CurvePoint(x: 0.3, y: 0.42), CurvePoint(x: 0.8, y: 0.75), CurvePoint(x: 1, y: 1)]), at: stampClock.now())
+        },
         Case("clarity-texture-dehaze") {
             $0.setScalar(.clarity, 60, at: stampClock.now())
             $0.setScalar(.texture, 40, at: stampClock.now())

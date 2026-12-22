@@ -353,6 +353,60 @@ final class FeatureTourTests: XCTestCase {
         shot("curve-reset")
     }
 
+    /// Color curves and the tone picker: a red and blue curve for a warm, faded look, a
+    /// luma curve, then picking a tone on the photo with the loupe and dragging it.
+    func testToneCurveChannels() throws {
+        let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: UITestConfig.libraryPath), to: library)
+        app = UITestConfig.makeApp()
+        app.launchArguments = [
+            "-FixtureLibrary", library.path, "-ResetState", "YES", "-ApplePersistenceIgnoreState", "YES",
+            "-OpenAsset", "DSC04921.ARW", "-EditorTab", "light",
+        ]
+        app.launch()
+        XCTAssertTrue(waitUntilEnabled("editor.export", timeout: 120), "the editor never finished decoding")
+        pause(1)
+        let curve = element("toneCurve"), reset = element("toneCurve.reset")
+        func at(_ target: XCUIElement, _ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { target.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+        func bend(_ x: CGFloat, _ y: CGFloat, to end: CGFloat) {
+            at(curve, x, y).press(forDuration: 0.7, thenDragTo: at(curve, x, end), withVelocity: .slow, thenHoldForDuration: 0.2)
+            pause(0.4)
+        }
+        func channel(_ name: String) {
+            element("toneCurve.channel.\(name)").tap()
+            pause(0.4)
+        }
+        reset.tap()  // Still disabled: this only scrolls it on screen.
+        pause(0.8)
+
+        channel("red")
+        bend(0.65, 0.35, to: 0.22)
+        shot("red-curve-raised")
+        channel("blue")
+        at(curve, 0.02, 0.94).press(forDuration: 0.1, thenDragTo: at(curve, 0.02, 0.8), withVelocity: .slow, thenHoldForDuration: 0.2)
+        bend(0.7, 0.3, to: 0.42)
+        shot("blue-curve-faded")
+        channel("luma")
+        bend(0.3, 0.7, to: 0.58)
+        shot("luma-curve-lifted-shadows")
+        XCTAssertEqual(curve.value as? String, "3 points")
+
+        channel("rgb")
+        element("toneCurve.pick").tap()
+        let canvas = element("tonePicker.canvas")
+        XCTAssertTrue(canvas.waitForExistence(timeout: 3), "the tone picker didn't open")
+        shot("tone-picker-on")
+        at(canvas, 0.3, 0.4).press(forDuration: 0.4, thenDragTo: at(canvas, 0.86, 0.5), withVelocity: 90, thenHoldForDuration: 1.5)
+        shot("tone-picked-on-the-photo")
+        let handle = element("tonePicker.handle")
+        XCTAssertTrue(handle.waitForExistence(timeout: 3), "no handle where a tone was picked")
+        at(handle, 0.5, 0.5).press(forDuration: 0.1, thenDragTo: at(handle, 0.5, 0.5).withOffset(CGVector(dx: 0, dy: -60)), withVelocity: 60, thenHoldForDuration: 0.6)
+        shot("picked-tone-brightened")
+        XCTAssertEqual(curve.value as? String, "3 points")
+        element("tonePicker.done").tap()
+        shot("tone-picker-closed")
+    }
+
     // MARK: Helpers
 
     private func element(_ id: String) -> XCUIElement {

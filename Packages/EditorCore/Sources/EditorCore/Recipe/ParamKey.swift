@@ -70,6 +70,17 @@ public enum ToneRange: String, CaseIterable, Sendable, Codable, Identifiable {
     public var displayName: String { rawValue.capitalized }
 }
 
+/// The tone curves, in the order the editor offers them.
+///
+/// They apply in this order: `rgb` to all three channels, then `red`, `green` and
+/// `blue` to theirs, then `luma` to the result's brightness (see `ToneCurves`).
+public enum ToneCurveChannel: String, CaseIterable, Sendable, Codable, Identifiable {
+    case rgb, red, green, blue, luma
+
+    public var id: String { rawValue }
+    public var displayName: String { self == .rgb ? "RGB" : rawValue.capitalized }
+}
+
 extension ParamKey {
     // White balance. Absolute Kelvin and tint; absent means "as shot".
     public static let temperature = ParamKey("wb.temperature")
@@ -83,6 +94,10 @@ extension ParamKey {
     public static let whites = ParamKey("light.whites")
     public static let blacks = ParamKey("light.blacks")
     public static let toneCurve = ParamKey("light.toneCurve")
+    /// `.rgb` is `toneCurve`, the only curve up to 1.0.11.
+    public static func toneCurve(_ channel: ToneCurveChannel) -> ParamKey {
+        channel == .rgb ? .toneCurve : ParamKey("light.toneCurve.\(channel.rawValue)")
+    }
 
     // Presence (local contrast)
     public static let clarity = ParamKey("light.clarity")

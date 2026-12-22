@@ -114,7 +114,21 @@ private struct TouchLayer: UIViewRepresentable {
 
         required init?(coder: NSCoder) { fatalError("not used") }
 
-        @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
+        @objc private func handlePan(_ pan: DirectionalPan) {
+            if shape.isHandles {
+                // From where the finger came down, not where the pan was recognized about
+                // 10 pt later: that can already be off the handle it grabbed.
+                let location = pan.location(in: self)
+                switch pan.state {
+                case .began:
+                    handlers?.began(pan.start ?? location)
+                    handlers?.moved(location, false)
+                case .changed: handlers?.moved(location, false)
+                case .ended, .cancelled, .failed: handlers?.ended()
+                default: break
+                }
+                return
+            }
             let translation = pan.translation(in: self)
             switch pan.state {
             case .began:
@@ -200,10 +214,11 @@ private final class DirectionalPan: UIPanGestureRecognizer {
     static let decisionDistance: CGFloat = 10
     /// Horizontal must beat vertical by this factor (about 27° from horizontal).
     static let horizontalBias: CGFloat = 2
-    private var start: CGPoint?
+    /// Where the finger came down.
+    private(set) var start: CGPoint?
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        start = touches.first?.location(in: view)
+        if start == nil { start = touches.first?.location(in: view) }
         super.touchesBegan(touches, with: event)
     }
 

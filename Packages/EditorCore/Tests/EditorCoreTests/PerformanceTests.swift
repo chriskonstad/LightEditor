@@ -34,12 +34,25 @@ final class PerformanceTests: XCTestCase {
         return recipe
     }
 
+    /// The busy recipe with every tone curve in use: what the color and luma curves add.
+    func testGradePreviewFrameWithAllToneCurves() throws {
+        var recipe = heavyRecipe
+        let clock = HybridLogicalClock(node: "perf")
+        for channel in ToneCurveChannel.allCases where channel != .rgb {
+            recipe.set(.toneCurve(channel), .curve([CurvePoint(x: 0, y: 0.03), CurvePoint(x: 0.4, y: 0.46), CurvePoint(x: 1, y: 1)]), at: clock.now())
+        }
+        try measurePreviewFrame(recipe)
+    }
+
     /// One preview-size grade, 2560 × 1707, rendered to a half-float buffer.
     func testGradePreviewFrame() throws {
+        try measurePreviewFrame(heavyRecipe)
+    }
+
+    private func measurePreviewFrame(_ recipe: Recipe) throws {
         Kernels.warmUp()
         let base = CIImage(color: CIColor(red: 0.3, green: 0.4, blue: 0.5)).cropped(to: CGRect(x: 0, y: 0, width: 2560, height: 1707))
         let inputs = GradeInputs(defaults: PhotoDefaults(values: [.temperature: 5500, .tint: 0]))
-        let recipe = heavyRecipe
         let buffer = try XCTUnwrap(PixelBuffers.make(width: 2560, height: 1707))
         let destination = CIRenderDestination(pixelBuffer: buffer)
         measure(metrics: [XCTClockMetric()]) {

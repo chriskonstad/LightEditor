@@ -100,6 +100,10 @@ struct PhotoCanvas: View {
                     RetouchCanvasOverlay(model: model, viewSize: proxy.size)
                 }
 
+                if model.picksTone {
+                    TonePickerOverlay(model: model, viewSize: proxy.size)
+                }
+
                 if model.tab == .finish, model.phase == .ready, !model.isCropping, !model.isRetouching, !model.compare,
                    !model.showsSplit, !model.fullScreen, Finishing.watermark(model.recipe) != nil {
                     WatermarkOverlay(model: model, viewSize: proxy.size)
@@ -243,6 +247,7 @@ struct PhotoCanvas: View {
                 .frame(width: 96, height: 48)
                 .padding(6)
                 .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 6))
+                .opacity(model.showsToneLoupe ? 0 : 1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 .padding(10)
 
@@ -261,7 +266,12 @@ struct PhotoCanvas: View {
                     .accessibilityIdentifier("reconnectingBadge")
             }
 
-            if !model.badge.isEmpty {
+            if model.picksTone {
+                TonePickerBar(model: model)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .padding(10)
+                    .padding(.trailing, Theme.minTouch + 8)
+            } else if !model.badge.isEmpty {
                 Text(model.badge)
                     .font(.caption2.weight(.medium))
                     .dynamicTypeSize(...DynamicTypeSize.accessibility1)
@@ -313,12 +323,17 @@ struct PhotoCanvas: View {
             }
     }
 
-    /// Retouch and the mask brush: their canvas takes every touch, painting with
-    /// one finger and zooming with two itself (`CanvasInput`).
-    private var paintsOnCanvas: Bool { model.isRetouching || model.maskToolPaints }
+    /// Retouch, the mask brush and the tone picker: their canvas takes every touch,
+    /// painting with one finger and zooming with two itself (`CanvasInput`).
+    private var paintsOnCanvas: Bool {
+        #if os(iOS)
+        if model.picksTone { return true }
+        #endif
+        return model.isRetouching || model.maskToolPaints
+    }
 
     private var allowsPhotoTapAndHold: Bool {
-        model.phase == .ready && !model.isCropping && !model.isRetouching && !model.maskToolTakesTouches
+        model.phase == .ready && !model.isCropping && !model.isRetouching && !model.maskToolTakesTouches && !model.picksTone
     }
 
     private func toggleFullScreen() {
@@ -342,7 +357,7 @@ struct PhotoCanvas: View {
         #if os(iOS)
         PhotoCanvasTouchLayer(
             allowsSingleTap: allowsPhotoTapAndHold,
-            allowsDoubleTap: !model.isFailed && !model.isRetouching && !model.maskToolTakesTouches,
+            allowsDoubleTap: !model.isFailed && !model.isRetouching && !model.maskToolTakesTouches && !model.picksTone,
             allowsLongPress: allowsPhotoTapAndHold,
             onSingleTap: { toggleFullScreen() },
             onDoubleTap: { toggleZoom() },
@@ -380,8 +395,8 @@ struct PhotoCanvas: View {
     }
 
     private func toggleZoom() {
-        // Retouching and the brush, object and color masks use taps themselves.
-        guard !model.isRetouching, !model.maskToolTakesTouches else { return }
+        // Retouching, the tone picker and the brush, object and color masks use taps themselves.
+        guard !model.isRetouching, !model.maskToolTakesTouches, !model.picksTone else { return }
         if case .fit = model.zoom { model.zoom = .actual(scale: 1) } else { model.zoom = .fit }
         showZoomLabel()
     }

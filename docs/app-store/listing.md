@@ -331,3 +331,13 @@ Shared by iOS and the Mac, so iPhone-only items say so.
 • Fixed: an edit deleted or changed in another app no longer comes back from an unsaved draft.
 • Fixed: some LUTs and imported presets with invalid values could crash the app.
 ```
+
+## What's New (1.0.11)
+
+Shared by iOS and the Mac, so touch-only items say so.
+
+```
+• Tone curve: tap or click to add a point, and points no longer jump when you grab them. On iPhone and iPad you can also touch and hold, then drag, to add and place a point in one go.
+• Double-tapping an empty part of the tone curve no longer resets it. Use Reset curve instead.
+• Fixed: swiping over the tone curve changed the curve instead of scrolling the panel (iPhone and iPad).
+```

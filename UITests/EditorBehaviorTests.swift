@@ -172,7 +172,10 @@ final class EditorBehaviorTests: XCTestCase {
         XCTAssertTrue(waitUntilEnabled("editor.export", timeout: 120) || waitUntilEnabled("toolbar.export", timeout: 5), "the editor never finished decoding")
         let reset = element("toneCurve.reset")
         XCTAssertTrue(reset.waitForExistence(timeout: 3))
-        if !reset.isHittable { app.staticTexts["TONE CURVE"].firstMatch.tap(); pause(0.6) }
+        // XCUITest scrolls to what it taps. The button sits below the graph, and is still
+        // disabled, so tapping it only brings the whole graph on screen.
+        reset.tap()
+        pause(0.6)
         let curve = element("toneCurve")
         XCTAssertTrue(curve.isHittable, "the tone curve isn't on screen")
         XCTAssertEqual(curve.value as? String, "2 points")
@@ -187,7 +190,8 @@ final class EditorBehaviorTests: XCTestCase {
         if UIDevice.current.userInterfaceIdiom == .phone {
             XCTAssertGreaterThan(curve.frame.minY, before + 30, "a swipe over the graph didn't scroll the panel")
         }
-        if !curve.isHittable || !reset.isHittable { reset.tap(); pause(0.6) }
+        reset.tap()
+        pause(0.6)
 
         // A tap adds a point, and dragging that point moves it without scrolling.
         point(on: curve, 0.5, 0.3).tap()

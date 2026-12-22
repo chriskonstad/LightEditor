@@ -327,9 +327,9 @@ final class FeatureTourTests: XCTestCase {
         pause(1)
         let curve = element("toneCurve"), reset = element("toneCurve.reset")
         func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { curve.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
-        func showCurve() {
-            if !reset.isHittable { app.staticTexts["TONE CURVE"].firstMatch.tap(); pause(0.8) }
-        }
+        /// XCUITest scrolls to what it taps. The button sits below the graph, and is still
+        /// disabled here, so tapping it only brings the whole graph on screen.
+        func showCurve() { reset.tap(); pause(0.8) }
         showCurve()
         shot("curve-untouched")
         at(0.3, 0.3).press(forDuration: 0.02, thenDragTo: at(0.3, 0.9))
@@ -344,9 +344,11 @@ final class FeatureTourTests: XCTestCase {
         at(0.7, 0.3).press(forDuration: 0.7, thenDragTo: at(0.72, 0.15), withVelocity: .slow, thenHoldForDuration: 0.3)
         shot("hold-and-drag-made-an-s-curve")
         XCTAssertEqual(curve.value as? String, "4 points")
+        let top = curve.frame.minY
         at(0.72, 0.15).press(forDuration: 0.05, thenDragTo: at(0.72, -0.35), withVelocity: .slow, thenHoldForDuration: 0.3)
         shot("dragged-off-the-graph-removed")
         XCTAssertEqual(curve.value as? String, "3 points")
+        XCTAssertEqual(curve.frame.minY, top, accuracy: 1, "the panel jumped while removing a point")
         reset.tap()
         shot("curve-reset")
     }

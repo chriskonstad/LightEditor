@@ -82,9 +82,16 @@ struct ToneCurveEditor: View {
         VStack(alignment: .leading, spacing: 6) {
             graph
             HStack {
-                Text(drag?.removing == true ? "Release to remove the point" : Self.hint)
+                let removing = drag?.removing == true
+                // The hint keeps its space, so the panel doesn't jump during a drag.
+                Text(Self.hint)
+                    .foregroundStyle(Theme.textSecondary)
+                    .opacity(removing ? 0 : 1)
+                    .accessibilityHidden(removing)
+                    .overlay(alignment: .topLeading) {
+                        if removing { Text("Release to remove the point").foregroundStyle(Theme.accent) }
+                    }
                     .font(.caption)
-                    .foregroundStyle(drag?.removing == true ? Theme.accent : Theme.textSecondary)
                 Spacer()
                 Button("Reset curve") { model.reset(.toneCurve) }
                     .font(.caption)

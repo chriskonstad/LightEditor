@@ -95,6 +95,10 @@ public final class RemoteLibrary: PhotoLibrary, RemoteDecoding, @unchecked Senda
                 let ready = state.withLock { state -> Result<PeerLink, any Error>? in
                     if state.closed { return .failure(PeerError.closed) }
                     if let link = state.link, !link.isClosed { return .success(link) }
+                    // Cancelled before getting here, the cancellation handler has already
+                    // run and found no waiter to remove: waiting now would last until the
+                    // next connection, and then send the cancelled request anyway.
+                    if Task.isCancelled { return .failure(CancellationError()) }
                     state.waiters[id] = continuation
                     return nil
                 }

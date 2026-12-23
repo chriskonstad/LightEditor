@@ -290,6 +290,32 @@ extension RemoteSuites {
     /// Saves added and confirmed at the same time leave the file matching memory.
     /// Written after letting go of the lock, an older copy could land last and bring
     /// back an edit already sent, which reopening the photo would then prefer.
+    /// A request whose task was cancelled before it began waiting for the phone ends
+    /// at once. It used to wait for the next connection and then send the request.
+    @Test func aCancelledRequestDoesNotWaitForTheNextConnection() async throws {
+        let remote = RemoteLibrary(hostIdentity: Data(repeating: 6, count: 32), name: "Phone", outboxDirectory: nil)
+        let request = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await remote.request(.albums)
+        }
+        let outcome = Task { () -> String in
+            do {
+                _ = try await request.value
+                return "answered"
+            } catch is CancellationError {
+                return "cancelled"
+            } catch {
+                return "\(error)"
+            }
+        }
+        let watchdog = Task {
+            try await Task.sleep(for: .seconds(2))
+            remote.shutDown()  // Lets a request stuck waiting go, so the test can end.
+        }
+        #expect(await outcome.value == "cancelled", "it waited for a connection instead")
+        watchdog.cancel()
+    }
+
     @Test func theOutboxFileKeepsUpWithConcurrentChanges() throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

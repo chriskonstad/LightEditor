@@ -52,8 +52,10 @@ watch_run() {
         sleep 10
         size=$(stat -f %z $log 2>/dev/null || echo 0)
         cpu=$(tree_cpu $pid 2>/dev/null || echo 0)
-        # Progress: new output, or at least a second of CPU since the last look.
-        if (( size != last_size || cpu > last_cpu )); then
+        # Progress: new output, or a different CPU total than at the last look. The total
+        # counts running processes only, so it drops when one finishes: comparing with the
+        # highest so far called a run hung once its busy build steps had exited.
+        if (( size != last_size || cpu != last_cpu )); then
             last_size=$size
             last_cpu=$cpu
             last_change=$SECONDS

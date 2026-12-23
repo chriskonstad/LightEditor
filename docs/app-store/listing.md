@@ -354,3 +354,11 @@ Shared by iOS and the Mac.
 • The whole tone curve now fits in the panel on every screen size.
 • Fixed: dragging a tone curve point, especially one at either end, could miss it or add a second point.
 ```
+
+## What's New (1.0.13)
+
+Shared by iOS and the Mac, so touch-only items say so.
+
+```
+• The tone picker's loupe sits above your finger, moves with it and picks what's under the loupe, so your finger never covers the tone you're choosing (iPhone and iPad).
+```

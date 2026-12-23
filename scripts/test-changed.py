@@ -113,6 +113,9 @@ RULES = [
     (["UITests/JourneyTests.swift", "UITests/Fixtures/**"], "ui", "JourneyTests"),
     (["UITests/EditorBehaviorTests.swift"], "ui", "EditorBehaviorTests"),
     (["UITests/InterruptionTests.swift"], "ui", "InterruptionTests"),
+    (["App/Editor/EditorModel*.swift", "App/Shared/AppModel.swift", "App/Mac/DebugAutomation.swift", "App/Library/LibraryView.swift",
+      "App/Editor/MasksPanel.swift", "App/Shared/JobTray.swift", "UITests/RecoveryTests.swift"],
+     "ui", "RecoveryTests"),
     # Demos, not checks: a change to one is tried with its own script.
     (["UITests/FeatureTourTests.swift", "UITests/AppStoreScreenshotTests.swift"], "build", "ios"),
 

@@ -110,7 +110,7 @@ struct PhotoCanvas: View {
                 }
 
                 if showOverlays && !model.fullScreen && !model.isFailed {
-                    overlays
+                    overlays(in: proxy.size)
                 }
 
                 if model.showsSplit, model.phase == .ready {
@@ -241,13 +241,22 @@ struct PhotoCanvas: View {
         }
     }
 
-    private var overlays: some View {
+    /// The histogram makes way for the tone picker's loupe, and for its handle when that's
+    /// in the same corner.
+    private func tonePickerCoversHistogram(in size: CGSize) -> Bool {
+        if model.showsToneLoupe { return true }
+        guard model.picksTone, let position = model.tonePick?.position else { return false }
+        let frame = model.photoFrame(in: size)
+        return frame.minX + position.x * frame.width > size.width - 140 && frame.minY + position.y * frame.height < 95
+    }
+
+    private func overlays(in size: CGSize) -> some View {
         ZStack {
             HistogramView(histogram: model.histogram)
                 .frame(width: 96, height: 48)
                 .padding(6)
                 .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 6))
-                .opacity(model.showsToneLoupe ? 0 : 1)
+                .opacity(tonePickerCoversHistogram(in: size) ? 0 : 1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 .padding(10)
 

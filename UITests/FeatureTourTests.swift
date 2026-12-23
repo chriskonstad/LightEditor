@@ -396,7 +396,9 @@ final class FeatureTourTests: XCTestCase {
         let canvas = element("tonePicker.canvas")
         XCTAssertTrue(canvas.waitForExistence(timeout: 3), "the tone picker didn't open")
         shot("tone-picker-on")
-        at(canvas, 0.3, 0.4).press(forDuration: 0.4, thenDragTo: at(canvas, 0.86, 0.5), withVelocity: 90, thenHoldForDuration: 1.5)
+        // The loupe is above the finger: across the photo's top edge, then down onto the fur.
+        at(canvas, 0.2, 0.45).press(forDuration: 0.4, thenDragTo: at(canvas, 0.8, 0.3), withVelocity: 110, thenHoldForDuration: 0.6)
+        at(canvas, 0.3, 0.6).press(forDuration: 0.4, thenDragTo: at(canvas, 0.86, 0.5).withOffset(CGVector(dx: 0, dy: 82)), withVelocity: 90, thenHoldForDuration: 1.5)
         shot("tone-picked-on-the-photo")
         let handle = element("tonePicker.handle")
         XCTAssertTrue(handle.waitForExistence(timeout: 3), "no handle where a tone was picked")

@@ -267,6 +267,9 @@ final class EditorBehaviorTests: XCTestCase {
         XCTAssertTrue(canvas.waitForExistence(timeout: 3), "the tone picker didn't open")
         point(on: canvas, 0.35, 0.45).press(forDuration: 0.3, thenDragTo: point(on: canvas, 0.5, 0.5), withVelocity: .slow, thenHoldForDuration: 0.2)
         XCTAssertTrue(handle.waitForExistence(timeout: 3), "no handle where a tone was picked")
+        // The tone under the loupe is picked, above where the finger lifted.
+        XCTAssertEqual(handle.frame.midX, point(on: canvas, 0.5, 0.5).screenPoint.x, accuracy: 6)
+        XCTAssertLessThan(handle.frame.midY, point(on: canvas, 0.5, 0.5).screenPoint.y - 40)
         XCTAssertEqual(curve.value as? String, "2 points", "picking alone changed the curve")
         XCTAssertFalse(undo.isEnabled, "picking alone made an undo step")
 

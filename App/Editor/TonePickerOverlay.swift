@@ -1,8 +1,9 @@
 import EditorCore
 import SwiftUI
 
-/// The tone picker on the photo. Drag over the photo to find a tone, with a loupe
-/// beside the finger and a marker following on the graph; lift, then drag the handle
+/// The tone picker on the photo. A finger moves a loupe that sits above it, like a
+/// magnifier held by its handle, and the tone picked is the one under the loupe, where
+/// the finger doesn't cover it. A marker follows on the graph. Lift, then drag the handle
 /// left there up or down to brighten or darken that tone on the current curve.
 /// Two fingers zoom and pan, as when painting.
 struct TonePickerOverlay: View {
@@ -11,6 +12,7 @@ struct TonePickerOverlay: View {
     @Environment(\.displayScale) private var displayScale
 
     private enum Touch {
+        /// Moving the loupe, which is over this point of the photo.
         case picking(CGPoint)
         /// Dragging the handle, from this height.
         case adjusting(from: CGFloat)
@@ -20,6 +22,14 @@ struct TonePickerOverlay: View {
 
     private static let loupeSize: CGFloat = 104
     private static let loupeZoom: CGFloat = 2.5
+    /// How far above the finger the loupe is centered: clear of a fingertip, and always
+    /// the same, so the loupe moves exactly as the finger does. A mouse pointer covers
+    /// nothing, so on the Mac the loupe is right on it.
+    #if os(iOS)
+    private static let loupeLift: CGFloat = loupeSize / 2 + 30
+    #else
+    private static let loupeLift: CGFloat = 0
+    #endif
     /// How far a finger travels for the curve's full height. Longer than the graph is
     /// tall on an iPhone, so the photo gives finer steps than the graph.
     private static let fullTravel: CGFloat = 320
@@ -65,9 +75,12 @@ struct TonePickerOverlay: View {
         if case .adjusting(let start) = touch {
             model.moveToneDrag(by: (start - point.y) / Self.fullTravel)
         } else {
-            touch = .picking(point)
+            // Stops at the photo's edges; a finger can go on past them to reach the bottom.
+            let aim = CGPoint(x: min(max(point.x, frame.minX + 0.5), frame.maxX - 0.5),
+                              y: min(max(point.y - Self.loupeLift, frame.minY + 0.5), frame.maxY - 0.5))
+            touch = .picking(aim)
             if !model.showsToneLoupe { model.showsToneLoupe = true }
-            pick(point, loupe: true)
+            pick(aim, loupe: true)
         }
     }
 
@@ -113,16 +126,12 @@ struct TonePickerOverlay: View {
 
     // MARK: Loupe
 
-    /// The photo around the finger, magnified, beside the finger so it isn't covered.
+    /// The photo under the loupe, magnified. At the view's edges the loupe stops where
+    /// it's still whole, and the photo goes on moving inside it.
     private func loupe(at point: CGPoint) -> some View {
         let half = Self.loupeSize / 2
-        var center = CGPoint(x: point.x, y: point.y - half - 44)
-        if center.y < half + 4 {
-            center.x = point.x + (point.x > viewSize.width / 2 ? -1 : 1) * (half + 44)
-            center.y = point.y
-        }
-        center.x = min(max(center.x, half + 4), max(viewSize.width - half - 4, half + 4))
-        center.y = min(max(center.y, half + 4), max(viewSize.height - half - 4, half + 4))
+        let center = CGPoint(x: min(max(point.x, half + 4), max(viewSize.width - half - 4, half + 4)),
+                             y: min(max(point.y, half + 4), max(viewSize.height - half - 4, half + 4)))
         return ZStack {
             Circle().fill(.black)
             if let image = model.toneLoupe?.image {

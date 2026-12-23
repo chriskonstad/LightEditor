@@ -3,6 +3,7 @@
 
     scripts/submit-app-store.py ios 2611221339           version from project.yml
     scripts/submit-app-store.py macos 2611232015 1.0.5
+    scripts/submit-app-store.py ios 2611221339 --keep-queued
 
 Creates the App Store version for that platform if it doesn't exist yet, sets its
 "What's New" from docs/app-store/listing.md, attaches the build, and submits it for
@@ -15,6 +16,10 @@ submitted again with the new build. "What's New" covers every version since the 
 on sale for that platform, so what a replaced version brought isn't dropped from the
 notes. When nothing was skipped it's exactly the version's own block, the text
 scripts/tag-release.sh puts in the GitHub release.
+
+With --keep-queued it lets an earlier version finish first: while one is still in
+review or being released on that platform it changes nothing and exits 75 (try again
+later), and if one was rejected it changes nothing and exits 76, for a person to look at.
 
 Run it after scripts/testflight.sh has uploaded the build; it waits for App Store
 Connect to finish processing. Safe to re-run: it reuses a version that is still
@@ -34,6 +39,9 @@ EDITABLE = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADAT
             "INVALID_BINARY", "DEVELOPER_REMOVED_FROM_SALE"}
 # Submitted but not yet approved: a newer build replaces these.
 QUEUED = {"WAITING_FOR_REVIEW", "IN_REVIEW"}
+# Finished: out, or once out.
+SETTLED = {"READY_FOR_SALE", "REPLACED_WITH_NEW_VERSION", "REMOVED_FROM_SALE", "DEVELOPER_REMOVED_FROM_SALE"}
+TRY_LATER, NEEDS_A_LOOK = 75, 76  # exit codes with --keep-queued
 # Never shipped, so free to take the new version's number.
 UNSHIPPED = EDITABLE - {"DEVELOPER_REMOVED_FROM_SALE"}
 WHATS_NEW = re.compile(r"^## What's New \((first release|[\d.]+)\)[ \t]*$", re.M)
@@ -146,6 +154,19 @@ def make_room(version: str, platform: str, build: str):
             return
 
 
+def stop_if_queued(version: str, platform: str):
+    """For --keep-queued: exits unless every other version on the platform is settled."""
+    others = [(v["attributes"]["versionString"], v["attributes"]["appStoreState"]) for v in platform_versions(platform)
+              if v["attributes"]["versionString"] != version and v["attributes"]["appStoreState"] not in SETTLED]
+    for old, state in others:
+        if state in UNSHIPPED:
+            print(f"{old} ({platform}) is {state}, not released: look at it before submitting {version}. Nothing changed.")
+            sys.exit(NEEDS_A_LOOK)
+    for old, state in others:
+        print(f"{old} ({platform}) is still {state}; {version} waits for it. Nothing changed.")
+        sys.exit(TRY_LATER)
+
+
 def find_version(version: str, platform: str):
     status, body = call("GET", f"/v1/apps/{APP_ID}/appStoreVersions?filter[versionString]={version}"
                                f"&filter[platform]={platform}&fields[appStoreVersions]=versionString,appStoreState")
@@ -212,15 +233,19 @@ def submit(version_id: str, platform: str):
 
 
 def main():
-    if len(sys.argv) < 3 or sys.argv[1].lower() not in PLATFORMS:
+    options = [a for a in sys.argv[1:] if a.startswith("--")]
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if len(args) < 2 or args[0].lower() not in PLATFORMS or set(options) - {"--keep-queued"}:
         sys.exit(__doc__)
     load_env()
-    platform = PLATFORMS[sys.argv[1].lower()]
-    build = sys.argv[2]
-    version = sys.argv[3] if len(sys.argv) > 3 else project_version()
+    platform = PLATFORMS[args[0].lower()]
+    build = args[1]
+    version = args[2] if len(args) > 2 else project_version()
     if version not in listing_notes():
         sys.exit(f"No fenced notes under \"## What's New ({version})\" in docs/app-store/listing.md")
 
+    if options:
+        stop_if_queued(version, platform)
     build_id = wait_for_build(build, platform)
     make_room(version, platform, build)
     notes = release_notes(version, on_sale_version(platform))

@@ -362,3 +362,13 @@ Shared by iOS and the Mac, so touch-only items say so.
 ```
 • The tone picker's loupe sits above your finger, moves with it and picks what's under the loupe, so your finger never covers the tone you're choosing (iPhone and iPad).
 ```
+
+## What's New (1.0.14)
+
+Shared by iOS and the Mac.
+
+```
+• Masks and Retouch now show your photo as you cropped it, straightening and perspective included. Before, they went back to the whole photo.
+• Masks stay on the same part of the photo when you change or remove the crop.
+• A new gradient mask starts in the middle of the crop, and a handle the crop leaves out of view waits at the edge so you can drag it back.
+```

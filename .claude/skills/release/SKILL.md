@@ -91,6 +91,10 @@ build. Its "What's New" then covers every version since the one on sale for that
 platform, so the replaced version's notes aren't lost (it stops if that passes 4000
 characters).
 
+When the maintainer asks to let the earlier version through first, add `--keep-queued`:
+the script then never withdraws anything. It exits 75 while an earlier version is still in
+review, and 76 if one was rejected.
+
 ## 6. Tag it on GitHub
 
 ```sh

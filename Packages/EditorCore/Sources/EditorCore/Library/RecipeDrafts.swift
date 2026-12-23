@@ -20,7 +20,11 @@ public struct DraftBaseline: RawRepresentable, Codable, Sendable, Hashable {
         case .none:
             return .none
         case .ours(let recipe):
-            if let data = try? RecipeCodec.encode(recipe) {
+            // As stored: the editor computes this from the recipe in memory when it
+            // saves, and opening computes it from the edit read back. Encoding isn't
+            // the same for both (points round, a font picked by name may read back as
+            // its preset), and a mismatch would drop the next draft as stale.
+            if let data = try? RecipeCodec.encode(recipe.asStored) {
                 let hex = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
                 return DraftBaseline(rawValue: "ours:\(hex)")
             }
@@ -106,10 +110,11 @@ public struct RecipeDrafts: Sendable {
         return decode(data)?.baseline
     }
 
-    /// Removes the draft if it holds `saved` (a newer draft stays).
+    /// Removes the draft if it holds `saved` (a newer draft stays). The draft is read
+    /// back from disk, so it's compared with `saved` as stored.
     public func clear(for assetID: String, ifMatching saved: Recipe? = nil) {
         guard let url = url(for: assetID) else { return }
-        if let saved, let draft = load(for: assetID), draft.params != saved.params { return }
+        if let saved, let draft = load(for: assetID), draft.params != saved.asStored.params { return }
         try? FileManager.default.removeItem(at: url)
     }
 
@@ -140,5 +145,14 @@ public struct RecipeDrafts: Sendable {
         // Legacy v1 format: raw RecipeCodec JSON at top level.
         guard let recipe = try? RecipeCodec.decode(data) else { return nil }
         return (recipe, nil)
+    }
+}
+
+extension Recipe {
+    /// The recipe as it reads back once stored. Encoding rounds points and colors,
+    /// and decoding turns some values into their usual form, so compare a recipe in
+    /// memory with a stored one through this.
+    public var asStored: Recipe {
+        (try? RecipeCodec.decode(RecipeCodec.encode(self))) ?? self
     }
 }

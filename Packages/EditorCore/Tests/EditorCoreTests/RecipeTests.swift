@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import EditorCore
@@ -254,5 +255,41 @@ let testClock = HybridLogicalClock(node: "test")
         #expect(drafts.load(for: "asset-1") != nil, "a newer draft survives an older save")
         drafts.clear(for: "asset-1", ifMatching: newer)
         #expect(drafts.load(for: "asset-1") == nil)
+    }
+
+    /// Values whose stored form differs from the one in memory: a brush point rounded
+    /// to 1/10 000, a watermark turned by less than 0.005°, and a font picked from the
+    /// installed list that's also one of the presets.
+    private func roundsWhenStored() -> Recipe {
+        var recipe = Recipe()
+        let stroke = BrushStroke(points: [NormalizedPoint(x: 0.123456789, y: 0.987654321)], radius: 0.05)
+        recipe.setMask(MaskLayer(name: "Brush", order: 1, components: [MaskComponent(shape: .brush(strokes: [stroke]))]), at: testClock.now())
+        recipe.set(.watermark, .watermark(Watermark(text: "©", rotation: 0.003, font: .custom("HelveticaNeue-Light"))), at: testClock.now())
+        return recipe
+    }
+
+    /// The editor sets the baseline from the recipe in memory when a save lands;
+    /// reopening computes it from the edit read back. They have to agree, or a draft
+    /// made after a save in the background is dropped as stale on the next open.
+    @Test func baselineOfASavedEditMatchesItReadBack() throws {
+        let recipe = roundsWhenStored()
+        let stored = try RecipeCodec.decode(RecipeCodec.encode(recipe))
+        #expect(stored.params != recipe.params, "the fixture doesn't round")
+        #expect(DraftBaseline.of(.ours(recipe)) == DraftBaseline.of(.ours(stored)))
+
+        // Drafts on disk keep matching after this change: for an edit read back, the
+        // baseline is what it was before (a digest of its encoding).
+        let legacy = SHA256.hash(data: try RecipeCodec.encode(stored)).map { String(format: "%02x", $0) }.joined()
+        #expect(DraftBaseline.of(.ours(stored)).rawValue == "ours:\(legacy)")
+    }
+
+    /// Clearing after a save compares with the draft read back from disk, so the
+    /// draft of what was just saved goes even when its points round.
+    @Test func clearingAfterASaveRemovesItsRoundedDraft() {
+        let drafts = RecipeDrafts(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+        let recipe = roundsWhenStored()
+        drafts.save(recipe, for: "asset-1")
+        drafts.clear(for: "asset-1", ifMatching: recipe)
+        #expect(drafts.load(for: "asset-1") == nil, "the saved edit's draft stayed")
     }
 }

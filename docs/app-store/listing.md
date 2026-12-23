@@ -371,4 +371,21 @@ Shared by iOS and the Mac.
 • Masks and Retouch now show your photo as you cropped it, straightening and perspective included. Before, they went back to the whole photo.
 • Masks stay on the same part of the photo when you change or remove the crop.
 • A new gradient mask starts in the middle of the crop, and a handle the crop leaves out of view waits at the edge so you can drag it back.
+• Moving a Detail slider no longer starts a full decode for every value it rests on, so the photo catches up with the latest one sooner.
+• If a Detail change can't be shown, the photo stays open with a note and you keep editing, instead of the photo closing.
+• Folders: changes from iCloud Drive or other apps are gathered into one reload, instead of reloading the grid for every file.
+• Fixed: an edit that couldn't be saved still looked saved. It now stays unsaved, so Save edit now, or leaving the photo, tries again.
+• Fixed: AI masks and Retouch Remove spots that came from pasting, Match previous, a preset or undo could stay unanalyzed.
+• Fixed: saving to your library or exporting with a size limit made a tall crop of a wide photo smaller than the size you chose.
+• Fixed: reverting a photo while its edit was still saving could bring the edit back.
+• Fixed: a bulk edit that failed or was cancelled could leave its thumbnails spinning.
+• Fixed: zoomed in, a part of the photo that couldn't be drawn was tried again forever, and "Loading detail" never went away.
+• Fixed: sharing or saving the same photo twice at once could hand over the wrong image.
+• Fixed: a preset's Amount also scaled the size and quality it saves to your library with.
+• Fixed: changes kept in case the app quits could be thrown away by mistake, and ones with brush or gradient masks stayed after they were saved.
+• Fixed: in a folder, a failed save always blamed the folder's permissions. It now says what went wrong, such as a full disk.
+• Fixed: in a folder synced with iCloud, an edit made with a newer version of the app could be replaced from a device with an older one.
+• Fixed: if the app quit while a folder's thumbnails were loading, they could all show unedited until each photo was edited again.
+• Fixed: a RAW and its JPEG copied into a folder together could get different numbers, pairing the new RAW with an older JPEG.
+• Fixed: when editing another device's library, a cancelled request could wait for the next connection and then run anyway.
 ```

@@ -327,8 +327,10 @@ extension EditorModel {
         }
         aiMaskTasks[shape] = task
         Task {
+            var computed = false
             do {
                 try await task.value
+                computed = true
             } catch is CancellationError {
             } catch {
                 aiFailures[shape] = error.localizedDescription
@@ -337,6 +339,9 @@ extension EditorModel {
             aiMaskTasks.removeValue(forKey: shape)
             computingAI.remove(shape)
             requestRender()
+            // Lens corrections changed while this ran: it went into the old geometry's
+            // store, and the shape was skipped for the new one as already computing.
+            if computed { computeMissingAIMasks() }
         }
     }
 

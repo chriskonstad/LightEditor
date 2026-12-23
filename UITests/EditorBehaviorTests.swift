@@ -301,6 +301,156 @@ final class EditorBehaviorTests: XCTestCase {
         XCTAssertFalse(canvas.exists, "Done didn't close the tone picker")
     }
 
+    // MARK: Recovering from failures
+
+    /// A save that fails leaves the edit unsaved: "Save edit now" stays available and
+    /// tries again. It used to count the edit as saved, so nothing tried again, and an
+    /// undo back to it deleted its draft, the only copy.
+    func testAFailedSaveCanBeTriedAgain() throws {
+        let library = try launch(["-OpenAssetIndex", "0", "-SetParams", "light.exposure=0.5", "-FailSaves", "1"])
+        waitForEditor()
+        XCTAssertTrue(waitForValue(element("slider.light.exposure"), "+0.50"), "the launch arguments didn't set the exposure")
+        let recipe = library.appending(path: ".raweditor/DSC04921.ARW.recipe.json")
+        let saveNow = app.buttons["Save edit now"]
+
+        element("editor.more").tap()
+        XCTAssertTrue(saveNow.waitForExistence(timeout: 3), "no Save edit now")
+        saveNow.tap()
+        pause(1)
+        XCTAssertTrue(waitForJobs(timeout: 180), "the save never ended")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: recipe.path), "the save that was meant to fail wrote anyway")
+
+        element("editor.more").tap()
+        XCTAssertTrue(saveNow.waitForExistence(timeout: 3))
+        XCTAssertTrue(saveNow.isEnabled, "after the failed save, the edit counted as saved")
+        saveNow.tap()
+        pause(1)
+        XCTAssertTrue(waitForJobs(timeout: 180), "the second save never ended")
+        XCTAssertTrue(waitForFile(recipe, timeout: 30), "trying again didn't save the edit")
+    }
+
+    /// An AI mask that arrives by paste is computed for this photo. It used to wait,
+    /// "Not analyzed yet", showing nothing in the preview while the saved image had it.
+    func testAPastedAIMaskIsComputed() throws {
+        _ = try launch(["-OpenAssetIndex", "0", "-ClearAIMaskCache", "YES", "-PasteAIMask", "sky", "-EditorTab", "masks"])
+        waitForEditor()
+        XCTAssertTrue(app.staticTexts["Sky"].waitForExistence(timeout: 20), "the pasted mask isn't listed")
+        // "Analyzing…" while it runs, then nothing (found) or why not: never stuck on
+        // "Not analyzed yet".
+        let status = element("mask.status")
+        let deadline = Date().addingTimeInterval(20)
+        while Date() < deadline, status.exists, status.label == "Not analyzed yet" { pause(0.5) }
+        XCTAssertNotEqual(status.exists ? status.label : "", "Not analyzed yet", "the pasted mask was never computed")
+    }
+
+    /// A Detail change whose decode fails keeps the photo open, with a note. It used to
+    /// close the session ("Couldn't open photo"), and leaving then skipped the save.
+    func testAFailedDetailDecodeKeepsEditing() throws {
+        _ = try launch(["-OpenAssetIndex", "0", "-FailRedecodes", "YES", "-SetParams", "detail.noiseReduction=60"])
+        waitForEditor()
+        let note = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'show the Detail change'")).firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 30), "no note about the failed decode")
+        pause(2)
+        XCTAssertFalse(element("editor.retry").exists, "the editor gave up on the photo")
+        XCTAssertTrue(exportButton().isEnabled, "the editor can't export any more")
+    }
+
+    /// Moving a Detail slider in steps, each step's decode replaces the last: at most
+    /// the one rendering and the newest wait. They used to all render, side by side.
+    func testSupersededDetailDecodesAreDropped() throws {
+        // Fresh values, so no decode comes from an earlier run's cache.
+        var values: [Int] = []
+        while values.count < 6 { let value = Int.random(in: 1...99); if !values.contains(value) { values.append(value) } }
+        _ = try launch([
+            "-OpenAssetIndex", "0", "-SetParamsSteps", "detail.noiseReduction=" + values.map(String.init).joined(separator: ","),
+            "-SetParamsStepDelay", "0.3",
+        ])
+        waitForEditor()
+        let tray = element("jobTray")
+        XCTAssertTrue(tray.waitForExistence(timeout: 15), "no jobs appeared")
+        tray.tap()
+        let running = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cancel Re-decoding'"))
+        var most = 0
+        let deadline = Date().addingTimeInterval(15)
+        while Date() < deadline {
+            most = max(most, running.count)
+            pause(0.3)
+        }
+        XCTAssertGreaterThan(most, 0, "no re-decodes ran")
+        XCTAssertLessThanOrEqual(most, 2, "\(most) re-decodes ran at once")
+    }
+
+    /// Reverting while the edit is still being saved wins: the save can't land after
+    /// the revert and bring the edit back.
+    func testRevertingWhileSavingSticks() throws {
+        let library = try launch(["-OpenAssetIndex", "0", "-SetParams", "light.exposure=0.5", "-SaveThenRevert", "YES", "-ReopenEditor", "YES"])
+        waitForEditor()
+        // The full-size save takes several seconds; once it and the revert are done,
+        // what's on disk is what stuck. (`-ReopenEditor` then opens the photo again.)
+        pause(2)
+        XCTAssertTrue(waitForJobs(timeout: 240), "the save and the revert never ended")
+        let recipe = library.appending(path: ".raweditor/DSC04921.ARW.recipe.json")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: recipe.path), "the save landed after the revert")
+        pause(3)
+        waitForEditor()
+        XCTAssertEqual(element("slider.light.exposure").value as? String, "0.00", "the reverted edit came back")
+    }
+
+    /// A bulk edit that fails leaves no stand-in thumbnails: they used to stay,
+    /// showing a look that was never saved, until the next launch.
+    func testAFailedBulkEditLeavesNoStandIns() throws {
+        _ = try launch(["-BulkApplyPreset", "Vivid", "-FailSaves", "1"])
+        XCTAssertTrue(element("library.photo.0").waitForExistence(timeout: 30), "the library didn't load")
+        XCTAssertTrue(element("thumbnail.pending").waitForExistence(timeout: 90), "the bulk edit never showed its stand-in")
+        XCTAssertTrue(waitForJobs(timeout: 240), "the bulk edit never ended")
+        pause(1)
+        XCTAssertFalse(element("thumbnail.pending").exists, "the failed bulk edit's stand-in stayed")
+        // It ended by failing, as asked.
+        element("jobTray").tap()
+        let failure = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'a test asked for this'")).firstMatch
+        XCTAssertTrue(failure.waitForExistence(timeout: 5), "the bulk edit didn't fail")
+    }
+
+    private func launch(_ arguments: [String]) throws -> URL {
+        let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: UITestConfig.libraryPath), to: library)
+        app = UITestConfig.makeApp()
+        app.launchArguments = ["-FixtureLibrary", library.path, "-ResetState", "YES", "-ApplePersistenceIgnoreState", "YES"] + arguments
+        app.launch()
+        return library
+    }
+
+    private func waitForEditor() {
+        XCTAssertTrue(waitUntilEnabled("editor.export", timeout: 120) || waitUntilEnabled("toolbar.export", timeout: 5), "the editor never finished decoding")
+    }
+
+    private func exportButton() -> XCUIElement {
+        element("editor.export").exists ? element("editor.export") : element("toolbar.export")
+    }
+
+    /// Until no job runs: the tray's pill is gone, or no longer counts any.
+    private func waitForJobs(timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            let tray = element("jobTray")
+            if !tray.exists || !(tray.label.contains("running") || tray.label.contains("left")) { return true }
+            pause(0.5)
+        }
+        return false
+    }
+
+    private func waitForValue(_ element: XCUIElement, _ value: String, timeout: TimeInterval = 20) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while element.value as? String != value, Date() < deadline { pause(0.5) }
+        return element.value as? String == value
+    }
+
+    private func waitForFile(_ url: URL, timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !FileManager.default.fileExists(atPath: url.path), Date() < deadline { pause(0.5) }
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+
     // MARK: Helpers
 
     /// Masks show the photo as cropped, and their handles follow: a mask made before the

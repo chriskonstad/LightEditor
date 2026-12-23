@@ -28,6 +28,14 @@ import SwiftUI
 /// - on iOS, the Darwin notification `memoryWarningNotification` simulates a memory warning;
 /// - `-ReopenEditor YES` then leaves the editor (saving), waits for the save and opens
 ///   the photo again, logging `REOPEN` lines with the editor's phase (issue #3);
+/// - `-PasteAIMask <subject|people|sky|background>` pastes an edit holding that AI mask,
+///   as the paste sheet does (`-ClearAIMaskCache YES` first forgets computed masks); `-SaveThenRevert YES` saves the edit and reverts at once,
+///   while the save is still rendering (with `-ReopenEditor YES` to see what stuck);
+/// - `-SetParamsSteps "detail.noiseReduction=10,20,30"` sets a parameter to each value
+///   in turn, `-SetParamsStepDelay <s>` (0.4) apart, like a slider dragged with pauses;
+/// - `-BulkApplyPreset <name>` applies a preset to the album's photos as a bulk edit
+///   (`-BulkAssetIndex <n>` to only the n-th); `-FailSaves <n>` makes the next n saves
+///   to the folder library fail; `-FailRedecodes YES` fails every re-decode;
 /// - `-DemoMaskOverlay YES` walks through the mask overlay's auto-hide (add a radial
 ///   mask, raise its exposure, then move it), four seconds per step, for snapshots.
 /// - `-LogDisplayRange YES` logs a `DISPLAY` line every two seconds while a photo is
@@ -111,6 +119,16 @@ enum DebugAutomation {
         listenForSimulatedMemoryWarnings()
         #endif
         if defaults.bool(forKey: "LogDisplayRange") { logDisplayRange(app: app) }
+        if let name = defaults.string(forKey: "BulkApplyPreset") {
+            Task {
+                for _ in 0..<100 where app.assets.count == 0 { try? await Task.sleep(for: .milliseconds(200)) }
+                guard let preset = app.presets.first(where: { $0.name == name }) else { return }
+                let assets = (0..<app.assets.count).map { app.assets[$0] }
+                let index = defaults.object(forKey: "BulkAssetIndex") != nil ? defaults.integer(forKey: "BulkAssetIndex") : nil
+                let targets = index.map { $0 < assets.count ? [assets[$0]] : [] } ?? assets
+                app.bulkApply(.preset(preset, amount: 1), to: targets, label: "Applying “\(name)”")
+            }
+        }
         let name = defaults.string(forKey: "OpenAsset")
         let index = defaults.object(forKey: "OpenAssetIndex") != nil ? defaults.integer(forKey: "OpenAssetIndex") : nil
         if defaults.bool(forKey: "OpenFirstAsset") || name != nil || index != nil {
@@ -138,6 +156,29 @@ enum DebugAutomation {
                     let key = ParamKey(String(parts[0]))
                     editor.setLive(key, value)
                     editor.commit(key)
+                }
+                if let steps = defaults.string(forKey: "SetParamsSteps") {
+                    let parts = steps.split(separator: "=", maxSplits: 1)
+                    let delay = defaults.object(forKey: "SetParamsStepDelay") != nil ? defaults.double(forKey: "SetParamsStepDelay") : 0.4
+                    if parts.count == 2 {
+                        let key = ParamKey(String(parts[0]))
+                        for value in parts[1].split(separator: ",").compactMap({ Double($0) }) {
+                            editor.setLive(key, value)
+                            editor.commit(key)
+                            try? await Task.sleep(for: .seconds(delay))
+                        }
+                    }
+                }
+                if let kind = defaults.string(forKey: "PasteAIMask").flatMap(AIMaskKind.init(rawValue:)) {
+                    var source = Recipe()
+                    let mask = MaskLayer(name: kind.displayName, order: 1, components: [MaskComponent(shape: .ai(kind: kind))], adjustments: [.exposure: 1])
+                    source.setMask(mask, at: app.clock.now())
+                    editor.paste(RecipeClip(recipe: source, sourceName: "Test", sourceDefaults: editor.defaults), groups: [.masks], mode: .set)
+                    editor.selectMask(mask.id)
+                }
+                if defaults.bool(forKey: "SaveThenRevert") {
+                    editor.saveIfNeeded(priority: .now)
+                    editor.revertToOriginal()
                 }
                 if let safeAction = defaults.string(forKey: "SafeOpenAction") {
                     let delay = defaults.double(forKey: "SafeOpenActionDelay")

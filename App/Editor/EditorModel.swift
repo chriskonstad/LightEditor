@@ -80,8 +80,31 @@ final class EditorModel: Identifiable {
         }
         didSet {
             dropStaleTonePick(since: oldValue)
+            if Self.analysisInputs(recipe) != Self.analysisInputs(oldValue) {
+                // Paste, undo, a preset or a Detail reset can bring AI masks or Remove
+                // spots this photo hasn't computed, or move pixels (lens corrections),
+                // which needs new ones. The preview shows a missing one as nothing while
+                // the saved image has it, so compute what's missing, whatever the change.
+                computeMissingAIMasks()
+                computeMissingInpaints()
+            }
             render()
         }
+    }
+
+    /// What AI masks and Remove fills depend on.
+    private struct AnalysisInputs: Equatable {
+        var lensCorrection: Double?
+        var shapes: Set<MaskShape>
+        var removals: [RetouchSpot]
+    }
+
+    private static func analysisInputs(_ recipe: Recipe) -> AnalysisInputs {
+        AnalysisInputs(
+            lensCorrection: recipe.analysisStage.lensCorrection,
+            shapes: Set(recipe.masks.flatMap(\.components).map(\.shape).filter(\.isAI)),
+            removals: recipe.retouches.filter { $0.kind == .remove }
+        )
     }
     private var savedParams: [ParamKey: ParamValue] = [:]
     private(set) var history: [Step] = []
@@ -533,6 +556,8 @@ final class EditorModel: Identifiable {
     func retryOpen() {
         retryTask?.cancel()
         decodeTask?.cancel()
+        decodeJob?.cancel()
+        failedRawStage = nil
         openAttempt = 0
         primaryOpenError = nil
         safeOpenRecovery = nil
@@ -586,20 +611,29 @@ final class EditorModel: Identifiable {
 
     private func decode(rawStage: RawStageParams, initial: Bool) async {
         guard let session else { return }
+        // A newer decode replaces the one under way. Awaiting a job doesn't pass on
+        // cancellation, so cancel the job itself: still queued, it never renders.
         decodeTask?.cancel()
+        decodeJob?.cancel()
         let source = session.original
         let longEdge = self.longEdge
         let label = info?.isRAW == true ? (initial ? "Decoding RAW \(info?.decoderVersion ?? "")" : "Re-decoding RAW \(info?.decoderVersion ?? "")") : "Decoding"
         if !initial { isRedecoding = true }
         let job = app.jobs.run(label, detail: filename) { _ in
-            try await RawDecoder.shared.decode(source, rawStage: rawStage, longEdge: longEdge)
+            #if DEBUG
+            // UI tests (`-FailRedecodes YES`): a Detail change whose decode fails.
+            if !initial, UserDefaults.standard.bool(forKey: "FailRedecodes") { throw DecodeError.renderFailed }
+            #endif
+            return try await RawDecoder.shared.decode(source, rawStage: rawStage, longEdge: longEdge)
         }
+        decodeJob = job
         let task = Task { [weak self] in
             do {
                 let decoded = try await job.value
                 guard let self, !Task.isCancelled else { return }
                 self.base = decoded
                 self.baseRawStage = rawStage
+                self.failedRawStage = nil
                 self.resetPreviewSources(for: decoded)
                 self.phase = .ready
                 self.isRedecoding = false
@@ -609,11 +643,21 @@ final class EditorModel: Identifiable {
             } catch is CancellationError {
                 job.cancel()
             } catch {
-                guard let self else { return }
+                // Replaced by a newer decode, whatever the old one threw.
+                guard let self, !Task.isCancelled else { return }
                 if initial, await self.refetchUnreadableOriginal(after: error) { return }
                 Log.editor.error("Decode failed: \(String(describing: error), privacy: .public)")
-                self.failOpen(error)
                 self.isRedecoding = false
+                guard !initial, self.base != nil else {
+                    self.failOpen(error)
+                    return
+                }
+                // A Detail change that couldn't be decoded. Editing carries on with the
+                // decode on screen (saving and exporting decode for themselves), and these
+                // settings aren't tried again until they change.
+                self.failedRawStage = rawStage
+                self.app.showToast("Couldn't show the Detail change: \(error.localizedDescription)")
+                self.render()
             }
         }
         decodeTask = task
@@ -621,9 +665,14 @@ final class EditorModel: Identifiable {
     }
 
     private var redecodeDebounce: Task<Void, Never>?
+    /// The decode job under way, so a newer decode or closing the photo cancels it.
+    @ObservationIgnored private var decodeJob: Task<DecodedImage, any Error>?
+    /// RAW-stage settings whose decode failed; not tried again until they change.
+    @ObservationIgnored private var failedRawStage: RawStageParams?
 
     private func scheduleRedecodeIfNeeded() {
-        guard phase == .ready || isRedecoding, let baseRawStage, recipe.rawStage != baseRawStage else { return }
+        guard phase == .ready || isRedecoding, let baseRawStage, recipe.rawStage != baseRawStage,
+              recipe.rawStage != failedRawStage else { return }
         redecodeDebounce?.cancel()
         let rawStage = recipe.rawStage
         isRedecoding = true
@@ -1521,6 +1570,9 @@ final class EditorModel: Identifiable {
 
     // MARK: Saving and export
 
+    /// Saves still under way, so reverting can wait for them.
+    @ObservationIgnored private var pendingSaves: [UUID: Task<Void, any Error>] = [:]
+
     /// Saves to the library if anything changed. Runs as a job; safe to call when leaving.
     /// "Save edit now" passes `.now`, to go ahead of bulk edits at full GPU priority.
     func saveIfNeeded(priority: RenderPriority = .soon) {
@@ -1528,6 +1580,7 @@ final class EditorModel: Identifiable {
         let recipe = self.recipe
         let library = app.library
         let luts = app.lutStore
+        let previouslySaved = savedParams
         savedParams = recipe.params
         if let info { app.previousEdit = RecipeClip(recipe: recipe, sourceName: filename, sourceDefaults: info.defaults) }
         let app = self.app
@@ -1539,47 +1592,76 @@ final class EditorModel: Identifiable {
         // Guard the async full-size render & save synchronously before launching the job
         // (and before close() calls endEditing), so a crash mid-save triggers safe open.
         CrashGuard.shared.beginSaving(assetID: session.asset.id)
-        app.jobs.run("Saving edit to \(library.displayName)", detail: filename, photos: 1) { [weak self] reporter in
+        let job = app.jobs.run("Saving edit to \(library.displayName)", detail: filename, photos: 1) { [weak self] reporter in
             defer {
                 CrashGuard.shared.endSaving(assetID: session.asset.id)
                 background.end()
             }
-            if let remote {
-                // The device with the original renders the full-size image and saves it.
-                try await remote.saveEdit(session, recipe: recipe, luts: lutFiles) { fraction, detail in
-                    reporter.progress(fraction.map { $0 * 0.95 }, detail: detail.map { "\(filename) · \($0)" } ?? filename)
+            do {
+                if let remote {
+                    try Task.checkCancellation()
+                    // The device with the original renders the full-size image and saves it.
+                    try await remote.saveEdit(session, recipe: recipe, luts: lutFiles) { fraction, detail in
+                        reporter.progress(fraction.map { $0 * 0.95 }, detail: detail.map { "\(filename) · \($0)" } ?? filename)
+                    }
+                    RecipeDrafts.shared.clear(for: session.asset.id, ifMatching: recipe)
+                    await MainActor.run {
+                        guard let self else { return }
+                        self.storedBaseline = DraftBaseline.of(.ours(recipe))
+                        if self.isDirty { self.saveDraft() }
+                    }
+                    return
                 }
+                let data = try await Exporter.render(
+                    // The image saved to Photos shows the look, without border or watermark.
+                    source: session.original, recipe: recipe.look, luts: luts, options: library.savedImageOptions(for: recipe, format: .heic), priority: priority,
+                    queued: { reporter.progress(nil, detail: "\(filename) · waiting for earlier saves") }
+                ) {
+                    reporter.progress($0 * 0.9, detail: filename)
+                }
+                // Reverting stops a save that hasn't written yet, so it can't land after.
+                try Task.checkCancellation()
+                try await library.save(session, recipe: recipe, rendered: data, format: .heic)
                 RecipeDrafts.shared.clear(for: session.asset.id, ifMatching: recipe)
                 await MainActor.run {
+                    app.pendingThumbnails[session.asset.id] = nil
                     guard let self else { return }
                     self.storedBaseline = DraftBaseline.of(.ours(recipe))
                     if self.isDirty { self.saveDraft() }
+                    self.savedRevision += 1
                 }
-                return
+            } catch {
+                await MainActor.run {
+                    guard let self else { return }
+                    // Not saved. Unless a later save has started since, the edit is unsaved
+                    // again: leaving or "Save edit now" tries again, and its draft is kept
+                    // (an undo back to it would otherwise delete the only copy).
+                    if self.savedParams == recipe.params { self.savedParams = previouslySaved }
+                    self.saveDraft()
+                }
+                throw error
             }
-            let data = try await Exporter.render(
-                // The image saved to Photos shows the look, without border or watermark.
-                source: session.original, recipe: recipe.look, luts: luts, options: library.savedImageOptions(for: recipe, format: .heic), priority: priority,
-                queued: { reporter.progress(nil, detail: "\(filename) · waiting for earlier saves") }
-            ) {
-                reporter.progress($0 * 0.9, detail: filename)
-            }
-            try await library.save(session, recipe: recipe, rendered: data, format: .heic)
-            RecipeDrafts.shared.clear(for: session.asset.id, ifMatching: recipe)
-            await MainActor.run {
-                app.pendingThumbnails[session.asset.id] = nil
-                guard let self else { return }
-                self.storedBaseline = DraftBaseline.of(.ours(recipe))
-                if self.isDirty { self.saveDraft() }
-                self.savedRevision += 1
-            }
+        }
+        let id = UUID()
+        pendingSaves[id] = job
+        Task {
+            _ = await job.result
+            pendingSaves[id] = nil
         }
     }
 
     func revertToOriginal() {
         guard let session else { return }
         let library = app.library
-        app.jobs.run("Reverting", detail: filename) { _ in try await library.revert(session.asset) }
+        // A save still under way would land after the revert and bring the edit back.
+        // Local saves are stopped (one already writing finishes first); the other
+        // device finishes its own. Either way the revert waits for them.
+        let pending = Array(pendingSaves.values)
+        if app.remoteLibrary == nil { pending.forEach { $0.cancel() } }
+        app.jobs.run("Reverting", detail: filename) { _ in
+            for save in pending { _ = await save.result }
+            try await library.revert(session.asset)
+        }
         safeOpenRecovery = nil
         storedBaseline = .none
         CrashGuard.shared.resolveSafeOpen(for: asset.id)
@@ -1691,6 +1773,7 @@ final class EditorModel: Identifiable {
     func close() {
         retryTask?.cancel()
         decodeTask?.cancel()
+        decodeJob?.cancel()
         redecodeDebounce?.cancel()
         proxyTask?.cancel()
         histogramTask?.cancel()

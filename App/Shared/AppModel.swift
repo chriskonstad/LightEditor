@@ -146,6 +146,11 @@ final class AppModel {
             try? FileManager.default.removeItem(at: LocationStore.defaultFile)
             for part in LastUsedFinishing.Part.allCases { part.clear() }
         }
+        // UI tests (`-ClearAIMaskCache YES`): AI masks computed by earlier runs would
+        // hide whether this run computes them.
+        if UserDefaults.standard.bool(forKey: "ClearAIMaskCache"), let masks = AIMaskStore.defaultDirectory {
+            try? FileManager.default.removeItem(at: masks)
+        }
         #endif
         if let path = UserDefaults.standard.string(forKey: "FixtureLibrary"), !path.isEmpty {
             var directory = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
@@ -164,7 +169,12 @@ final class AppModel {
                 directory = copy
             }
             #endif
-            return FolderLibrary(directory: directory)
+            let library = FolderLibrary(directory: directory)
+            #if DEBUG
+            // UI tests (`-FailSaves <n>`): the next n saves fail.
+            library.failNextSaves(UserDefaults.standard.integer(forKey: "FailSaves"))
+            #endif
+            return library
         }
         return PhotoKitLibrary()
     }
@@ -458,18 +468,39 @@ final class AppModel {
         let luts = lutStore
         let clock = self.clock
         let total = assets.count
+        let run = BulkThumbnails()
         jobs.run(label, detail: "Preparing · \(total) photos", photos: total, started: Self.keepRunningInBackground) { [weak self] reporter in
-            try await BulkEditor.apply(change, to: assets, library: library, luts: luts, clock: clock) { progress in
-                reporter.progress(progress.fraction, detail: progress.summary, remaining: progress.remaining)
-            } thumbnail: { id, image in
-                let box = SendableImage(image)
-                Task { @MainActor in self?.pendingThumbnails[id] = box.image }
+            // However it ends, the stand-ins go: after a failure or a cancel they'd show
+            // a look that was never saved, until the next launch.
+            do {
+                try await BulkEditor.apply(change, to: assets, library: library, luts: luts, clock: clock) { progress in
+                    reporter.progress(progress.fraction, detail: progress.summary, remaining: progress.remaining)
+                } thumbnail: { id, image in
+                    let box = SendableImage(image)
+                    Task { @MainActor in
+                        guard run.isActive else { return }
+                        self?.pendingThumbnails[id] = box.image
+                    }
+                }
+            } catch {
+                await self?.finish(run, assets)
+                throw error
             }
-            await self?.reloadAssets()
-            await MainActor.run {
-                for asset in assets { self?.pendingThumbnails[asset.id] = nil }
-            }
+            await self?.finish(run, assets)
         }
+    }
+
+    /// A bulk edit's stand-in thumbnails, until it ends.
+    @MainActor final class BulkThumbnails {
+        var isActive = true
+    }
+
+    /// Reloads the grid (photos saved before a failure show their new look) and drops
+    /// the bulk edit's stand-ins, including any still on their way.
+    private func finish(_ run: BulkThumbnails, _ assets: [PhotoAsset]) async {
+        await reloadAssets()
+        run.isActive = false
+        for asset in assets { pendingThumbnails[asset.id] = nil }
     }
 
     // MARK: Exporting edited copies

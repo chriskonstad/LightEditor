@@ -37,6 +37,8 @@ struct AssetThumbnail: View {
             .overlay(alignment: .bottomTrailing) {
                 if app.pendingThumbnails[asset.id] != nil {
                     ProgressView().controlSize(.small).padding(4)
+                        .accessibilityLabel("Saving the new look")
+                        .accessibilityIdentifier("thumbnail.pending")
                 }
             }
             .clipped()

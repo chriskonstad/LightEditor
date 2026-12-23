@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import Synchronization
 import UniformTypeIdentifiers
 
 /// A folder of image files acting as the library.
@@ -14,6 +15,22 @@ public final class FolderLibrary: PhotoLibrary, @unchecked Sendable {
     private let sidecars: URL
     private let continuations = NSLock()
     private var observers: [UUID: AsyncStream<Void>.Continuation] = [:]
+    private let savesToFail = Mutex(0)
+
+    /// Makes the next `count` saves fail, as a folder that can't be written does,
+    /// for tests of what happens after a failed save.
+    public func failNextSaves(_ count: Int) {
+        savesToFail.withLock { $0 = count }
+    }
+
+    private func failIfAsked() throws {
+        let fail = savesToFail.withLock { remaining -> Bool in
+            guard remaining > 0 else { return false }
+            remaining -= 1
+            return true
+        }
+        if fail { throw LibraryError.saveFailed("The folder couldn't be written (a test asked for this).") }
+    }
 
     public init(directory: URL) {
         self.directory = directory
@@ -88,12 +105,14 @@ public final class FolderLibrary: PhotoLibrary, @unchecked Sendable {
     }
 
     public func save(_ session: EditingSession, recipe: Recipe, rendered: Data, format: ExportFormat) async throws {
+        try failIfAsked()
         try RecipeCodec.encode(recipe).write(to: recipeURL(session.asset.id), options: .atomic)
         try rendered.write(to: renderedURL(session.asset.id), options: .atomic)
         notify()
     }
 
     public func saveBatch(_ edits: [PendingEdit]) async throws {
+        try failIfAsked()
         for edit in edits {
             try RecipeCodec.encode(edit.recipe).write(to: recipeURL(edit.session.asset.id), options: .atomic)
             try edit.rendered.write(to: renderedURL(edit.session.asset.id), options: .atomic)

@@ -189,6 +189,23 @@ import Testing
         #expect(merged.scalar(.contrast) == nil)
     }
 
+    /// A version written by a newer app (another device, updated first) blocks the
+    /// merge: merging only what this version reads and writing it back would replace
+    /// the newer edit. The conflict stays for the newer app to resolve.
+    @Test func leavesConflictsWithANewerVersionAlone() throws {
+        var old = Recipe(decoder: .none)
+        old.setScalar(.exposure, 1, at: testClock.now())
+        var object = try #require(JSONSerialization.jsonObject(with: RecipeCodec.encode(old)) as? [String: Any])
+        object["schemaVersion"] = Recipe.currentSchemaVersion + 1
+        let newer = try (JSONSerialization.data(withJSONObject: object) as NSData).compressed(using: .zlib) as Data
+        #expect(throws: RecipeCodecError.newerSchema(Recipe.currentSchemaVersion + 1)) { try AdjustmentFormat.decode(newer) }
+
+        let encoded = try AdjustmentFormat.encode(old)
+        #expect(FilesLibrary.merge([newer, encoded]) == nil, "the newer current version would be overwritten")
+        #expect(FilesLibrary.merge([encoded, newer]) == nil, "the newer conflict version would be thrown away")
+        #expect(FilesLibrary.merge([encoded, Data("junk".utf8)]) == old, "junk is still skipped")
+    }
+
     @Test func reportsCorruptSidecarAsUnreadableWithoutDeletingIt() async throws {
         let directory = try Self.folder()
         let photo = directory.appending(path: "IMG_4506.JPG")

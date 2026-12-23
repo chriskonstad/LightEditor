@@ -347,9 +347,21 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
         return data
     }
 
-    /// Several versions of one sidecar as one edit. Unreadable versions are skipped.
+    /// Several versions of one sidecar as one edit. Unreadable versions are skipped,
+    /// but nil when any was written by a newer version of the app: merging here would
+    /// drop what this version can't read and write the rest over it, so the conflict
+    /// is left for a version that reads them all.
     static func merge(_ versions: [Data]) -> Recipe? {
-        let recipes = versions.compactMap { try? AdjustmentFormat.decode($0) }
+        var recipes: [Recipe] = []
+        for data in versions {
+            do {
+                recipes.append(try AdjustmentFormat.decode(data))
+            } catch RecipeCodecError.newerSchema {
+                return nil
+            } catch {
+                continue
+            }
+        }
         guard let first = recipes.first else { return nil }
         return recipes.dropFirst().reduce(first) { $0.merging($1) }
     }

@@ -49,6 +49,34 @@ import Testing
         #expect(outside.z > 0.99 && outside.x < 0.01)
     }
 
+    /// A tile that fails even after its retry is skipped from then on. The editor asks
+    /// for the visible tiles again on every frame, including the one the failure
+    /// triggers, which used to start the same failing decode over and over.
+    @Test func aTileThatKeepsFailingIsNotRetriedForever() async throws {
+        let attempts = Counter()
+        let (arrived, arrival) = AsyncStream<Void>.makeStream()
+        let cache = TileCache(source: ramp(width: 3000, height: 2000), level: 1, render: { _ in
+            attempts.increment()
+            throw DecodeError.renderFailed
+        }) { arrival.yield() }
+        let area = CGRect(x: 1100, y: 1100, width: 200, height: 200)  // One tile.
+        cache.request(area)
+        var arrivals = arrived.makeAsyncIterator()
+        _ = await arrivals.next()
+        #expect(attempts.value == 2, "a decode and its retry")
+        // The frame that follows asks for the same area, as the editor's does.
+        cache.request(area)
+        try await Task.sleep(for: .milliseconds(800))
+        #expect(attempts.value == 2, "asked for the failed tile again")
+        #expect(cache.pendingCount == 0, "still loading detail")
+
+        // A memory warning gives it another chance.
+        cache.trim()
+        cache.request(area)
+        _ = await arrivals.next()
+        #expect(attempts.value == 4)
+    }
+
     @Test func requestsAreCappedToTheLimitNearestTheMiddle() async {
         let cache = TileCache(source: ramp(width: 8192, height: 8192), level: 1, limit: 4) {}
         cache.request(CGRect(x: 0, y: 0, width: 8192, height: 8192))

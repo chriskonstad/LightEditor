@@ -22,6 +22,8 @@ public final class TileCache: @unchecked Sendable {
     /// Optional gate serializing heavy RAW decodes so tiles never overlap a full-size
     /// export or another full-resolution RAW decode in RAM.
     private let gate: RenderGate?
+    /// Renders one tile in place of `RenderContext`, for tests.
+    private let renderTile: (@Sendable (CGRect) throws -> CIImage)?
 
     private struct Tile {
         var image: CIImage
@@ -34,6 +36,9 @@ public final class TileCache: @unchecked Sendable {
         var working = false
         var clock: UInt64 = 0
         var cancelled = false
+        /// Tiles that failed even after a retry. Requests skip them, so a tile that
+        /// can't be rendered isn't asked for again with every frame that follows.
+        var failed: Set<TileKey> = []
     }
     private let state = Mutex(State())
     /// Called (on any thread) when a tile arrives.
@@ -46,12 +51,17 @@ public final class TileCache: @unchecked Sendable {
 
     /// `source` is a lazy RAW image (e.g. from `RawDecoder.lazyImage`); rendering
     /// a tile of it runs the decode for that area only.
-    public init(source: CIImage, level: Double, limit: Int = 16, gate: RenderGate? = nil, onTile: @escaping @Sendable () -> Void) {
+    public convenience init(source: CIImage, level: Double, limit: Int = 16, gate: RenderGate? = nil, onTile: @escaping @Sendable () -> Void) {
+        self.init(source: source, level: level, limit: limit, gate: gate, render: nil, onTile: onTile)
+    }
+
+    init(source: CIImage, level: Double, limit: Int = 16, gate: RenderGate? = nil, render: (@Sendable (CGRect) throws -> CIImage)?, onTile: @escaping @Sendable () -> Void) {
         self.source = source
         self.extent = source.extent.integral
         self.level = level
         self.limit = limit
         self.gate = gate
+        self.renderTile = render
         self.onTile = onTile
     }
 
@@ -67,9 +77,13 @@ public final class TileCache: @unchecked Sendable {
         }
     }
 
-    /// Frees memory, e.g. on a memory warning. Tiles decode again when needed.
+    /// Frees memory, e.g. on a memory warning. Tiles decode again when needed, and
+    /// ones that failed get another try, since memory pressure is the usual cause.
     public func trim() {
-        state.withLock { $0.tiles.removeAll() }
+        state.withLock {
+            $0.tiles.removeAll()
+            $0.failed.removeAll()
+        }
     }
 
     func rect(for key: TileKey) -> CGRect {
@@ -116,7 +130,7 @@ public final class TileCache: @unchecked Sendable {
                 return hypot(a.midX - center.x, a.midY - center.y) < hypot(b.midX - center.x, b.midY - center.y)
             }.prefix(limit)
             for key in keys where state.tiles[key] != nil { state.tiles[key]?.lastUsed = state.clock }
-            state.wanted = keys.filter { state.tiles[$0] == nil && $0 != state.decoding }
+            state.wanted = keys.filter { state.tiles[$0] == nil && $0 != state.decoding && !state.failed.contains($0) }
             guard !state.wanted.isEmpty, !state.working else { return false }
             state.working = true
             return true
@@ -150,10 +164,11 @@ public final class TileCache: @unchecked Sendable {
                 }
                 if shouldNotify { onTile() }
             } catch {
-                // Skip the failed tile instead of leaving `wanted` stuck non-empty forever.
+                // Skip the failed tile, and keep skipping it: the frame this triggers asks
+                // for the visible tiles again, and would start the same failure over.
                 state.withLock {
                     $0.decoding = nil
-                    if $0.cancelled { $0.wanted.removeAll() }
+                    if $0.cancelled { $0.wanted.removeAll() } else { $0.failed.insert(key) }
                 }
                 onTile()
             }
@@ -185,6 +200,7 @@ public final class TileCache: @unchecked Sendable {
         let rect = rect(for: key)
         let width = Int(rect.width), height = Int(rect.height)
         guard width >= 1, height >= 1 else { throw DecodeError.renderFailed }
+        if let renderTile { return try renderTile(rect) }
         let signpostID = Signposts.decode.makeSignpostID()
         let interval = Signposts.decode.beginInterval("Tile", id: signpostID)
         defer { Signposts.decode.endInterval("Tile", interval) }

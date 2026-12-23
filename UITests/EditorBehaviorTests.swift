@@ -334,13 +334,13 @@ final class EditorBehaviorTests: XCTestCase {
     func testAPastedAIMaskIsComputed() throws {
         _ = try launch(["-OpenAssetIndex", "0", "-ClearAIMaskCache", "YES", "-PasteAIMask", "sky", "-EditorTab", "masks"])
         waitForEditor()
-        XCTAssertTrue(app.staticTexts["Sky"].waitForExistence(timeout: 20), "the pasted mask isn't listed")
-        // "Analyzing…" while it runs, then nothing (found) or why not: never stuck on
-        // "Not analyzed yet".
-        let status = element("mask.status")
+        XCTAssertTrue(element("mask.part.Sky").waitForExistence(timeout: 20), "the pasted mask's part isn't shown")
+        // Its status: "Analyzing…" while it runs, then nothing (found) or why not;
+        // never stuck on "Not analyzed yet".
+        let stuck = app.staticTexts["Not analyzed yet"]
         let deadline = Date().addingTimeInterval(20)
-        while Date() < deadline, status.exists, status.label == "Not analyzed yet" { pause(0.5) }
-        XCTAssertNotEqual(status.exists ? status.label : "", "Not analyzed yet", "the pasted mask was never computed")
+        while Date() < deadline, stuck.exists { pause(0.5) }
+        XCTAssertFalse(stuck.exists, "the pasted mask was never computed")
     }
 
     /// A Detail change whose decode fails keeps the photo open, with a note. It used to

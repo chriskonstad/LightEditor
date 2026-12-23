@@ -314,7 +314,6 @@ struct ComponentRow: View {
                     ProgressView().controlSize(.small)
                 }
                 Text(status).font(.caption2).foregroundStyle(Theme.textSecondary).lineLimit(1)
-                    .accessibilityIdentifier("mask.status")
             }
             Menu {
                 Picker("Combine", selection: Binding(

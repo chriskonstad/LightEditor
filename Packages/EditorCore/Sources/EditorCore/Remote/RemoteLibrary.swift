@@ -349,8 +349,10 @@ public final class RemoteOutbox: @unchecked Sendable {
 
     func add(assetID: String, recipe: Recipe, luts: [LUTFile]) -> Entry {
         let entry = Entry(assetID: assetID, recipe: recipe, luts: luts, key: UUID().uuidString)
-        entries.withLock { $0[assetID] = entry }
-        persist()
+        entries.withLock { entries in
+            entries[assetID] = entry
+            persist(entries)
+        }
         return entry
     }
 
@@ -359,12 +361,14 @@ public final class RemoteOutbox: @unchecked Sendable {
         entries.withLock { entries in
             if let key, entries[assetID]?.key != key { return }
             entries[assetID] = nil
+            persist(entries)
         }
-        persist()
     }
 
-    private func persist() {
-        guard let file, let data = try? JSONEncoder().encode(entries.withLock({ $0 })) else { return }
+    /// Called with the lock held, so writes land in the order of the changes: written
+    /// after letting go, an older copy could land last and bring back a sent edit.
+    private func persist(_ entries: [String: Entry]) {
+        guard let file, let data = try? JSONEncoder().encode(entries) else { return }
         try? data.write(to: file, options: .atomic)
     }
 }

@@ -286,6 +286,25 @@ extension RemoteSuites {
         #expect(reopened.entry(for: "a")?.recipe == recipe)
         #expect(RemoteOutbox(host: Data(repeating: 4, count: 32), directory: directory).isEmpty, "per device")
     }
+
+    /// Saves added and confirmed at the same time leave the file matching memory.
+    /// Written after letting go of the lock, an older copy could land last and bring
+    /// back an edit already sent, which reopening the photo would then prefer.
+    @Test func theOutboxFileKeepsUpWithConcurrentChanges() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let host = Data(repeating: 5, count: 32)
+        let outbox = RemoteOutbox(host: host, directory: directory)
+        for round in 0..<20 {
+            DispatchQueue.concurrentPerform(iterations: 64) { index in
+                let id = "photo-\(index % 8)"
+                let entry = outbox.add(assetID: id, recipe: Recipe(), luts: [])
+                if index.isMultiple(of: 2) { outbox.remove(id, ifKey: entry.key) }
+            }
+            let onDisk = RemoteOutbox(host: host, directory: directory).pending.map(\.key).sorted()
+            #expect(onDisk == outbox.pending.map(\.key).sorted(), "round \(round): the file fell behind")
+        }
+    }
 }
 }
 

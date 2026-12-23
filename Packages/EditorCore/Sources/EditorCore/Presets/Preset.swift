@@ -52,6 +52,9 @@ extension Recipe {
             switch value {
             case .scalar(let target):
                 guard target.isFinite else { result.set(key, nil, at: stamp); continue }
+                // A saved image size or quality isn't a look to fade in: 24 MP at 50%
+                // would save 12 MP.
+                guard spec.stage != .output else { result.set(key, value, at: stamp); continue }
                 let base = defaults.value(for: key)
                 result.setScalar(key, base + (target - base) * amount, at: stamp)
             case .point(let x, let y):

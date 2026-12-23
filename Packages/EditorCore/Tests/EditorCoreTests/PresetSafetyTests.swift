@@ -35,6 +35,18 @@ import UniformTypeIdentifiers
 
     /// Valid preset application behavior must remain unchanged (no over-clamping at >100%
     /// amount and LUT at 0% stays stored with amount 0).
+    /// Amount fades a preset's look in, but its saved image size and quality apply as
+    /// saved: at 50%, a 24 MP preset used to save 12 MP at half the quality.
+    @Test func amountLeavesTheSavedImageSettingsAlone() {
+        let preset = Preset(name: "Web", groups: [.light, .photosCopy], params: [
+            .exposure: .scalar(1), .photosMaxMegapixels: .scalar(24), .photosQuality: .scalar(0.9),
+        ])
+        let half = Recipe().applying(preset, amount: 0.5, defaults: .generic, stamp: testClock.now())
+        #expect(half.scalar(.exposure) == 0.5)
+        #expect(half.scalar(.photosMaxMegapixels) == 24)
+        #expect(half.scalar(.photosQuality) == 0.9)
+    }
+
     @Test func validPresetApplyingPreservesBehavior() {
         let ref = LUTRef(hash: "lut1", name: "Film")
         let preset = Preset(name: "Valid", groups: [.grade, .filmLUT, .light], params: [

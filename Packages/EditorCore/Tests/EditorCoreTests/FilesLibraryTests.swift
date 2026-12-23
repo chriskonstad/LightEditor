@@ -217,20 +217,29 @@ import Testing
         try Self.jpeg().write(to: directory.appending(path: "a.jpg"))
         let library = try Self.library(directory)
         #expect(await library.assets(in: .recents).count == 1)
+        // The folder's own presenter may still report the write above; let it pass.
+        try await Task.sleep(for: FilesLibrary.changeDelay * 3)
+        _ = await library.assets(in: .recents)
         let notifications = Counter()
-        let listening = Task { for await _ in library.changes() { notifications.increment() } }
+        let changes = library.changes()  // Subscribed before the burst, not when the task starts.
+        let listening = Task { for await _ in changes { notifications.increment() } }
         defer { listening.cancel() }
         let scans = library.scanCount
 
-        try Self.jpeg().write(to: directory.appending(path: "b.jpg"))
         for _ in 0..<50 { library.folderChanged() }
         await withTaskGroup(of: Void.self) { group in
             for _ in 0..<20 { group.addTask { _ = await library.assets(in: .recents) } }
         }
         try await Task.sleep(for: FilesLibrary.changeDelay * 3)
         #expect(notifications.value == 1, "one notification per burst, got \(notifications.value)")
-        #expect(await library.assets(in: .recents).count == 2, "the change shows once gathered")
+        _ = await library.assets(in: .recents)
         #expect(library.scanCount - scans == 1, "rescanned \(library.scanCount - scans) times")
+
+        // And what changed shows once the burst is gathered.
+        try Self.jpeg().write(to: directory.appending(path: "b.jpg"))
+        library.folderChanged()
+        try await Task.sleep(for: FilesLibrary.changeDelay * 3)
+        #expect(await library.assets(in: .recents).count == 2)
     }
 
     /// A RAW+JPEG pair copied in keeps matching names. Numbered one file at a time,

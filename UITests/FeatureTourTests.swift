@@ -472,6 +472,66 @@ final class FeatureTourTests: XCTestCase {
 
     // MARK: Helpers
 
+    /// Recovering from failures: a Detail change whose decode fails leaves the photo
+    /// open with a note (it used to close it), and a save that fails can be tried
+    /// again (it used to count as saved). Both failures are simulated by launch hooks.
+    func testRecoveringFromFailures() throws {
+        let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: UITestConfig.libraryPath), to: library)
+        app = UITestConfig.makeApp()
+        app.launchArguments = [
+            "-FixtureLibrary", library.path, "-ResetState", "YES", "-ApplePersistenceIgnoreState", "YES",
+            "-OpenAssetIndex", "0", "-FailRedecodes", "YES", "-FailSaves", "1",
+            "-SetParams", "light.exposure=0.5,detail.noiseReduction=60",
+        ]
+        app.launch()
+        XCTAssertTrue(waitUntilEnabled("editor.export", timeout: 120), "the editor never finished decoding")
+        let note = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'show the Detail change'")).firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 30), "no note about the failed decode")
+        shot("failed-detail-decode-note")
+        pause(2)
+        XCTAssertFalse(element("editor.retry").exists, "the editor gave up on the photo")
+        shot("photo-still-open")
+
+        let saveNow = app.buttons["Save edit now"]
+        element("editor.more").tap()
+        XCTAssertTrue(saveNow.waitForExistence(timeout: 3))
+        shot("save-edit-now")
+        saveNow.tap()
+        pause(1)
+        XCTAssertTrue(waitForJobs(timeout: 180), "the save never ended")
+        if element("jobTray").exists {
+            element("jobTray").tap()
+            shot("save-failed-in-job-tray")
+            element("jobTray").tap()
+            pause(0.5)
+        }
+        element("editor.more").tap()
+        XCTAssertTrue(saveNow.waitForExistence(timeout: 3))
+        XCTAssertTrue(saveNow.isEnabled, "the failed save counted as saved")
+        shot("save-edit-now-still-available")
+        saveNow.tap()
+        pause(1)
+        XCTAssertTrue(waitForJobs(timeout: 180), "the second save never ended")
+        let recipe = library.appending(path: ".raweditor/DSC04921.ARW.recipe.json")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: recipe.path), "trying again didn't save")
+        element("editor.more").tap()
+        XCTAssertTrue(saveNow.waitForExistence(timeout: 3))
+        XCTAssertFalse(saveNow.isEnabled)
+        shot("saved-on-the-second-try")
+    }
+
+    /// Until no job runs: the tray's pill is gone, or no longer counts any.
+    private func waitForJobs(timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            let tray = element("jobTray")
+            if !tray.exists || !(tray.label.contains("running") || tray.label.contains("left")) { return true }
+            pause(0.5)
+        }
+        return false
+    }
+
     private func element(_ id: String) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch
     }

@@ -36,7 +36,23 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
     private let accessing: Bool
     private let presenter: FolderPresenter
     private let queue: OperationQueue
-    private let scanned = Mutex<Scan?>(nil)
+
+    private struct ScanState {
+        var scan: Scan?
+        /// Goes up whenever the listing is invalidated, so a scan that was already
+        /// running then isn't kept: it may have missed the change.
+        var generation = 0
+        /// Scans run so far, for tests.
+        var count = 0
+        /// Set while folder changes are being gathered into one rescan and notification.
+        var changePending = false
+    }
+    private let scanState = Mutex(ScanState())
+    /// One scan at a time: callers that arrive meanwhile wait and share its result.
+    private let scanning = NSLock()
+    /// How long folder changes are gathered before one rescan: iCloud Drive reports
+    /// every file it finishes downloading, many a second.
+    static let changeDelay = Duration.milliseconds(300)
 
     /// - Parameters:
     ///   - storage: the app's own folder for this location's previews. Defaults to
@@ -62,10 +78,7 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
         queue.name = "FilesLibrary"
         queue.maxConcurrentOperationCount = 4
         presenter = FolderPresenter(url: self.directory)
-        presenter.onChange = { [weak self] in
-            self?.scanned.withLock { $0 = nil }
-            self?.notify()
-        }
+        presenter.onChange = { [weak self] in self?.folderChanged() }
         NSFileCoordinator.addFilePresenter(presenter)
     }
 
@@ -114,10 +127,48 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
     /// dates only, so a folder of thousands lists quickly; the result is kept until
     /// the folder changes.
     func scan() -> Scan {
-        if let scan = scanned.withLock({ $0 }) { return scan }
-        let scan = Self.scan(directory)
-        scanned.withLock { $0 = scan }
-        return scan
+        if let scan = scanState.withLock({ $0.scan }) { return scan }
+        return scanning.withLock {
+            let (cached, generation) = scanState.withLock { ($0.scan, $0.generation) }
+            if let cached { return cached }  // Scanned while this caller waited.
+            let scan = Self.scan(directory)
+            scanState.withLock { state in
+                state.count += 1
+                if state.generation == generation { state.scan = scan }
+            }
+            return scan
+        }
+    }
+
+    /// Scans run so far, for tests.
+    var scanCount: Int { scanState.withLock { $0.count } }
+
+    /// Forgets the listing, so the next request scans the folder again.
+    private func invalidateScan() {
+        scanState.withLock { state in
+            state.scan = nil
+            state.generation += 1
+        }
+    }
+
+    /// Another app or device changed the folder. Changes are gathered for
+    /// `changeDelay` into one rescan and one notification, rather than one per file.
+    func folderChanged() {
+        let first = scanState.withLock { state -> Bool in
+            defer { state.changePending = true }
+            return !state.changePending
+        }
+        guard first else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.changeDelay)
+            guard let self else { return }
+            self.scanState.withLock { state in
+                state.changePending = false
+                state.scan = nil
+                state.generation += 1
+            }
+            self.notify()
+        }
     }
 
     static func scan(_ directory: URL) -> Scan {
@@ -408,17 +459,38 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            throw LibraryError.saveFailed("\(displayName) can't be changed, so the edit can't be saved next to the photo. Copy the photos to a folder you can edit, such as On My iPhone or iCloud Drive.")
+            throw Self.saveError(error, folder: displayName)
         }
         if let companion = companionSidecar(for: asset), companion != sidecar {
             try? await coordinate(.writingIntent(with: companion, options: .forDeleting)) { try FileManager.default.removeItem(at: $0) }
         }
-        scanned.withLock {
-            $0?.edited.insert(relativePath(of: asset))
-            $0?.editDates[relativePath(of: asset)] = Date()
+        scanState.withLock {
+            $0.scan?.edited.insert(relativePath(of: asset))
+            $0.scan?.editDates[relativePath(of: asset)] = Date()
         }
         try? writePreview(Self.downsampled(rendered), for: asset, sidecar: data)
         crashGuard.clearPreviewCrash(for: asset.id)
+    }
+
+    /// What to tell someone whose edit couldn't be written next to the photo. Only a
+    /// folder that can't be written is the folder's fault; a full disk, say, isn't.
+    static func saveError(_ error: any Error, folder: String) -> LibraryError {
+        if isPermissionError(error) {
+            return .saveFailed("\(folder) can't be changed, so the edit can't be saved next to the photo. Copy the photos to a folder you can edit, such as On My iPhone or iCloud Drive.")
+        }
+        return .saveFailed("The edit couldn't be saved next to the photo in \(folder): \(error.localizedDescription)")
+    }
+
+    private static func isPermissionError(_ error: any Error) -> Bool {
+        let error = error as NSError
+        switch error.domain {
+        case NSCocoaErrorDomain where [NSFileWriteNoPermissionError, NSFileWriteVolumeReadOnlyError, NSFileReadNoPermissionError].contains(error.code):
+            return true
+        case NSPOSIXErrorDomain where [EACCES, EPERM, EROFS].contains(Int32(error.code)):
+            return true
+        default:
+            return (error.userInfo[NSUnderlyingErrorKey] as? NSError).map(isPermissionError) ?? false
+        }
     }
 
     /// The render as a preview no larger than `previewLongEdge`.
@@ -448,34 +520,51 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
         for old in (try? FileManager.default.contentsOfDirectory(atPath: previews.path)) ?? [] where old.hasPrefix(prefix) {
             try? FileManager.default.removeItem(at: previews.appending(path: old))
         }
-        scanned.withLock {
-            $0?.edited.remove(relativePath(of: asset))
-            $0?.editDates[relativePath(of: asset)] = nil
+        scanState.withLock {
+            $0.scan?.edited.remove(relativePath(of: asset))
+            $0.scan?.editDates[relativePath(of: asset)] = nil
         }
         crashGuard.clearPreviewCrash(for: asset.id)
         notify()
     }
 
     /// Copies files into the folder, never replacing one: a name that's taken gets a
-    /// number, as Finder does.
+    /// number, as Finder does. A RAW+JPEG pair keeps matching names.
     public func addPhoto(fileAt url: URL, rawAlternate: URL?) async throws {
-        for file in [url, rawAlternate].compactMap({ $0 }) {
-            let destination = Self.unusedName(for: file.lastPathComponent, in: directory)
+        let files = [url, rawAlternate].compactMap { $0 }
+        for (file, destination) in zip(files, Self.unusedNames(for: files.map(\.lastPathComponent), in: directory)) {
             try await coordinate(.writingIntent(with: destination, options: [])) { try FileManager.default.copyItem(at: file, to: $0) }
         }
-        scanned.withLock { $0 = nil }
+        invalidateScan()
         notify()
     }
 
     static func unusedName(for name: String, in directory: URL) -> URL {
-        var candidate = directory.appending(path: name)
-        let base = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
-        var number = 2
-        while FileManager.default.fileExists(atPath: candidate.path) {
-            candidate = directory.appending(path: ext.isEmpty ? "\(base) \(number)" : "\(base) \(number).\(ext)")
-            number += 1
+        unusedNames(for: [name], in: directory)[0]
+    }
+
+    /// Names for files copied in together, none of them taken. Files that go together
+    /// (a RAW+JPEG pair) get the same number, and a pair never takes a name another
+    /// photo in the folder goes by, or the scan would pair it with that photo instead.
+    static func unusedNames(for names: [String], in directory: URL) -> [URL] {
+        let photoNames: Set<String> = names.count < 2 ? [] : Set(
+            ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [])
+                .filter { UTType(filenameExtension: ($0 as NSString).pathExtension)?.conforms(to: .image) == true }
+                .map { ($0 as NSString).deletingPathExtension.lowercased() }
+        )
+        for number in 1... {
+            let candidates = names.map { name -> URL in
+                guard number > 1 else { return directory.appending(path: name) }
+                let base = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
+                return directory.appending(path: ext.isEmpty ? "\(base) \(number)" : "\(base) \(number).\(ext)")
+            }
+            let free = candidates.allSatisfy { candidate in
+                !FileManager.default.fileExists(atPath: candidate.path)
+                    && !photoNames.contains(candidate.deletingPathExtension().lastPathComponent.lowercased())
+            }
+            if free { return candidates }
         }
-        return candidate
+        fatalError("unreachable")
     }
 
     // MARK: Coordination and changes

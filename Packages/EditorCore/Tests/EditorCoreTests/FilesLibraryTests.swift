@@ -174,9 +174,10 @@ import Testing
         let library = try Self.library(directory)
         let asset = await library.assets(in: .recents)[0]
         let session = try await library.beginEditing(asset) { _ in }
-        await #expect(throws: LibraryError.self) {
+        let error = await #expect(throws: LibraryError.self) {
             try await library.save(session, recipe: Self.edit(0.7), rendered: try Self.jpeg(), format: .jpeg)
         }
+        #expect(error?.localizedDescription.contains("can't be changed") == true, "\(String(describing: error))")
         #expect(Self.contents(directory) == ["card.jpg"])
         guard case .none = await library.storedEdit(for: asset) else { Issue.record("expected no edit"); return }
     }
@@ -192,6 +193,64 @@ import Testing
         #expect(Self.contents(directory) == ["a.jpg"])
         guard case .none = await library.storedEdit(for: asset) else { Issue.record("expected no edit"); return }
         #expect(await library.assets(in: .recentlyEdited).count == 0)
+    }
+
+    /// Only a folder that can't be written is blamed on the folder. A full disk used
+    /// to tell people to move their photos somewhere else.
+    @Test func saveErrorsSayWhatWentWrong() {
+        for permission in [CocoaError(.fileWriteNoPermission) as any Error, CocoaError(.fileWriteVolumeReadOnly),
+                           POSIXError(.EROFS), NSError(domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError,
+                                                       userInfo: [NSUnderlyingErrorKey: POSIXError(.EACCES)])] {
+            let message = FilesLibrary.saveError(permission, folder: "SD card").localizedDescription
+            #expect(message.contains("SD card can't be changed"), "\(permission): \(message)")
+        }
+        let full = CocoaError(.fileWriteOutOfSpace)
+        let message = FilesLibrary.saveError(full, folder: "SD card").localizedDescription
+        #expect(!message.contains("can't be changed"), "\(message)")
+        #expect(message.contains(full.localizedDescription), "\(message)")
+    }
+
+    /// iCloud Drive reports each file it finishes downloading. A burst of reports is
+    /// one rescan and one notification, and readers during it don't each scan.
+    @Test func aBurstOfFolderChangesIsOneRescan() async throws {
+        let directory = try Self.folder()
+        try Self.jpeg().write(to: directory.appending(path: "a.jpg"))
+        let library = try Self.library(directory)
+        #expect(await library.assets(in: .recents).count == 1)
+        let notifications = Counter()
+        let listening = Task { for await _ in library.changes() { notifications.increment() } }
+        defer { listening.cancel() }
+        let scans = library.scanCount
+
+        try Self.jpeg().write(to: directory.appending(path: "b.jpg"))
+        for _ in 0..<50 { library.folderChanged() }
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<20 { group.addTask { _ = await library.assets(in: .recents) } }
+        }
+        try await Task.sleep(for: FilesLibrary.changeDelay * 3)
+        #expect(notifications.value == 1, "one notification per burst, got \(notifications.value)")
+        #expect(await library.assets(in: .recents).count == 2, "the change shows once gathered")
+        #expect(library.scanCount - scans == 1, "rescanned \(library.scanCount - scans) times")
+    }
+
+    /// A RAW+JPEG pair copied in keeps matching names. Numbered one file at a time,
+    /// the new RAW kept its name while the JPEG got a number, and the RAW paired with
+    /// the folder's other photo of that name.
+    @Test func importingAPairKeepsItsNamesTogether() async throws {
+        let directory = try Self.folder(), source = try Self.folder()
+        try Self.jpeg(0.1).write(to: directory.appending(path: "IMG_0001.JPG"))
+        for name in ["IMG_0001.JPG", "IMG_0001.ARW"] { try Self.jpeg(0.9).write(to: source.appending(path: name)) }
+        let library = try Self.library(directory)
+        try await library.addPhoto(fileAt: source.appending(path: "IMG_0001.JPG"), rawAlternate: source.appending(path: "IMG_0001.ARW"))
+        #expect(Self.contents(directory) == ["IMG_0001 2.ARW", "IMG_0001 2.JPG", "IMG_0001.JPG"])
+        let pair = library.scan().photos.first { $0.relativePath == "IMG_0001 2.ARW" }
+        #expect(pair?.companion == "IMG_0001 2.JPG")
+
+        // A lone RAW of a name only another photo uses is still a single copy.
+        let raw = try Self.folder()
+        try Self.jpeg().write(to: raw.appending(path: "DSC1.ARW"))
+        try await library.addPhoto(fileAt: raw.appending(path: "DSC1.ARW"), rawAlternate: nil)
+        #expect(Self.contents(directory).contains("DSC1.ARW"))
     }
 
     @Test func importingNeverReplacesAFile() async throws {

@@ -92,8 +92,14 @@ public actor RawDecoder {
     /// Where `lightedit-remote` sources come from, while editing another device's library.
     public static let remote = Mutex<(any RemoteDecoding)?>(nil)
 
-    public init(cache: DecodeCache) {
+    /// Decodes render one at a time: they share the GPU (overlapping them was
+    /// slower), and taking turns lets one that nobody waits for any more, such as a
+    /// Detail value the slider has already left, be dropped before it starts.
+    private let renderGate: RenderGate
+
+    public init(cache: DecodeCache, renderGate: RenderGate = RenderGate()) {
         self.cache = cache
+        self.renderGate = renderGate
     }
 
     /// A `CIRAWFilter` kept for reuse, with what it read from the file.
@@ -119,7 +125,13 @@ public actor RawDecoder {
     /// Only one is kept: after a full-size render it holds about 300 MB.
     private var open: OpenRAW?
 
-    private var inFlight: [DecodeCache.Key: Task<DecodedImage, any Error>] = [:]
+    /// A decode being rendered, and who's waiting for it.
+    private struct Running {
+        let token: UUID
+        let task: Task<DecodedImage, any Error>
+        var waiters: Set<UUID> = []
+    }
+    private var inFlight: [DecodeCache.Key: Running] = [:]
 
     /// Drops the kept filter and cached decodes in memory, e.g. on a memory warning.
     public func trimMemory() async {
@@ -185,22 +197,54 @@ public actor RawDecoder {
         }
         // The same decode asked for twice at once (the editor and its AI masks, say)
         // is done once.
-        if let running = inFlight[key] { return try await running.value }
+        if let running = joinable(key) { return try await join(key, running) }
         let (image, info) = try await lazyImage(source, rawStage: rawStage, longEdge: longEdge)
         try Task.checkCancellation()
-        if let running = inFlight[key] { return try await running.value }
+        if let running = joinable(key) { return try await join(key, running) }
         // Off the actor: a decode takes a second or more, and other photos' decodes
         // (and the editor's calls) shouldn't wait behind it.
         let box = UncheckedBox(image)
-        let cache = self.cache
+        let cache = self.cache, gate = renderGate, token = UUID()
         let task = Task.detached(priority: Task.currentPriority) {
-            let decoded = try Self.render(box.value, info: info)
-            await cache.insert(decoded, for: key)
-            return decoded
+            defer { Task { await self.finished(key, token: token) } }
+            return try await gate.run(priority: .now) {
+                let decoded = try Self.render(box.value, info: info)
+                await cache.insert(decoded, for: key)
+                return decoded
+            }
         }
-        inFlight[key] = task
-        defer { inFlight[key] = nil }
-        return try await task.value
+        let running = Running(token: token, task: task)
+        inFlight[key] = running
+        return try await join(key, running)
+    }
+
+    /// The decode under way for `key`, unless everyone waiting for it has gone.
+    private func joinable(_ key: DecodeCache.Key) -> Running? {
+        guard let running = inFlight[key], !running.task.isCancelled else { return nil }
+        return running
+    }
+
+    /// Waits for a decode under way. A caller that's cancelled stops counting as
+    /// waiting, and once nobody waits, the decode is cancelled: still in the queue,
+    /// it never renders (one already rendering finishes, into the cache).
+    private func join(_ key: DecodeCache.Key, _ running: Running) async throws -> DecodedImage {
+        let waiter = UUID(), token = running.token
+        inFlight[key]?.waiters.insert(waiter)
+        return try await withTaskCancellationHandler {
+            try await running.task.value
+        } onCancel: {
+            Task { await self.leave(key, token: token, waiter: waiter) }
+        }
+    }
+
+    private func leave(_ key: DecodeCache.Key, token: UUID, waiter: UUID) {
+        guard inFlight[key]?.token == token else { return }
+        inFlight[key]?.waiters.remove(waiter)
+        if inFlight[key]?.waiters.isEmpty == true { inFlight[key]?.task.cancel() }
+    }
+
+    private func finished(_ key: DecodeCache.Key, token: UUID) {
+        if inFlight[key]?.token == token { inFlight[key] = nil }
     }
 
     /// An unrendered Core Image graph for the source, used for exports and 100% views

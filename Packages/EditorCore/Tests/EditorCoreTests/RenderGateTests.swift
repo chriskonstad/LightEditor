@@ -32,4 +32,31 @@ import Testing
         for task in waiting { try await task.value }
         #expect(order.withLock { $0 } == ["bulk 1", "save now", "leave", "leave 2", "bulk 2", "bulk 3"])
     }
+
+    /// A render cancelled while it waits leaves the queue at once, and the ones
+    /// behind it still run in order. It used to wait for its turn just to give up.
+    @Test func aCancelledWaitLeavesTheQueueAtOnce() async throws {
+        let gate = RenderGate()
+        let order = Mutex<[String]>([])
+        let (release, open) = AsyncStream<Void>.makeStream()
+        let queuedCount = Mutex(0)
+        let first = Task { try await gate.run { for await _ in release { break }; order.withLock { $0.append("first") } } }
+        try await Task.sleep(for: .milliseconds(20))
+        func queue(_ name: String) async throws -> Task<Void, any Error> {
+            let before = queuedCount.withLock { $0 }
+            let task = Task { try await gate.run(queued: { queuedCount.withLock { $0 += 1 } }) { order.withLock { $0.append(name) } } }
+            for _ in 0..<200 where queuedCount.withLock({ $0 }) == before { try await Task.sleep(for: .milliseconds(2)) }
+            return task
+        }
+        let abandoned = try await queue("abandoned")
+        let next = try await queue("next")
+        abandoned.cancel()
+        let start = ContinuousClock.now
+        await #expect(throws: CancellationError.self) { try await abandoned.value }
+        #expect(ContinuousClock.now - start < .seconds(1), "it waited for its turn")
+        open.yield()
+        try await first.value
+        try await next.value
+        #expect(order.withLock { $0 } == ["first", "next"])
+    }
 }

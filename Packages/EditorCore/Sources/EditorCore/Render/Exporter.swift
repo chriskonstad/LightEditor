@@ -89,11 +89,13 @@ public enum RenderPriority: Sendable {
 public actor RenderGate {
     public static let fullSize = RenderGate()
 
+    public init() {}
+
     private var busy = false
-    private var waiting: [(priority: RenderPriority, resume: CheckedContinuation<Void, Never>)] = []
+    private var waiting: [(id: UUID, priority: RenderPriority, resume: CheckedContinuation<Void, any Error>)] = []
 
     /// Runs `work` once the renders ahead of it finish. `queued` is called first if
-    /// it has to wait.
+    /// it has to wait. Cancelled while it waits, it leaves the queue at once.
     public func run<T: Sendable>(
         priority: RenderPriority = .background,
         queued: @Sendable () -> Void = {},
@@ -101,18 +103,33 @@ public actor RenderGate {
     ) async throws -> T {
         if busy {
             queued()
-            await withCheckedContinuation { continuation in
-                let rank = Self.rank(priority)
-                let index = waiting.firstIndex { Self.rank($0.priority) > rank } ?? waiting.endIndex
-                waiting.insert((priority, continuation), at: index)
+            let id = UUID()
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                    // Cancelled before getting here, the handler below found nothing to remove.
+                    if Task.isCancelled { return continuation.resume(throwing: CancellationError()) }
+                    let rank = Self.rank(priority)
+                    let index = waiting.firstIndex { Self.rank($0.priority) > rank } ?? waiting.endIndex
+                    waiting.insert((id, priority, continuation), at: index)
+                }
+            } onCancel: {
+                Task { await self.leave(id) }
             }
         }
+        // The gate is this render's now: free, or handed over by the one before.
         busy = true
         defer {
             if waiting.isEmpty { busy = false } else { waiting.removeFirst().resume.resume() }
         }
         try Task.checkCancellation()
         return try await work()
+    }
+
+    /// A cancelled render leaves the queue without waiting for its turn. One already
+    /// handed the gate finds itself cancelled and passes it on.
+    private func leave(_ id: UUID) {
+        guard let index = waiting.firstIndex(where: { $0.id == id }) else { return }
+        waiting.remove(at: index).resume.resume(throwing: CancellationError())
     }
 
     private static func rank(_ priority: RenderPriority) -> Int {

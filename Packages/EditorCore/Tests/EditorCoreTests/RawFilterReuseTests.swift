@@ -93,3 +93,65 @@ import Testing
 
     struct UncheckedImage: @unchecked Sendable { let image: CIImage }
 }
+
+/// Decodes the editor stops waiting for, as when a Detail slider moves on to
+/// another value before the last one's decode has rendered.
+@Suite struct AbandonedDecodeTests {
+    private func photo() throws -> PhotoSource {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appending(path: "photo.jpg")
+        try #require(RenderContext.shared.jpegRepresentation(of: solid(0.4, 0.3, 0.2, size: 96), colorSpace: RenderContext.sRGB)).write(to: url)
+        return PhotoSource(url: url)
+    }
+
+    /// Holds `gate` until the returned closure is called.
+    private func hold(_ gate: RenderGate) async -> @Sendable () -> Void {
+        let (started, didStart) = AsyncStream<Void>.makeStream()
+        let (release, letGo) = AsyncStream<Void>.makeStream()
+        Task { try await gate.run { didStart.yield(); for await _ in release { break } } }
+        for await _ in started { break }
+        return { letGo.finish() }
+    }
+
+    /// A decode waiting its turn that nobody waits for any more ends at once and
+    /// never renders. It used to render anyway, beside or after the newer ones.
+    @Test func aDecodeNobodyWaitsForIsDropped() async throws {
+        let source = try photo()
+        let gate = RenderGate()
+        let decoder = RawDecoder(cache: DecodeCache(directory: nil), renderGate: gate)
+        let release = await hold(gate)
+        let stage = RawStageParams(decoderVersion: DecoderPin.none.version, noiseReduction: 10)
+        let abandoned = Task { try await decoder.decode(source, rawStage: stage, longEdge: 64) }
+        try await Task.sleep(for: .milliseconds(300))  // Queued behind the held gate.
+        abandoned.cancel()
+        let watchdog = Task { try await Task.sleep(for: .seconds(3)); release() }
+        let start = ContinuousClock.now
+        await #expect(throws: CancellationError.self) { _ = try await abandoned.value }
+        #expect(ContinuousClock.now - start < .seconds(2), "it waited for the render ahead of it")
+        release()
+        watchdog.cancel()
+        try await Task.sleep(for: .milliseconds(200))
+        let key = DecodeCache.Key(photoKey: source.key, rawStage: stage, longEdge: 64)
+        #expect(await decoder.cache.image(for: key) == nil, "it rendered anyway")
+    }
+
+    /// Two callers share one decode; one leaving doesn't cancel it for the other.
+    @Test func aSharedDecodeOutlivesOneCallerLeaving() async throws {
+        let source = try photo()
+        let gate = RenderGate()
+        let decoder = RawDecoder(cache: DecodeCache(directory: nil), renderGate: gate)
+        let release = await hold(gate)
+        let stage = RawStageParams(decoderVersion: DecoderPin.none.version, noiseReduction: 20)
+        let leaving = Task { try await decoder.decode(source, rawStage: stage, longEdge: 64) }
+        try await Task.sleep(for: .milliseconds(200))
+        let staying = Task { try await decoder.decode(source, rawStage: stage, longEdge: 64) }
+        try await Task.sleep(for: .milliseconds(200))
+        leaving.cancel()
+        try await Task.sleep(for: .milliseconds(100))
+        release()
+        let decoded = try await staying.value
+        #expect(decoded.size.width == 64)
+        _ = try? await leaving.value
+    }
+}

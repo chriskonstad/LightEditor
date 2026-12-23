@@ -182,20 +182,17 @@ public enum Exporter {
 
         progress(0.05)
         var options = options
-        var cropRect = NormalizedRect.full
-        if case .crop(let geometry)? = recipe[.crop] { cropRect = geometry.rect }
-        if let megapixels = options.maxMegapixels, megapixels > 0 {
-            let native = try await decoder.info(for: source).nativeSize
-            let cropped = CGSize(width: native.width * cropRect.width, height: native.height * cropRect.height)
-            let output = Finishing.outputSize(photo: cropped, recipe: recipe)
+        let capped = (options.maxMegapixels ?? 0) > 0
+        let native = capped || options.longEdge != nil ? try await decoder.info(for: source).nativeSize : nil
+        if let megapixels = options.maxMegapixels, megapixels > 0, let native {
+            let output = Finishing.outputSize(photo: croppedSize(recipe, native: native), recipe: recipe)
             if output.width * output.height > megapixels * 1_000_000 {
                 let edge = ExportSizing.longEdge(megapixels: megapixels, for: output)
                 options.longEdge = min(options.longEdge ?? edge, edge)
             }
         }
         // Decode enough pixels that the crop still fills the requested size.
-        let cropFraction = max(cropRect.width, cropRect.height, 0.05)
-        let decodeEdge = options.longEdge.map { Int((Double($0) / cropFraction).rounded(.up)) }
+        let decodeEdge = options.longEdge.map { edge in native.map { decodeLongEdge(forOutput: edge, recipe: recipe, native: $0) } ?? edge }
         let (base, info) = try await decoder.lazyImage(source, rawStage: recipe.rawStage, longEdge: decodeEdge)
         try Task.checkCancellation()
         progress(0.3)
@@ -240,6 +237,41 @@ public enum Exporter {
         guard let data else { throw DecodeError.renderFailed }
         progress(1)
         return data
+    }
+
+    /// The photo's frame before the crop, in pixels, for an original of `native`
+    /// pixels: after lens distortion, four-corner correction, keystone and stretch,
+    /// which the crop rect is normalized to. Only extents are computed.
+    static func uncroppedFrame(_ recipe: Recipe, native: CGSize) -> CGSize {
+        guard native.width >= 1, native.height >= 1 else { return native }
+        var uncropped = recipe
+        if case .crop(var geometry)? = recipe[.crop] {
+            geometry.rect = .full
+            uncropped.set(.crop, .crop(geometry), at: HLCStamp(millis: 0, node: "frame"))
+        }
+        let frame = GradeGraph.geometry(CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: native)), uncropped).extent.size
+        guard frame.width.isFinite, frame.height.isFinite, frame.width >= 1, frame.height >= 1 else { return native }
+        return frame
+    }
+
+    /// The cropped photo's size in pixels, before any border, for an original of `native` pixels.
+    static func croppedSize(_ recipe: Recipe, native: CGSize) -> CGSize {
+        let frame = uncroppedFrame(recipe, native: native)
+        guard case .crop(let geometry)? = recipe[.crop] else { return frame }
+        return CGSize(width: frame.width * geometry.rect.width, height: frame.height * geometry.rect.height)
+    }
+
+    /// The long edge to decode the original at so that the cropped photo's long edge
+    /// comes out at least `longEdge` pixels. The decode scales the whole original, so
+    /// what matters is the crop's long edge in pixels, not its fraction of each side:
+    /// a portrait crop of a landscape photo has its long edge along the photo's short side.
+    static func decodeLongEdge(forOutput longEdge: Int, recipe: Recipe, native: CGSize) -> Int {
+        let nativeLong = max(native.width, native.height)
+        let cropped = croppedSize(recipe, native: native)
+        // Never more than 20× the requested size, as for a sliver of a crop.
+        let croppedLong = max(cropped.width, cropped.height, nativeLong * 0.05)
+        guard nativeLong >= 1, croppedLong.isFinite else { return longEdge }
+        return Int((Double(longEdge) * nativeLong / croppedLong).rounded(.up))
     }
 
     /// The original's capture metadata for the rendered file: when it was taken, the

@@ -80,4 +80,56 @@ import Testing
         #expect(abs(croppedSize.width - 707) <= 2 && abs(croppedSize.height - 1414) <= 2)
         #expect(try await size(Recipe(), PhotosCopy(maxMegapixels: 10)) == CGSize(width: 2000, height: 2000), "never upscaled")
     }
+
+    /// A crop whose long edge runs along the photo's short side, such as a portrait
+    /// crop of a landscape photo, still comes out at the size asked for. The decode
+    /// used to be sized by the crop's largest fraction of a side, which made a 4:5
+    /// crop of a 3:2 photo come out at two thirds of the asked-for long edge.
+    @Test func portraitCropOfALandscapePhotoKeepsTheAskedForSize() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "wide.jpg")
+        let landscape = solid(0.5, 0.4, 0.3, size: 3000).cropped(to: CGRect(x: 0, y: 0, width: 3000, height: 2000))
+        try #require(RenderContext.shared.jpegRepresentation(of: landscape, colorSpace: RenderContext.sRGB)).write(to: url)
+        let decoder = RawDecoder(cache: DecodeCache(directory: nil))
+        func size(_ recipe: Recipe, _ options: ExportOptions) async throws -> CGSize {
+            let data = try await Exporter.render(source: PhotoSource(url: url), recipe: recipe, luts: nil, options: options, decoder: decoder)
+            return try #require(CIImage(data: data)).extent.size
+        }
+        // Half the width at full height: 1500 × 2000 pixels, portrait.
+        var portrait = Recipe()
+        portrait.set(.crop, .crop(CropGeometry(rect: NormalizedRect(x: 0.25, y: 0, width: 0.5, height: 1))), at: testClock.now())
+
+        let byEdge = try await size(portrait, ExportOptions(longEdge: 1000))
+        #expect(abs(byEdge.width - 750) <= 2 && abs(byEdge.height - 1000) <= 2, "got \(byEdge)")
+
+        // 1 MP of a 3:4 crop is 866 × 1155.
+        let byMegapixels = try await size(portrait, PhotosCopy(maxMegapixels: 1).exportOptions())
+        #expect(abs(byMegapixels.width - 866) <= 2 && abs(byMegapixels.height - 1155) <= 2, "got \(byMegapixels)")
+
+        // The same holds for a wide crop of a portrait-shaped frame, made by stretching.
+        var stretched = Recipe()
+        stretched.setScalar(.perspectiveStretchVertical, 100, at: testClock.now())  // 3000 × 4000
+        stretched.set(.crop, .crop(CropGeometry(rect: NormalizedRect(x: 0, y: 0.25, width: 1, height: 0.5))), at: testClock.now())
+        let wide = try await size(stretched, ExportOptions(longEdge: 1200))
+        #expect(abs(wide.width - 1200) <= 2 && abs(wide.height - 800) <= 2, "got \(wide)")
+    }
+
+    @Test func decodeEdgeFollowsTheCropsLongEdgeInPixels() {
+        let native = CGSize(width: 6000, height: 4000)
+        #expect(Exporter.decodeLongEdge(forOutput: 2000, recipe: Recipe(), native: native) == 2000)
+        // A 4:5 crop at full height: 3200 × 4000, its long edge along the photo's short side.
+        var portrait = Recipe()
+        portrait.set(.crop, .crop(CropGeometry(rect: NormalizedRect(x: 0, y: 0, width: 3200.0 / 6000, height: 1))), at: testClock.now())
+        #expect(Exporter.decodeLongEdge(forOutput: 2000, recipe: portrait, native: native) == 3000)
+        // A landscape crop of half of each side: 3000 × 2000.
+        var half = Recipe()
+        half.set(.crop, .crop(CropGeometry(rect: NormalizedRect(x: 0, y: 0, width: 0.5, height: 0.5))), at: testClock.now())
+        #expect(Exporter.decodeLongEdge(forOutput: 1500, recipe: half, native: native) == 3000)
+        // A sliver never asks for more than 20× the output.
+        var sliver = Recipe()
+        sliver.set(.crop, .crop(CropGeometry(rect: NormalizedRect(x: 0, y: 0, width: 0.01, height: 0.01))), at: testClock.now())
+        #expect(Exporter.decodeLongEdge(forOutput: 100, recipe: sliver, native: native) == 2000)
+    }
 }

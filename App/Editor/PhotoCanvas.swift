@@ -94,10 +94,13 @@ struct PhotoCanvas: View {
 
                 if model.isEditingMasks, model.phase == .ready {
                     MaskCanvasOverlay(model: model, viewSize: proxy.size)
+                        // "Before" shows the uncropped original, where the handles don't fit.
+                        .opacity(model.compare ? 0 : 1)
                 }
 
                 if model.isRetouching, model.phase == .ready {
                     RetouchCanvasOverlay(model: model, viewSize: proxy.size)
+                        .opacity(model.compare ? 0 : 1)
                 }
 
                 if model.picksTone {

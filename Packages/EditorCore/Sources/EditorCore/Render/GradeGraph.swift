@@ -74,11 +74,11 @@ extension LUTProvider {
 public struct GradeInputs: Sendable {
     public var defaults: PhotoDefaults
     public var luts: (any LUTProvider)?
-    /// Off while the crop tool is open, so the whole frame stays visible.
-    /// Also turns off the finishing stage, which frames the cropped photo.
+    /// Lens distortion, perspective, straighten and crop. Off to measure the original
+    /// frame. Also turns off the finishing stage, which frames the cropped photo.
     public var applyGeometry: Bool
-    /// The border, canvas and watermark (`Finishing`). Off for the histogram, which
-    /// describes the photo, not its frame.
+    /// The border, canvas and watermark (`Finishing`). Off while masking and retouching,
+    /// and for the histogram, which describes the photo, not its frame.
     public var applyFinishing = true
     public var showClipping: Bool
     /// Computed AI masks for this photo.
@@ -293,36 +293,9 @@ public enum GradeGraph {
     /// crop/rotate interface if desired; pre-1.0.9 edits (`quad.crop == true`) keep
     /// cropping to the quad. The result starts at the origin.
     public static func corners(_ image: CIImage, _ quad: PerspectiveQuad) -> CIImage {
-        guard quad.isValid else { return image }
-        let e = image.extent
-        func point(_ p: NormalizedPoint) -> CGPoint { CGPoint(x: e.minX + p.x * e.width, y: e.minY + (1 - p.y) * e.height) }
-        func isUsable(_ rect: CGRect) -> Bool {
-            !rect.isNull && !rect.isEmpty && !rect.isInfinite
-                && rect.minX.isFinite && rect.minY.isFinite && rect.width.isFinite && rect.height.isFinite
-        }
-        let params: [String: Any] = [
-            "inputTopLeft": CIVector(cgPoint: point(quad.topLeft)),
-            "inputTopRight": CIVector(cgPoint: point(quad.topRight)),
-            "inputBottomRight": CIVector(cgPoint: point(quad.bottomRight)),
-            "inputBottomLeft": CIVector(cgPoint: point(quad.bottomLeft)),
-            "inputCrop": quad.crop,
-        ]
-        let corrected = image.applyingFilter("CIPerspectiveCorrection", parameters: params)
-        var out = corrected.extent
-        if !quad.crop {
-            var croppedParams = params
-            croppedParams["inputCrop"] = true
-            let quadRect = image.applyingFilter("CIPerspectiveCorrection", parameters: croppedParams).extent
-            let maxW = e.width * 2.5
-            let maxH = e.height * 2.5
-            let center = isUsable(quadRect) ? CGPoint(x: quadRect.midX, y: quadRect.midY) : CGPoint(x: e.midX, y: e.midY)
-            let limit = CGRect(x: center.x - maxW / 2, y: center.y - maxH / 2, width: maxW, height: maxH)
-            out = isUsable(out) ? out.intersection(limit) : limit
-        }
-        guard isUsable(out), out.width >= 1, out.height >= 1 else { return image }
-        let width = out.width.rounded(.down), height = out.height.rounded(.down)
-        guard width >= 1, height >= 1 else { return image }
-        let target = CGRect(x: 0, y: 0, width: width, height: height)
+        guard let layout = cornersLayout(extent: image.extent, quad) else { return image }
+        let corrected = image.applyingFilter("CIPerspectiveCorrection", parameters: cornersParameters(quad, extent: image.extent, crop: quad.crop))
+        let out = layout.output, target = CGRect(origin: .zero, size: layout.size)
         var result = corrected.transformed(by: CGAffineTransform(translationX: -out.minX, y: -out.minY))
         if !quad.crop {
             // Opaque black behind the warped photo keeps downstream vignette, grain,
@@ -332,20 +305,56 @@ public enum GradeGraph {
         return result.cropped(to: target)
     }
 
+    private static func cornersParameters(_ quad: PerspectiveQuad, extent e: CGRect, crop: Bool) -> [String: Any] {
+        func point(_ p: NormalizedPoint) -> CIVector { CIVector(x: e.minX + p.x * e.width, y: e.minY + (1 - p.y) * e.height) }
+        return [
+            "inputTopLeft": point(quad.topLeft), "inputTopRight": point(quad.topRight),
+            "inputBottomRight": point(quad.bottomRight), "inputBottomLeft": point(quad.bottomLeft),
+            "inputCrop": crop,
+        ]
+    }
+
+    /// What four-corner correction does to a photo of `extent`, or nil when it leaves it
+    /// alone: the rectangle the quad becomes, the part of that plane that's kept, and the
+    /// size of the result. Only extents are computed.
+    static func cornersLayout(extent e: CGRect, _ quad: PerspectiveQuad) -> (quadRect: CGRect, output: CGRect, size: CGSize)? {
+        guard quad.isValid else { return nil }
+        func isUsable(_ rect: CGRect) -> Bool {
+            !rect.isNull && !rect.isEmpty && !rect.isInfinite
+                && rect.minX.isFinite && rect.minY.isFinite && rect.width.isFinite && rect.height.isFinite
+        }
+        let blank = CIImage(color: .black).cropped(to: e)
+        func correctedExtent(crop: Bool) -> CGRect {
+            blank.applyingFilter("CIPerspectiveCorrection", parameters: cornersParameters(quad, extent: e, crop: crop)).extent
+        }
+        let quadRect = correctedExtent(crop: true)
+        var out = quadRect
+        if !quad.crop {
+            out = correctedExtent(crop: false)
+            let maxW = e.width * 2.5, maxH = e.height * 2.5
+            let center = isUsable(quadRect) ? CGPoint(x: quadRect.midX, y: quadRect.midY) : CGPoint(x: e.midX, y: e.midY)
+            let limit = CGRect(x: center.x - maxW / 2, y: center.y - maxH / 2, width: maxW, height: maxH)
+            out = isUsable(out) ? out.intersection(limit) : limit
+        }
+        guard isUsable(out), out.width >= 1, out.height >= 1 else { return nil }
+        return (quadRect, out, CGSize(width: out.width.rounded(.down), height: out.height.rounded(.down)))
+    }
+
     /// Horizontal and vertical stretch (-1...1, scaling by 2^amount: 0.5×...2×)
     /// applied after perspective manipulation without cropping.
     public static func stretch(_ image: CIImage, horizontal: Double, vertical: Double) -> CIImage {
-        guard abs(horizontal) > 1e-6 || abs(vertical) > 1e-6 else { return image }
-        let e = image.extent
-        guard e.width.isFinite, e.height.isFinite, e.width >= 1, e.height >= 1 else { return image }
+        guard let layout = stretchLayout(extent: image.extent, horizontal: horizontal, vertical: vertical) else { return image }
+        return image.transformed(by: layout.transform).cropped(to: CGRect(origin: .zero, size: layout.size))
+    }
+
+    /// The stretch as a transform and the size it results in, or nil for none.
+    static func stretchLayout(extent e: CGRect, horizontal: Double, vertical: Double) -> (transform: CGAffineTransform, size: CGSize)? {
+        guard abs(horizontal) > 1e-6 || abs(vertical) > 1e-6,
+              e.width.isFinite, e.height.isFinite, e.width >= 1, e.height >= 1 else { return nil }
         let sx = pow(2, min(max(horizontal, -1), 1))
         let sy = pow(2, min(max(vertical, -1), 1))
-        let stretched = image
-            .transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
-            .transformed(by: CGAffineTransform(scaleX: sx, y: sy))
-        let width = max((e.width * sx).rounded(), 1)
-        let height = max((e.height * sy).rounded(), 1)
-        return stretched.cropped(to: CGRect(x: 0, y: 0, width: width, height: height))
+        let transform = CGAffineTransform(translationX: -e.minX, y: -e.minY).concatenating(CGAffineTransform(scaleX: sx, y: sy))
+        return (transform, CGSize(width: max((e.width * sx).rounded(), 1), height: max((e.height * sy).rounded(), 1)))
     }
 
     /// Keystone correction. Positive vertical widens the top (fixing verticals that
@@ -353,8 +362,19 @@ public enum GradeGraph {
     /// horizontal makes the right edge taller. Corners only ever move outward, so the
     /// original frame stays fully covered and is cropped back to its own extent.
     public static func perspective(_ image: CIImage, vertical: Double, horizontal: Double) -> CIImage {
-        guard abs(vertical) > 1e-6 || abs(horizontal) > 1e-6 else { return image }
-        let e = image.extent
+        guard let corners = keystoneCorners(extent: image.extent, vertical: vertical, horizontal: horizontal) else { return image }
+        return image.applyingFilter("CIPerspectiveTransform", parameters: [
+            "inputTopLeft": CIVector(cgPoint: corners[0]),
+            "inputTopRight": CIVector(cgPoint: corners[1]),
+            "inputBottomRight": CIVector(cgPoint: corners[2]),
+            "inputBottomLeft": CIVector(cgPoint: corners[3]),
+        ]).cropped(to: image.extent)
+    }
+
+    /// Where keystone correction moves the frame's corners, clockwise from the top left,
+    /// or nil for none.
+    static func keystoneCorners(extent e: CGRect, vertical: Double, horizontal: Double) -> [CGPoint]? {
+        guard abs(vertical) > 1e-6 || abs(horizontal) > 1e-6 else { return nil }
         let k = 0.3
         var topLeft = CGPoint(x: e.minX, y: e.maxY), topRight = CGPoint(x: e.maxX, y: e.maxY)
         var bottomLeft = CGPoint(x: e.minX, y: e.minY), bottomRight = CGPoint(x: e.maxX, y: e.minY)
@@ -370,12 +390,7 @@ public enum GradeGraph {
         } else {
             topLeft.y += dy; bottomLeft.y -= dy
         }
-        return image.applyingFilter("CIPerspectiveTransform", parameters: [
-            "inputTopLeft": CIVector(cgPoint: topLeft),
-            "inputTopRight": CIVector(cgPoint: topRight),
-            "inputBottomLeft": CIVector(cgPoint: bottomLeft),
-            "inputBottomRight": CIVector(cgPoint: bottomRight),
-        ]).cropped(to: e)
+        return [topLeft, topRight, bottomRight, bottomLeft]
     }
 
     /// Clarity (midtone local contrast), texture (fine detail) and dehaze. Blur
@@ -445,15 +460,20 @@ public enum GradeGraph {
         if abs(geometry.angle) > 1e-6 {
             output = output.transformed(by: straightenTransform(angle: geometry.angle, extent: extent))
         }
+        let cropRect = cropRect(geometry, extent: extent)
+        return output.cropped(to: cropRect)
+            .transformed(by: CGAffineTransform(translationX: -cropRect.minX, y: -cropRect.minY))
+    }
+
+    /// The crop in pixels of a frame of `extent`.
+    static func cropRect(_ geometry: CropGeometry, extent: CGRect) -> CGRect {
         let rect = geometry.rect
-        let cropRect = CGRect(
+        return CGRect(
             x: extent.minX + rect.x * extent.width,
             y: extent.minY + (1 - rect.y - rect.height) * extent.height,
             width: rect.width * extent.width,
             height: rect.height * extent.height
         ).integral.intersection(extent)
-        return output.cropped(to: cropRect)
-            .transformed(by: CGAffineTransform(translationX: -cropRect.minX, y: -cropRect.minY))
     }
 
     /// Rotation about the center, scaled so the rotated image covers the original frame.

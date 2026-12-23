@@ -409,6 +409,67 @@ final class FeatureTourTests: XCTestCase {
         shot("tone-picker-closed")
     }
 
+    /// Masks and Retouch on a cropped photo: crop and straighten first, then a gradient,
+    /// a brush and a retouch spot, all on the photo as cropped.
+    func testMaskingACroppedPhoto() throws {
+        let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: UITestConfig.libraryPath), to: library)
+        app = UITestConfig.makeApp()
+        app.launchArguments = [
+            "-FixtureLibrary", library.path, "-ResetState", "YES", "-ApplePersistenceIgnoreState", "YES",
+            "-OpenAsset", "DSC04921.ARW",
+        ]
+        app.launch()
+        XCTAssertTrue(waitUntilEnabled("editor.export", timeout: 120), "the editor never finished decoding")
+        pause(1)
+        func move(_ target: XCUIElement, by offset: CGVector) {
+            let grip = target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            grip.press(forDuration: 0.1, thenDragTo: grip.withOffset(offset), withVelocity: .slow, thenHoldForDuration: 0.3)
+            pause(0.5)
+        }
+        shot("whole-photo")
+        XCTAssertTrue(tapIfPresent("editor.crop"), "no crop tool")
+        pause(1)
+        let box = element("cropRect").frame
+        move(element("cropHandle.topLeft"), by: CGVector(dx: box.width * 0.4, dy: box.height * 0.1))
+        move(element("cropHandle.bottomRight"), by: CGVector(dx: -box.width * 0.04, dy: -box.height * 0.12))
+        let straighten = element("slider.straighten")
+        if straighten.exists, straighten.isHittable { drag(straighten, from: 0.5, to: 0.56) }
+        shot("cropped-to-the-cat")
+        XCTAssertTrue(tapIfPresent("crop.done"), "no Done button")
+
+        tab("Masks")
+        shot("masks-tab-keeps-the-crop")
+        XCTAssertTrue(tapIfPresent("mask.create.Radial gradient"), "couldn't create a radial mask")
+        pause(0.8)
+        shot("new-mask-in-the-middle-of-the-crop")
+        move(element("mask.handle.center"), by: CGVector(dx: 30, dy: -20))
+        move(element("mask.handle.rx"), by: CGVector(dx: 25, dy: 0))
+        shot("mask-moved-and-widened")
+        let exposure = element("mask.slider.light.exposure")
+        if reveal(exposure, label: "Exposure") {
+            drag(exposure, from: 0.5, to: 0.7)
+            shot("mask-brightened")
+        } else {
+            XCTFail("couldn't find the mask's exposure slider")
+        }
+
+        XCTAssertTrue(tapIfPresent("editor.retouch"), "no Retouch button")
+        pause(1)
+        shot("retouch-keeps-the-crop")
+        app.buttons["Clone"].firstMatch.tap()
+        let canvas = element("retouch.canvas")
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6))
+            .press(forDuration: 0.3, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.62)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        pause(1)
+        shot("clone-spot-and-source")
+        XCTAssertTrue(element("retouch.source").exists, "no source for the clone spot")
+        move(element("retouch.source"), by: CGVector(dx: 30, dy: 25))
+        shot("clone-source-moved")
+        XCTAssertTrue(tapIfPresent("retouch.done"), "no Done button")
+        shot("back-in-the-editor")
+    }
+
     // MARK: Helpers
 
     private func element(_ id: String) -> XCUIElement {

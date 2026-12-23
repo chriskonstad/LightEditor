@@ -303,6 +303,74 @@ final class EditorBehaviorTests: XCTestCase {
 
     // MARK: Helpers
 
+    /// Masks show the photo as cropped, and their handles follow: a mask made before the
+    /// crop sits where it covers the photo, a new one starts in the middle of the crop,
+    /// and a dragged handle stays under the finger.
+    func testMasksFollowTheCrop() throws {
+        let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: UITestConfig.libraryPath), to: library)
+        app = UITestConfig.makeApp()
+        app.launchArguments = [
+            "-FixtureLibrary", library.path, "-ResetState", "YES", "-ApplePersistenceIgnoreState", "YES",
+            "-OpenAsset", "DSC04921.ARW", "-EditorTab", "masks",
+        ]
+        app.launch()
+        XCTAssertTrue(waitUntilEnabled("editor.export", timeout: 120) || waitUntilEnabled("toolbar.export", timeout: 5), "the editor never finished decoding")
+        let create = element("mask.create.Radial gradient")
+        XCTAssertTrue(reveal(create, label: "Radial gradient"), "no radial mask button")
+        create.tap()
+        let center = element("mask.handle.center"), canvas = element("photoCanvas")
+        XCTAssertTrue(center.waitForExistence(timeout: 5), "no handles for the new mask")
+        XCTAssertEqual(center.frame.midX, canvas.frame.midX, accuracy: 2)
+
+        // Crop off the left third or so. The mask's center is then left of the frame's.
+        let crop = element("editor.crop").exists ? element("editor.crop") : app.buttons["Crop"].firstMatch
+        crop.tap()
+        let corner = element("cropHandle.topLeft")
+        XCTAssertTrue(corner.waitForExistence(timeout: 5), "no crop handles")
+        let width = element("cropHandle.topRight").frame.midX - corner.frame.midX
+        let left = corner.frame.midX
+        let grip = point(on: corner, 0.5, 0.5)
+        grip.press(forDuration: 0.1, thenDragTo: grip.withOffset(CGVector(dx: width * 0.35, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        pause(0.5)
+        XCTAssertEqual(corner.frame.midX - left, width * 0.35, accuracy: 4, "the crop didn't change")
+        element("crop.done").tap()
+        XCTAssertTrue(center.waitForExistence(timeout: 5), "leaving Crop didn't go back to Masks")
+        pause(0.5)
+        XCTAssertLessThan(center.frame.midX, canvas.frame.midX - 20, "the mask shows on the uncropped photo")
+
+        // Masks belong to the photo, not the crop: uncropping puts it back where it was,
+        // and cropping again (by undoing the reset) brings back the same place in the crop.
+        let inCrop = center.frame.midX
+        crop.tap()
+        XCTAssertTrue(element("crop.reset").waitForExistence(timeout: 5), "no Reset in Crop")
+        element("crop.reset").tap()
+        pause(0.5)
+        element("crop.done").tap()
+        XCTAssertTrue(center.waitForExistence(timeout: 5))
+        pause(0.5)
+        XCTAssertEqual(center.frame.midX, canvas.frame.midX, accuracy: 2, "uncropping moved the mask")
+        (element("editor.undo").exists ? element("editor.undo") : element("toolbar.undo")).tap()
+        pause(1)
+        XCTAssertEqual(center.frame.midX, inCrop, accuracy: 2, "cropping again moved the mask")
+
+        let before = center.frame
+        let handle = point(on: center, 0.5, 0.5)
+        handle.press(forDuration: 0.1, thenDragTo: handle.withOffset(CGVector(dx: 60, dy: 20)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        pause(0.5)
+        XCTAssertEqual(center.frame.midX - before.midX, 60, accuracy: 3, "the handle didn't stay under the finger")
+        XCTAssertEqual(center.frame.midY - before.midY, 20, accuracy: 3, "the handle didn't stay under the finger")
+
+        // A new mask starts in the middle of the crop, not of the original.
+        let new = element("mask.new")
+        XCTAssertTrue(reveal(new, label: "New"), "no New button")
+        new.tap()
+        app.buttons["Radial gradient"].firstMatch.tap()
+        pause(1)
+        XCTAssertEqual(center.frame.midX, canvas.frame.midX, accuracy: 3)
+        XCTAssertEqual(center.frame.midY, canvas.frame.midY, accuracy: 3)
+    }
+
     private func point(on element: XCUIElement, _ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
         element.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
     }

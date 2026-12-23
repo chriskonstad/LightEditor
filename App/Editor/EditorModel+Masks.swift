@@ -35,8 +35,10 @@ extension EditorModel {
 
     // MARK: Layers
 
-    /// Creates a mask from one shape and selects it.
+    /// Creates a mask from one shape and selects it. Gradients are placed in the frame
+    /// shown, so a new one is in view however the photo is cropped.
     func addMask(_ shape: MaskShape) {
+        let shape = frameMap.placing(shape)
         let wasEmpty = masks.isEmpty
         let name = uniqueName(shape.displayName)
         let component = MaskComponent(shape: shape)
@@ -52,6 +54,7 @@ extension EditorModel {
 
     func addComponent(_ shape: MaskShape, operation: MaskComponent.Operation) {
         guard var layer = selectedMask else { return addMask(shape) }
+        let shape = frameMap.placing(shape)
         let component = MaskComponent(operation: operation, shape: shape)
         layer.components.append(component)
         updateRecipe("\(operation.displayName) \(shape.displayName)") { recipe, stamp in recipe.setMask(layer, at: stamp) }
@@ -176,10 +179,11 @@ extension EditorModel {
 
     // MARK: Painting and tapping (normalized points on the original image)
 
-    /// `zoomFactor` is how much bigger the photo is on screen than at Fit: the brush
-    /// keeps its size on screen, so zooming in paints finer detail.
+    /// `zoomFactor` is how long the original's long edge is on screen, relative to the
+    /// shown photo's at Fit: the brush keeps its size on screen, so zooming in or
+    /// cropping paints finer detail.
     func beginStroke(at point: NormalizedPoint, zoomFactor: CGFloat = 1) {
-        paintingStroke = BrushStroke(points: [point], radius: brushSize / max(zoomFactor, 1), feather: brushFeather, flow: brushFlow, erase: brushErase)
+        paintingStroke = BrushStroke(points: [point], radius: brushSize / max(zoomFactor, 0.05), feather: brushFeather, flow: brushFlow, erase: brushErase)
         applyPaintingStroke()
     }
 

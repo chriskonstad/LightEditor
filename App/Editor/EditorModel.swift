@@ -99,8 +99,8 @@ final class EditorModel: Identifiable {
     /// Where the before/after divider sits, as a fraction of the view's width,
     /// so it stays put while the photo zooms and pans under it.
     var splitPosition = 0.5 { didSet { if renderer.split != nil { renderer.split = splitPosition } } }
-    /// Split is off while cropping, masking or retouching, which show the uncropped frame.
-    var showsSplit: Bool { splitView && !compare && !isCropping && !showsOriginalFrame }
+    /// Split is off while cropping, masking or retouching, whose handles its divider would cover.
+    var showsSplit: Bool { splitView && !compare && !isCropping && !paintsOnPhoto }
     /// Parameters temporarily hidden while their control is pressed and held.
     private(set) var hiddenKeys: Set<ParamKey> = [] { didSet { render() } }
     /// "Without Exposure", shown on the photo while a control is held.
@@ -170,7 +170,7 @@ final class EditorModel: Identifiable {
 
     // Retouch
     /// Retouch starts at Fit; pinch with two fingers to zoom in while painting.
-    var isRetouching = false { didSet { if isRetouching { fullScreen = false; isPickingTone = false }; if isRetouching != oldValue { keepZoomIfSameFrame() }; render() } }
+    var isRetouching = false { didSet { if isRetouching { fullScreen = false; isPickingTone = false }; if isRetouching != oldValue { fitIfBordered() }; render() } }
     var retouchKind: RetouchSpot.Kind = Inpainter.shared.isAvailable ? .remove : .heal
     var retouchBrushSize = 0.03
     /// The engine new Remove spots use: the last one picked, else LaMa + diffusion when this
@@ -191,10 +191,12 @@ final class EditorModel: Identifiable {
     var inpainting: Set<UUID> = []
     var inpaintFailures: [UUID: String] = [:]
     var inpaintStore: InpaintStore? { session.map { InpaintStore.store(for: recipe.analysisKey(for: $0.original.key)) } }
-    /// Masks are drawn on the uncropped original, so mask editing shows the whole frame.
     var isEditingMasks: Bool { tab == .masks && !isCropping && !isRetouching }
-    /// Masks and retouch work on the uncropped original.
-    var showsOriginalFrame: Bool { isEditingMasks || isRetouching }
+    /// Masks and retouch show the photo as cropped, but without its border. They're
+    /// stored on the uncropped original; `frameMap` goes between the two.
+    var paintsOnPhoto: Bool { isEditingMasks || isRetouching }
+    /// Where the original's points are in the frame shown, border aside.
+    private(set) var frameMap = FrameMap.identity(size: CGSize(width: 1, height: 1))
     var isCropping = false {
         didSet {
             if isCropping { fullScreen = false; isPickingTone = false }
@@ -220,14 +222,19 @@ final class EditorModel: Identifiable {
         didSet {
             if tab != .light { isPickingTone = false }
             guard (oldValue == .masks) != (tab == .masks) else { return }
-            keepZoomIfSameFrame()
+            fitIfBordered()
             render()
         }
     }
 
-    /// Masks, retouch and crop show the uncropped photo. Without a crop, straighten
-    /// or perspective that's the same frame, so the zoom carries over between them
-    /// and the other tabs; otherwise it goes back to Fit.
+    /// Masks and retouch show the photo without its border. Without one that's the same
+    /// frame as in the other tabs, so the zoom carries over; otherwise it goes back to Fit.
+    private func fitIfBordered() {
+        if Finishing.hasFrame(recipe), case .actual = zoom { zoom = .fit }
+    }
+
+    /// Crop shows the uncropped photo. Without a crop, straighten or perspective that's
+    /// the same frame, so the zoom carries over; otherwise it goes back to Fit.
     private func keepZoomIfSameFrame() {
         if hasFrameGeometry, case .actual = zoom { zoom = .fit }
     }
@@ -707,6 +714,22 @@ final class EditorModel: Identifiable {
         return max(size.width, size.height) * scale
     }
 
+    /// The photo in a view of `viewSize`, for tools that draw on it (masks, retouch).
+    func photoProjection(in viewSize: CGSize) -> PhotoProjection {
+        PhotoProjection(map: frameMap, frame: photoFrame(in: viewSize))
+    }
+
+    /// Keeps a tool's handle in reach: at Fit, one that's outside the view (its mask or
+    /// spot was partly cropped away) waits at the view's edge. Zoomed in, zooming out
+    /// brings it back instead.
+    func reachable(_ point: CGPoint, in viewSize: CGSize) -> CGPoint {
+        guard case .fit = zoom else { return point }
+        let margin = Theme.minTouch / 2
+        guard viewSize.width > margin * 2, viewSize.height > margin * 2 else { return point }
+        guard !CGRect(origin: .zero, size: viewSize).contains(point) else { return point }
+        return CGPoint(x: min(max(point.x, margin), viewSize.width - margin), y: min(max(point.y, margin), viewSize.height - margin))
+    }
+
     // MARK: Zoom
 
     /// The original's long edge in pixels.
@@ -799,14 +822,18 @@ final class EditorModel: Identifiable {
             return
         }
         var inputs = GradeInputs(
-            defaults: defaults, luts: app.lutStore, applyGeometry: !showsOriginalFrame, showClipping: showClipping,
+            defaults: defaults, luts: app.lutStore, showClipping: showClipping,
             aiMasks: aiStore, maskOverlay: isEditingMasks ? maskOverlay.overlayMask(selected: selectedMaskID) : nil
         )
+        inputs.applyFinishing = !paintsOnPhoto
         inputs.hslSelection = hslSelection
         inputs.inpaints = inpaintStore
         inputs.presenceGuide = presenceGuide(forSourceLongEdge: sourceLongEdge, decoded)
         tonePickSource = (source, inputs)
+        let displayRecipe = self.displayRecipe
         let image = GradeGraph.apply(displayRecipe, to: source, inputs: inputs)
+        let map = FrameMap(displayRecipe, size: source.extent.size)
+        if frameMap != map { frameMap = map }
         var geometry: CIImage?
         if showsSplit || tileCache != nil {
             // Crop, perspective and border only: the before side of split view, and
@@ -816,7 +843,9 @@ final class EditorModel: Identifiable {
             for key in [ParamKey.crop, .perspectiveCorners, .perspectiveVertical, .perspectiveHorizontal, .perspectiveStretchHorizontal, .perspectiveStretchVertical] + LensCorrection.geometryKeys + Finishing.frameKeys {
                 if let value = displayRecipe[key] { geometryOnly.set(key, value, at: stamp) }
             }
-            geometry = GradeGraph.apply(geometryOnly, to: source, inputs: GradeInputs(defaults: defaults, applyGeometry: !showsOriginalFrame))
+            var geometryInputs = GradeInputs(defaults: defaults)
+            geometryInputs.applyFinishing = !paintsOnPhoto
+            geometry = GradeGraph.apply(geometryOnly, to: source, inputs: geometryInputs)
         }
         if showsSplit {
             // Before on the left of the divider, after on the right, same geometry.
@@ -1104,7 +1133,7 @@ final class EditorModel: Identifiable {
     /// histogram is 256 px wide, so grading more pixels only costs time.
     private func histogramImage() -> CIImage? {
         guard let small = proxies.first ?? base else { return nil }
-        var inputs = GradeInputs(defaults: defaults, luts: app.lutStore, applyGeometry: !showsOriginalFrame, aiMasks: aiStore)
+        var inputs = GradeInputs(defaults: defaults, luts: app.lutStore, aiMasks: aiStore)
         inputs.inpaints = inpaintStore
         inputs.applyFinishing = false  // The photo's tones, not its border's.
         return GradeGraph.apply(displayRecipe, to: small.image, inputs: inputs)

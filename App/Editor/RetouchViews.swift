@@ -192,31 +192,32 @@ struct RetouchTools: View {
 struct RetouchCanvasOverlay: View {
     let model: EditorModel
     let viewSize: CGSize
+    /// Where the source's center was, on the original, when its drag began.
     @State private var sourceDragStart: NormalizedPoint?
     @State private var brushCursor: CGPoint?
     @State private var paintStart: CGPoint?
     @State private var zoomStart: (rect: CGRect, scale: Double, center: CGPoint)?
     @Environment(\.displayScale) private var displayScale
 
-    /// The photo on screen, following zoom and pan.
-    private var frame: CGRect { model.photoFrame(in: viewSize) }
+    /// The photo on screen, following zoom and pan. Spots are stored on the original,
+    /// while the canvas shows it cropped and straightened.
+    private var photo: PhotoProjection { model.photoProjection(in: viewSize) }
 
-    private var longEdge: CGFloat { max(frame.width, frame.height) }
-
-    /// How much bigger than Fit the photo is on screen.
-    private var zoomFactor: CGFloat { longEdge / max(model.fitLongEdge(in: viewSize), 1) }
-
-    private func normalized(_ point: CGPoint) -> NormalizedPoint {
-        NormalizedPoint(x: min(max((point.x - frame.minX) / frame.width, 0), 1), y: min(max((point.y - frame.minY) / frame.height, 0), 1))
+    /// The oval around a spot, or around its source with an offset.
+    private func outline(_ spot: RetouchSpot, offset: NormalizedPoint = NormalizedPoint(x: 0, y: 0)) -> Path {
+        let bounds = spot.bounds, center = Self.center(of: spot)
+        return Path(photo.ellipse(center: NormalizedPoint(x: center.x + offset.x, y: center.y + offset.y),
+                                  radiusX: bounds.width / 2, radiusY: bounds.height / 2))
     }
 
-    private func viewPoint(_ point: NormalizedPoint) -> CGPoint {
-        CGPoint(x: frame.minX + point.x * frame.width, y: frame.minY + point.y * frame.height)
+    private static func center(of spot: RetouchSpot) -> NormalizedPoint {
+        let bounds = spot.bounds
+        return NormalizedPoint(x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2)
     }
 
-    private func viewRect(_ rect: NormalizedRect, offset: NormalizedPoint = NormalizedPoint(x: 0, y: 0)) -> CGRect {
-        CGRect(x: frame.minX + (rect.x + offset.x) * frame.width, y: frame.minY + (rect.y + offset.y) * frame.height,
-               width: rect.width * frame.width, height: rect.height * frame.height)
+    private func beginStroke(at point: CGPoint) {
+        let start = photo.touched(point)
+        model.beginRetouchStroke(at: start, zoomFactor: photo.originalLongEdge(at: start) / max(model.fitLongEdge(in: viewSize), 1))
     }
 
     var body: some View {
@@ -228,14 +229,11 @@ struct RetouchCanvasOverlay: View {
             if model.showSpots {
                 ForEach(model.retouches) { spot in
                     let selected = spot.id == model.selectedSpotID
-                    Ellipse()
+                    outline(spot)
                         .stroke(selected ? Theme.accent : .white.opacity(0.7), lineWidth: selected ? 2 : 1)
-                        .frame(width: viewRect(spot.bounds).width, height: viewRect(spot.bounds).height)
-                        .position(x: viewRect(spot.bounds).midX, y: viewRect(spot.bounds).midY)
                         .overlay {
-                            if model.inpainting.contains(spot.id) {
-                                ProgressView().controlSize(.small)
-                                    .position(x: viewRect(spot.bounds).midX, y: viewRect(spot.bounds).midY)
+                            if model.inpainting.contains(spot.id), let center = photo.viewPoint(Self.center(of: spot)) {
+                                ProgressView().controlSize(.small).position(center)
                             }
                         }
                         .allowsHitTesting(false)
@@ -246,13 +244,10 @@ struct RetouchCanvasOverlay: View {
                 sourceHandle(spot: spot, offset: offset)
             }
 
-            if let stroke = model.paintingStroke {
-                Path { path in
-                    let points = stroke.points.map(viewPoint)
-                    path.addLines(points)
-                }
-                .stroke(.white.opacity(0.45), style: StrokeStyle(lineWidth: stroke.radius * 2 * longEdge, lineCap: .round, lineJoin: .round))
-                .allowsHitTesting(false)
+            if let stroke = model.paintingStroke, let start = stroke.points.first {
+                Path(photo.path(stroke.points))
+                    .stroke(.white.opacity(0.45), style: StrokeStyle(lineWidth: stroke.radius * 2 * photo.originalLongEdge(at: start), lineCap: .round, lineJoin: .round))
+                    .allowsHitTesting(false)
             }
             if let brushCursor {
                 Circle()
@@ -276,11 +271,11 @@ struct RetouchCanvasOverlay: View {
             paintBegan: { point in
                 paintStart = point
                 brushCursor = point
-                model.beginRetouchStroke(at: normalized(point), zoomFactor: zoomFactor)
+                beginStroke(at: point)
             },
             paintMoved: { point in
                 brushCursor = point
-                model.extendRetouchStroke(to: normalized(point))
+                model.extendRetouchStroke(to: photo.touched(point))
             },
             paintEnded: { point in
                 brushCursor = nil
@@ -295,7 +290,7 @@ struct RetouchCanvasOverlay: View {
             tapped: { point in
                 // Tap a spot to select it; elsewhere, a tap paints a dot.
                 if !selectSpot(at: point) {
-                    model.beginRetouchStroke(at: normalized(point), zoomFactor: zoomFactor)
+                    beginStroke(at: point)
                     model.endRetouchStroke()
                 }
             },
@@ -313,7 +308,7 @@ struct RetouchCanvasOverlay: View {
 
     /// Selects the topmost spot under `point`, if any.
     private func selectSpot(at point: CGPoint) -> Bool {
-        let tapped = normalized(point)
+        let tapped = photo.touched(point)
         guard let hit = model.retouches.last(where: { spot in
             let b = spot.bounds
             return tapped.x >= b.x && tapped.x <= b.x + b.width && tapped.y >= b.y && tapped.y <= b.y + b.height
@@ -329,8 +324,8 @@ struct RetouchCanvasOverlay: View {
         DragGesture(minimumDistance: 0)
             .onChanged { drag in
                 brushCursor = drag.location
-                if model.paintingStroke == nil { model.beginRetouchStroke(at: normalized(drag.startLocation), zoomFactor: zoomFactor) }
-                model.extendRetouchStroke(to: normalized(drag.location))
+                if model.paintingStroke == nil { beginStroke(at: drag.startLocation) }
+                model.extendRetouchStroke(to: photo.touched(drag.location))
             }
             .onEnded { drag in
                 brushCursor = nil
@@ -356,38 +351,59 @@ struct RetouchCanvasOverlay: View {
     }
     #endif
 
-    /// The dashed source circle with a line to the spot; drag to move the source.
+    /// The dashed source circle with a line to the spot; drag to move the source. A
+    /// source on a part that was cropped away waits at the view's edge.
+    @ViewBuilder
     private func sourceHandle(spot: RetouchSpot, offset: NormalizedPoint) -> some View {
-        let target = viewRect(spot.bounds)
-        let source = viewRect(spot.bounds, offset: offset)
-        return ZStack {
-            Path { path in
-                path.move(to: CGPoint(x: target.midX, y: target.midY))
-                path.addLine(to: CGPoint(x: source.midX, y: source.midY))
+        let center = Self.center(of: spot)
+        let sourceCenter = NormalizedPoint(x: center.x + offset.x, y: center.y + offset.y)
+        if let target = photo.viewPoint(center), let place = photo.viewPoint(sourceCenter) {
+            let reached = model.reachable(place, in: viewSize)
+            let shape = sourceShape(spot, offset: offset, center: place).offsetBy(dx: reached.x - place.x, dy: reached.y - place.y)
+            ZStack {
+                Path { path in
+                    path.move(to: target)
+                    path.addLine(to: reached)
+                }
+                .stroke(.white.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                .allowsHitTesting(false)
+                sourceCircle(spot: spot, offset: offset, center: sourceCenter, shape: shape)
             }
-            .stroke(.white.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-            .allowsHitTesting(false)
-            Ellipse()
-                .strokeBorder(.white, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-                .background(Ellipse().fill(.white.opacity(0.08)))
-                .frame(width: max(source.width, Theme.minTouch), height: max(source.height, Theme.minTouch))
-                .contentShape(Ellipse())
-                .position(x: source.midX, y: source.midY)
-                .highPriorityGesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { drag in
-                            let start = sourceDragStart ?? offset
-                            if sourceDragStart == nil { sourceDragStart = offset }
-                            let moved = NormalizedPoint(x: start.x + drag.translation.width / frame.width, y: start.y + drag.translation.height / frame.height)
-                            model.moveSpotSource(spot.id, to: moved, commit: false)
-                        }
-                        .onEnded { _ in
-                            sourceDragStart = nil
-                            if let offset = model.selectedSpot?.sourceOffset { model.moveSpotSource(spot.id, to: offset, commit: true) }
-                        }
-                )
-                .accessibilityLabel("Source area")
-                .accessibilityIdentifier("retouch.source")
         }
+    }
+
+    /// The source's outline, or a circle big enough to touch when it's small.
+    private func sourceShape(_ spot: RetouchSpot, offset: NormalizedPoint, center: CGPoint) -> Path {
+        let outline = outline(spot, offset: offset), box = outline.boundingRect
+        guard box.width < Theme.minTouch || box.height < Theme.minTouch else { return outline }
+        let width = max(box.width, Theme.minTouch), height = max(box.height, Theme.minTouch)
+        return Path(ellipseIn: CGRect(x: center.x - width / 2, y: center.y - height / 2, width: width, height: height))
+    }
+
+    private func sourceCircle(spot: RetouchSpot, offset: NormalizedPoint, center: NormalizedPoint, shape: Path) -> some View {
+        let box = shape.boundingRect
+        let local = shape.offsetBy(dx: -box.minX, dy: -box.minY)
+        return local
+            .stroke(.white, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+            .background(local.fill(.white.opacity(0.08)))
+            .frame(width: box.width, height: box.height)
+            .contentShape(local)
+            .position(x: box.midX, y: box.midY)
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        let start = sourceDragStart ?? center
+                        if sourceDragStart == nil { sourceDragStart = center }
+                        guard let to = photo.moved(start, by: drag.translation) else { return }
+                        let target = Self.center(of: spot)
+                        model.moveSpotSource(spot.id, to: NormalizedPoint(x: to.x - target.x, y: to.y - target.y), commit: false)
+                    }
+                    .onEnded { _ in
+                        sourceDragStart = nil
+                        if let offset = model.selectedSpot?.sourceOffset { model.moveSpotSource(spot.id, to: offset, commit: true) }
+                    }
+            )
+            .accessibilityLabel("Source area")
+            .accessibilityIdentifier("retouch.source")
     }
 }

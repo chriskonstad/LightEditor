@@ -12,10 +12,11 @@ extension EditorModel {
     }
 
     /// Paints the in-progress retouch stroke (kept out of the recipe until release).
-    /// `zoomFactor` is how much bigger the photo is on screen than at Fit: the
-    /// brush keeps its size on screen, so zooming in paints finer.
+    /// `zoomFactor` is how long the original's long edge is on screen, relative to the
+    /// shown photo's at Fit: the brush keeps its size on screen, so zooming in or
+    /// cropping paints finer.
     func beginRetouchStroke(at point: NormalizedPoint, zoomFactor: CGFloat = 1) {
-        paintingStroke = BrushStroke(points: [point], radius: retouchBrushSize / max(zoomFactor, 1), feather: 0.35)
+        paintingStroke = BrushStroke(points: [point], radius: retouchBrushSize / max(zoomFactor, 0.05), feather: 0.35)
     }
 
     /// Drops a stroke in progress, e.g. when a second finger starts a pinch.

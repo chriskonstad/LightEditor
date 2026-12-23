@@ -64,7 +64,7 @@ Every editing slider and color wheel behaves the same way:
 - **Double-tap** toggles Fit and 100%, except where taps are a tool's (Retouch, and the brush, object and color masks).
 - **One finger** pans when zoomed in, wherever no tool takes it: in Crop it moves the crop box, and in Retouch and the mask brush it paints.
 - On the Mac, a trackpad pinch zooms and two-finger scrolling (or a scroll wheel) pans.
-- The zoom carries over between tabs and modes. Masks, Retouch and Crop show the uncropped photo, so when a crop, straighten or perspective makes that a different frame, the zoom goes back to Fit on the way in or out.
+- The zoom carries over between tabs and modes. Crop shows the uncropped photo, so when a crop, straighten or perspective makes that a different frame, the zoom goes back to Fit on the way in or out; Masks and Retouch leave out the border, so with one it does the same there.
 - Past what the 2560 px preview can show, the canvas renders the full-size RAW (only the visible area).
 - The iPad/Mac view bar has Fit and 100% plus the current percentage.
 
@@ -111,7 +111,7 @@ From top to bottom:
          - Color: a picked-color swatch plus Range.
        - A "Show overlay" toggle, Amount, and the local sliders: Temperature, Tint, Exposure, Contrast, Highlights, Shadows, Whites, Blacks, Clarity, Texture, Dehaze, Saturation, Vibrance.
        - The overlay hides itself while you adjust, as in Lightroom. It shows while the selection is made or refined, and the first change to Amount or a local slider hides it so the effect is visible; the toggle turns off to match. It comes back when you go back to the selection: a brush stroke or tap, moving a gradient, a part or brush setting, adding, deleting, inverting or combining a part, or picking a mask or part. Turning the toggle on by hand keeps the overlay on while you adjust, until you refine the selection again; turning it off keeps it off until you turn it back on. This is view state, not part of the recipe.
-     - On the photo, which shows uncropped while this tab is open. It zooms and pans as in the other tabs, for detailed masks and to judge local adjustments up close; the zoom carries over between tabs unless a crop or perspective changes the frame:
+     - On the photo, which stays cropped, straightened and corrected as in the other tabs. Masks are stored on the original, so changing the crop later leaves them on the same part of the photo. A new gradient starts in the middle of the crop. At Fit, a handle that the crop leaves outside the view waits at its edge, so it can be dragged back in. The photo zooms and pans as in the other tabs, for detailed masks and to judge local adjustments up close:
        - Linear gradient: lines at the start (solid), middle (dashed) and end (dotted), with handles to move either end or both. Drag the photo away from the handles to pan; pinch or double-tap to zoom.
        - Radial gradient: the ellipse and its feather ring, with center and edge handles. Panning and zooming as for the linear gradient.
        - Brush: one finger paints, with a size cursor (red while erasing); two fingers pinch to zoom and drag to pan, and a second finger cancels a stroke in progress. As in Retouch, the brush stays the same size on screen, so zooming in paints finer.
@@ -123,7 +123,7 @@ From top to bottom:
      - **Last used border** and **Last used watermark** buttons (under the Border header and the Watermark switch) apply the border or watermark last used on any photo, as one undo step. Each shows only when there's one saved that differs from this photo's. What's on a photo when the Finish tab opens, and every change made there, becomes the last used; a part that's off is never saved, so opening a plain photo doesn't forget it.
      - **Watermark** switch, off by default. When on: a Text · Logo switch. Text: an empty text field, focused ("Your watermark, e.g. © Your Name"); there's no default text, and an empty watermark draws nothing. Logo: "Choose Logo…" opens the file picker for PNG, JPEG, HEIC, TIFF, PDF or SVG (an SVG is converted to a vector PDF); once chosen, a thumbnail, the file's name and "Replace…". Then a 3 × 3 position grid with the position's name, color chips White · Black · picker (text only; a logo keeps its colors), and Size (Height for a logo), Angle, Opacity and Margin sliders. The watermark sits on the photo, inside its margin; long text and wide logos shrink to fit, and a logo keeps its aspect ratio.
      - **On the photo**, while the Finish tab is open, the watermark has a dashed frame: drag it anywhere (it snaps to the photo's center lines; the grid then reads "Placed by hand" and Margin hides), drag the corner handle to resize and turn it at once, or pinch and rotate on a touch screen; it snaps to right angles. Double-tap straightens it, and tapping a grid cell puts it back on the grid. Text and vector logos are set at the export's pixel size, never scaled as bitmaps; turned watermarks are drawn at twice the size and scaled down with Lanczos.
-     - Masks, Retouch and Crop show the photo without its frame; the histogram leaves the frame out.
+     - Masks, Retouch and Crop show the photo without its border; the histogram leaves the frame out.
    - **Presets:** 3-column grids of tiles rendered live from the current photo, in three sections:
      - Presets: Original and the built-ins.
      - Fujifilm film simulations.
@@ -140,10 +140,10 @@ From top to bottom:
 - the selected spot's type, engine (changing it refills the spot), status ("Filling from the full-resolution original…" while AI runs, then what filled it) and Delete;
 - Show spots, a spot count, Clear all and Done.
 
-On the photo (uncropped):
+On the photo (cropped, as in the tabs):
 - paint to add a spot, or tap a spot to select it;
 - spots show as ovals, with amber for the selected one;
-- heal and clone spots show a dashed source circle you can drag.
+- heal and clone spots show a dashed source circle you can drag. The source can be on a part that was cropped away; at Fit its circle then waits at the view's edge.
 
 **Crop mode** replaces the tabs with the crop tools. One finger moves the crop box or drags a corner; two fingers zoom and pan, and zoomed in, drags move the box by finer steps:
 - aspect chips: Free, Original, 1:1, 4:5, 3:2, 4:3, 16:9, 65:24 XPan, Custom… (enter any width and height) and swap orientation;

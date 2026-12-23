@@ -179,6 +179,7 @@ struct CropTools: View {
             .scrollBounceBehavior(.basedOnSize)
             let reset = Button("Reset") { model.reset(group: .crop) }
                 .disabled(!model.hasEdits(.crop))
+                .accessibilityIdentifier("crop.reset")
             let done = Button("Done", action: onDone)
                 .buttonStyle(AccentButtonStyle())
                 .accessibilityIdentifier("crop.done")

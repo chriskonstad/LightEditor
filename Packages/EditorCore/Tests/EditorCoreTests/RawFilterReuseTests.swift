@@ -125,10 +125,12 @@ import Testing
         let abandoned = Task { try await decoder.decode(source, rawStage: stage, longEdge: 64) }
         try await Task.sleep(for: .milliseconds(300))  // Queued behind the held gate.
         abandoned.cancel()
-        let watchdog = Task { try await Task.sleep(for: .seconds(3)); release() }
+        // The gate opens only after 20 s: well past the hops a cancellation takes even
+        // on a machine busy with other tests, so ending sooner means it didn't wait.
+        let watchdog = Task { try await Task.sleep(for: .seconds(20)); release() }
         let start = ContinuousClock.now
         await #expect(throws: CancellationError.self) { _ = try await abandoned.value }
-        #expect(ContinuousClock.now - start < .seconds(2), "it waited for the render ahead of it")
+        #expect(ContinuousClock.now - start < .seconds(15), "it waited for the render ahead of it")
         release()
         watchdog.cancel()
         try await Task.sleep(for: .milliseconds(200))

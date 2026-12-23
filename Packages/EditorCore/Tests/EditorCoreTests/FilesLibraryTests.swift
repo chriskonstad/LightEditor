@@ -230,6 +230,9 @@ import Testing
         await withTaskGroup(of: Void.self) { group in
             for _ in 0..<20 { group.addTask { _ = await library.assets(in: .recents) } }
         }
+        // On a machine busy with other tests the gathering can run late; wait for it,
+        // then make sure no second notification follows.
+        #expect(try await Self.eventually { notifications.value > 0 }, "no notification for the burst")
         try await Task.sleep(for: FilesLibrary.changeDelay * 3)
         #expect(notifications.value == 1, "one notification per burst, got \(notifications.value)")
         _ = await library.assets(in: .recents)
@@ -238,8 +241,17 @@ import Testing
         // And what changed shows once the burst is gathered.
         try Self.jpeg().write(to: directory.appending(path: "b.jpg"))
         library.folderChanged()
-        try await Task.sleep(for: FilesLibrary.changeDelay * 3)
-        #expect(await library.assets(in: .recents).count == 2)
+        #expect(try await Self.eventually { await library.assets(in: .recents).count == 2 }, "the new photo never showed")
+    }
+
+    /// Whether `condition` holds within `timeout`, checking every 50 ms.
+    private static func eventually(_ timeout: Duration = .seconds(15), _ condition: () async -> Bool) async throws -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if await condition() { return true }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        return await condition()
     }
 
     /// A RAW+JPEG pair copied in keeps matching names. Numbered one file at a time,

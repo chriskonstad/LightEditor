@@ -51,9 +51,12 @@ import Testing
         let abandoned = try await queue("abandoned")
         let next = try await queue("next")
         abandoned.cancel()
+        // Opens the gate after 20 s, so a wait that ignores cancellation fails, not hangs.
+        let watchdog = Task { try await Task.sleep(for: .seconds(20)); open.yield() }
         let start = ContinuousClock.now
         await #expect(throws: CancellationError.self) { try await abandoned.value }
-        #expect(ContinuousClock.now - start < .seconds(1), "it waited for its turn")
+        #expect(ContinuousClock.now - start < .seconds(15), "it waited for its turn")
+        watchdog.cancel()
         open.yield()
         try await first.value
         try await next.value

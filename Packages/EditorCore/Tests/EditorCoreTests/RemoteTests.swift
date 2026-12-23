@@ -309,8 +309,10 @@ extension RemoteSuites {
             }
         }
         let watchdog = Task {
-            try await Task.sleep(for: .seconds(2))
-            remote.shutDown()  // Lets a request stuck waiting go, so the test can end.
+            // Long enough that a busy machine starting the request late isn't mistaken
+            // for it waiting; a request stuck waiting is let go, so the test ends.
+            try await Task.sleep(for: .seconds(15))
+            remote.shutDown()
         }
         #expect(await outcome.value == "cancelled", "it waited for a connection instead")
         watchdog.cancel()

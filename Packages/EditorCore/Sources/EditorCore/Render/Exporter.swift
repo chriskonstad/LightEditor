@@ -141,9 +141,9 @@ public enum Exporter {
         priority: RenderPriority = .background,
         availability: RenderAvailability = .shared,
         gate: RenderGate = .fullSize,
+        rendering: @Sendable (_ started: Bool) -> Void = { _ in },
         onPause: @Sendable () -> Void = {},
         queued: @Sendable () -> Void = {},
-        rendering: @Sendable (_ started: Bool) -> Void = { _ in },
         progress: @Sendable (Double) -> Void = { _ in }
     ) async throws -> Data {
         var retriedForeground = false
@@ -336,7 +336,10 @@ public enum Exporter {
         return store
     }
 
-    /// Renders to a temporary file named after the original.
+    /// Renders to a temporary file named after the original, in a folder of its own,
+    /// so two renders of photos with the same name (or of the same photo) never
+    /// overwrite each other's file. Remove the file's folder (`removeTemporaryExport`)
+    /// once it has been used.
     public static func renderToFile(
         source: PhotoSource,
         recipe: Recipe,
@@ -347,10 +350,20 @@ public enum Exporter {
         progress: @Sendable (Double) -> Void = { _ in }
     ) async throws -> URL {
         let data = try await render(source: source, recipe: recipe, luts: luts, options: options, priority: priority, progress: progress)
-        let directory = FileManager.default.temporaryDirectory.appending(path: "Exports", directoryHint: .isDirectory)
+        return try writeTemporaryExport(data, named: "\(baseName).\(options.format.fileExtension)")
+    }
+
+    /// Writes `data` to a new temporary folder under the given file name.
+    public static func writeTemporaryExport(_ data: Data, named name: String) throws -> URL {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "Exports/\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = directory.appending(path: "\(baseName).\(options.format.fileExtension)")
+        let url = directory.appending(path: name)
         try data.write(to: url, options: .atomic)
         return url
+    }
+
+    /// Removes a file from `renderToFile` or `writeTemporaryExport`, with its folder.
+    public static func removeTemporaryExport(_ url: URL) {
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
     }
 }

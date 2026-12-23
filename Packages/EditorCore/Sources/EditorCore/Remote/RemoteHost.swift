@@ -169,14 +169,14 @@ public final class RemoteHost: @unchecked Sendable {
             let session = try await session(id)
             let url = try await Exporter.renderToFile(source: session.original, recipe: recipe, luts: merged(files), options: options,
                                                       baseName: (session.filename as NSString).deletingPathExtension, priority: .now) { progress($0, nil) }
-            defer { try? FileManager.default.removeItem(at: url) }
+            defer { Exporter.removeTemporaryExport(url) }
             return .file(name: url.lastPathComponent, data: try Data(contentsOf: url))
 
         case .exportToLibrary(let id, let recipe, let options, let files):
             let session = try await session(id)
             let url = try await Exporter.renderToFile(source: session.original, recipe: recipe, luts: merged(files), options: options,
                                                       baseName: (session.filename as NSString).deletingPathExtension, priority: .soon) { progress($0 * 0.9, nil) }
-            defer { try? FileManager.default.removeItem(at: url) }
+            defer { Exporter.removeTemporaryExport(url) }
             try await library.addPhoto(fileAt: url)
             return .done(count: 1)
 

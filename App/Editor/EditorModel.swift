@@ -1626,8 +1626,8 @@ final class EditorModel: Identifiable {
             let url = try await Exporter.renderToFile(source: session.original, recipe: recipe, luts: luts, options: options, baseName: baseName, priority: .soon) {
                 reporter.progress($0 * 0.9)
             }
+            defer { Exporter.removeTemporaryExport(url) }
             try await library.addPhoto(fileAt: url)
-            try? FileManager.default.removeItem(at: url)
         }
     }
 

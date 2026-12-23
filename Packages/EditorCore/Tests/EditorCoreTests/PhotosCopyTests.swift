@@ -133,3 +133,34 @@ import Testing
         #expect(Exporter.decodeLongEdge(forOutput: 100, recipe: sliver, native: native) == 2000)
     }
 }
+
+/// Renders written to temporary files for sharing and saving to Photos.
+@Suite struct TemporaryExportTests {
+    /// Two renders named after the same original (the same photo saved twice at
+    /// different sizes, or two folders' DSC00001) used to share one file, so one job
+    /// could hand Photos the other's image, or find its file deleted under it.
+    @Test func rendersWithTheSameNameNeverShareAFile() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "DSC00001.jpg")
+        try #require(RenderContext.shared.jpegRepresentation(of: solid(0.2, 0.2, 0.2, size: 64), colorSpace: RenderContext.sRGB)).write(to: url)
+        let source = PhotoSource(url: url)
+        var bright = Recipe()
+        bright.setScalar(.exposure, 2, at: testClock.now())
+        async let dark = Exporter.renderToFile(source: source, recipe: Recipe(), luts: nil, options: ExportOptions(format: .jpeg), baseName: "DSC00001")
+        async let light = Exporter.renderToFile(source: source, recipe: bright, luts: nil, options: ExportOptions(format: .jpeg), baseName: "DSC00001")
+        let (first, second) = try await (dark, light)
+        #expect(first != second)
+        #expect(first.lastPathComponent == "DSC00001.jpg" && second.lastPathComponent == "DSC00001.jpg", "still named after the original")
+        let darkPixel = pixel(try #require(CIImage(contentsOf: first)), x: 32, y: 32)
+        let lightPixel = pixel(try #require(CIImage(contentsOf: second)), x: 32, y: 32)
+        #expect(lightPixel.x > darkPixel.x + 0.2, "each file holds its own render")
+
+        // Done with one, the other is still there.
+        Exporter.removeTemporaryExport(first)
+        #expect(!FileManager.default.fileExists(atPath: first.deletingLastPathComponent().path))
+        #expect(FileManager.default.fileExists(atPath: second.path))
+        Exporter.removeTemporaryExport(second)
+    }
+}

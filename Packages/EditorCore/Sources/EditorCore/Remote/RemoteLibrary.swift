@@ -280,11 +280,8 @@ public final class RemoteLibrary: PhotoLibrary, RemoteDecoding, @unchecked Senda
         guard case .file(let name, let data) = try await request(
             .export(assetID: try assetID(for: session.original), recipe: recipe, options: options, luts: luts), progress: progress)
         else { throw PeerError.badFrame }
-        let directory = FileManager.default.temporaryDirectory.appending(path: "Exports", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = directory.appending(path: name)
-        try data.write(to: url, options: .atomic)
-        return url
+        // Only the file's own name: the other device chose it.
+        return try Exporter.writeTemporaryExport(data, named: URL(fileURLWithPath: name).lastPathComponent)
     }
 
     public func exportToLibrary(_ session: EditingSession, recipe: Recipe, options: ExportOptions, luts: [LUTFile],

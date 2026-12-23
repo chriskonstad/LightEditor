@@ -130,7 +130,8 @@ public enum Exporter {
     /// Renders the recipe and returns encoded image data. Reports coarse progress.
     /// When running in the background on iOS without GPU permission, pauses cleanly
     /// until background GPU access activates or the app returns to the foreground
-    /// instead of failing with `DecodeError.renderFailed`.
+    /// instead of failing with `DecodeError.renderFailed`. `rendering` is called with
+    /// true when the render takes `gate` and false when it lets go, once per attempt.
     public static func render(
         source: PhotoSource,
         recipe: Recipe,
@@ -139,16 +140,22 @@ public enum Exporter {
         decoder: RawDecoder = .shared,
         priority: RenderPriority = .background,
         availability: RenderAvailability = .shared,
+        gate: RenderGate = .fullSize,
         onPause: @Sendable () -> Void = {},
         queued: @Sendable () -> Void = {},
+        rendering: @Sendable (_ started: Bool) -> Void = { _ in },
         progress: @Sendable (Double) -> Void = { _ in }
     ) async throws -> Data {
         var retriedForeground = false
         while true {
             try await availability.waitUntilGPUPermitted(onPause: onPause)
             do {
-                return try await RenderGate.fullSize.run(priority: priority, queued: queued) {
-                    try await renderNow(source: source, recipe: recipe, luts: luts, options: options, decoder: decoder, progress: progress)
+                return try await gate.run(priority: priority, queued: queued) {
+                    // Only once it's this render's turn: time spent waiting behind other
+                    // renders isn't rendering (`FilesLibrary` guards crash loops by it).
+                    rendering(true)
+                    defer { rendering(false) }
+                    return try await renderNow(source: source, recipe: recipe, luts: luts, options: options, decoder: decoder, progress: progress)
                 }
             } catch DecodeError.renderFailed {
                 // If the app entered standby/background mid-render without background

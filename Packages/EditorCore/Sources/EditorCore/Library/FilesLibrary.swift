@@ -31,6 +31,8 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
     private let previews: URL
     private let luts: (any LUTProvider)?
     private let crashGuard: any CrashGuarding
+    /// Where previews of edits made elsewhere wait their turn to render.
+    private let renderGate: RenderGate
     private let accessing: Bool
     private let presenter: FolderPresenter
     private let queue: OperationQueue
@@ -41,12 +43,17 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
     ///     Application Support.
     ///   - luts: the LUTs and logos edits refer to, for previews of edits made elsewhere.
     ///   - crashGuard: guards edited preview renders against crash loops.
-    public init(directory: URL, locationID: String = "", displayName: String? = nil, storage: URL? = nil, luts: (any LUTProvider)? = nil, crashGuard: any CrashGuarding = CrashGuard.shared) {
+    ///   - renderGate: where those preview renders queue (tests use their own).
+    public init(
+        directory: URL, locationID: String = "", displayName: String? = nil, storage: URL? = nil, luts: (any LUTProvider)? = nil,
+        crashGuard: any CrashGuarding = CrashGuard.shared, renderGate: RenderGate = .fullSize
+    ) {
         self.directory = directory.standardizedFileURL
         self.locationID = locationID
         self.displayName = displayName ?? directory.lastPathComponent
         self.luts = luts
         self.crashGuard = crashGuard
+        self.renderGate = renderGate
         let storage = storage ?? Self.defaultStorage(for: locationID.isEmpty ? directory.path : locationID)
         previews = storage.appending(path: "Previews", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: previews, withIntermediateDirectories: true)
@@ -268,10 +275,21 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
         if FileManager.default.fileExists(atPath: preview.path) { return preview }
         let file = url(for: asset)
         guard Self.isLocal(file), let recipe = try? AdjustmentFormat.decode(data) else { return nil }
-        crashGuard.beginPreviewRender(assetID: asset.id, digest: sidecarDigest)
-        defer { crashGuard.endPreviewRender(assetID: asset.id, digest: sidecarDigest) }
         let options = ExportOptions(format: .heic, longEdge: Self.previewLongEdge, quality: 0.8)
-        guard let rendered = try? await Exporter.render(source: source(for: file), recipe: recipe.look, luts: luts, options: options, priority: .background) else { return nil }
+        let crashGuard = crashGuard, assetID = asset.id
+        // Marked only while it renders, not while it waits behind other renders: a
+        // crash anywhere in the app while a screenful of previews is queued would
+        // otherwise mark every one of them, and the grid would show them unedited.
+        guard let rendered = try? await Exporter.render(
+            source: source(for: file), recipe: recipe.look, luts: luts, options: options, priority: .background, gate: renderGate,
+            rendering: { started in
+                if started {
+                    crashGuard.beginPreviewRender(assetID: assetID, digest: sidecarDigest)
+                } else {
+                    crashGuard.endPreviewRender(assetID: assetID, digest: sidecarDigest)
+                }
+            }
+        ) else { return nil }
         try? writePreview(rendered, for: asset, sidecar: data)
         return preview
     }

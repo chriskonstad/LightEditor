@@ -85,6 +85,35 @@ import Testing
         #expect(pixel(CIImage(cgImage: edited)).x > pixel(CIImage(cgImage: original)).x + 0.1, "the thumbnail shows the +2 EV edit")
     }
 
+    /// The crash marker for a preview render covers the render itself, not the wait
+    /// behind other renders: with a screenful queued, one crash used to mark them all.
+    @Test func previewCrashMarkerCoversOnlyTheRender() async throws {
+        let directory = try Self.folder()
+        try Self.jpeg(0.2).write(to: directory.appending(path: "a.jpg"))
+        try AdjustmentFormat.encode(Self.edit(2)).write(to: directory.appending(path: "a.jpg.lightedit"))
+        let guardian = RecordingCrashGuard()
+        let gate = RenderGate()
+        let library = FilesLibrary(directory: directory, storage: try Self.folder(), crashGuard: guardian, renderGate: gate)
+        let asset = await library.assets(in: .recents)[0]
+
+        // Another render holds the gate.
+        let (started, didStart) = AsyncStream<Void>.makeStream()
+        let (release, letGo) = AsyncStream<Void>.makeStream()
+        let busy = Task { try await gate.run { didStart.yield(); for await _ in release { break } } }
+        for await _ in started { break }
+
+        let thumbnail = Task { await library.thumbnail(for: asset, pixelSize: CGSize(width: 48, height: 48)) }
+        // The preview checked the crash guard, found nothing on disk, and is waiting.
+        while !guardian.events.contains("check") { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(!guardian.events.contains("begin"), "marked as rendering while it only waited")
+
+        letGo.finish()
+        try await busy.value
+        #expect(await thumbnail.value != nil)
+        #expect(guardian.events == ["check", "begin", "end"])
+    }
+
     @Test func pairsRAWAndJPEGAsOnePhoto() async throws {
         let directory = try Self.folder()
         for name in ["DSCF0001.RAF", "DSCF0001.JPG", "DSCF0002.JPG", "DSC00003.ARW"] {
@@ -309,4 +338,27 @@ import Testing
         #expect(stored == edit, "the whole edit goes along, output settings too")
         #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted() == ["edited.jpg", "edited.jpg.lightedit", "plain.jpg"], "the folder is unchanged")
     }
+}
+
+/// A crash guard that records the preview calls, in order.
+final class RecordingCrashGuard: CrashGuarding, @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [String] = []
+    var events: [String] { lock.withLock { recorded } }
+    private func record(_ event: String) { lock.withLock { recorded.append(event) } }
+
+    func needsSafeOpen(for assetID: String) -> Bool { false }
+    func beginEditing(assetID: String) {}
+    func endEditing(assetID: String) {}
+    func beginSaving(assetID: String) {}
+    func endSaving(assetID: String) {}
+    func resolveSafeOpen(for assetID: String) {}
+    func shouldSkipPreview(for assetID: String, digest: String) -> Bool { record("check"); return false }
+    func beginPreviewRender(assetID: String, digest: String) { record("begin") }
+    func endPreviewRender(assetID: String, digest: String) { record("end") }
+    func clearPreviewCrash(for assetID: String) {}
+    func appDidEnterBackground() {}
+    func appWillEnterForeground() {}
+    func appWillTerminate() {}
+    func reset() {}
 }

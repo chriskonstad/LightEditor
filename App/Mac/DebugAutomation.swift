@@ -34,7 +34,7 @@ import SwiftUI
 /// - `-SetParamsSteps "detail.noiseReduction=10,20,30"` sets a parameter to each value
 ///   in turn, `-SetParamsStepDelay <s>` (0.4) apart, like a slider dragged with pauses;
 /// - `-BulkApplyPreset <name>` applies a preset to the album's photos as a bulk edit
-///   (`-BulkAssetIndex <n>` to only the n-th); `-FailSaves <n>` makes the next n saves
+///   (`-BulkAsset <file name>` to only that one, from All Photos); `-FailSaves <n>` makes the next n saves
 ///   to the folder library fail; `-FailRedecodes YES` fails every re-decode;
 /// - `-DemoMaskOverlay YES` walks through the mask overlay's auto-hide (add a radial
 ///   mask, raise its exposure, then move it), four seconds per step, for snapshots.
@@ -123,9 +123,16 @@ enum DebugAutomation {
             Task {
                 for _ in 0..<100 where app.assets.count == 0 { try? await Task.sleep(for: .milliseconds(200)) }
                 guard let preset = app.presets.first(where: { $0.name == name }) else { return }
-                let assets = (0..<app.assets.count).map { app.assets[$0] }
-                let index = defaults.object(forKey: "BulkAssetIndex") != nil ? defaults.integer(forKey: "BulkAssetIndex") : nil
-                let targets = index.map { $0 < assets.count ? [assets[$0]] : [] } ?? assets
+                let file = defaults.string(forKey: "BulkAsset")
+                func matches(_ asset: PhotoAsset) -> Bool { file.map { asset.id == $0 || asset.id.hasSuffix("/" + $0) } ?? true }
+                if file != nil {
+                    // All Photos, so the photo is in the grid whatever kind it is.
+                    app.album = .recents
+                    for _ in 0..<100 where !(0..<app.assets.count).contains(where: { matches(app.assets[$0]) }) {
+                        try? await Task.sleep(for: .milliseconds(200))
+                    }
+                }
+                let targets = (0..<app.assets.count).map { app.assets[$0] }.filter(matches)
                 app.bulkApply(.preset(preset, amount: 1), to: targets, label: "Applying “\(name)”")
             }
         }

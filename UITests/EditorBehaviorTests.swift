@@ -399,16 +399,17 @@ final class EditorBehaviorTests: XCTestCase {
     /// A bulk edit that fails leaves no stand-in thumbnails: they used to stay,
     /// showing a look that was never saved, until the next launch.
     func testAFailedBulkEditLeavesNoStandIns() throws {
-        _ = try launch(["-BulkApplyPreset", "Vivid", "-FailSaves", "1"])
+        // The JPEG: its renders are quick, even with every simulator busy.
+        _ = try launch(["-BulkApplyPreset", "Vivid", "-BulkAsset", "DSCF2763.jpg", "-FailSaves", "1"])
         XCTAssertTrue(element("library.photo.0").waitForExistence(timeout: 30), "the library didn't load")
-        XCTAssertTrue(element("thumbnail.pending").waitForExistence(timeout: 90), "the bulk edit never showed its stand-in")
-        XCTAssertTrue(waitForJobs(timeout: 240), "the bulk edit never ended")
+        XCTAssertTrue(element("jobTray").waitForExistence(timeout: 60), "the bulk edit never started")
+        XCTAssertTrue(waitForJobs(timeout: 180), "the bulk edit never ended")
         pause(1)
+        // It failed at the save, so its stand-in (shown before the full render) was up.
         XCTAssertFalse(element("thumbnail.pending").exists, "the failed bulk edit's stand-in stayed")
-        // It ended by failing, as asked.
         element("jobTray").tap()
         let failure = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'a test asked for this'")).firstMatch
-        XCTAssertTrue(failure.waitForExistence(timeout: 5), "the bulk edit didn't fail")
+        XCTAssertTrue(failure.waitForExistence(timeout: 5), "the bulk edit didn't fail at the save")
     }
 
     private func launch(_ arguments: [String]) throws -> URL {

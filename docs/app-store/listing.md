@@ -320,13 +320,13 @@ Shared by iOS and the Mac, so iPhone/iPad-only items say so.
 Shared by iOS and the Mac, so iPhone-only items say so.
 
 ```
-• Gray interface: choose Gray in Settings › Editor › Interface, or from the editor's More menu, for neutral middle-gray surroundings that make color and brightness easier to judge. The canvas behind the photo follows it unless you picked one.
+• Gray interface: choose Gray in Settings › Editor › Interface, or from the editor's More menu, for neutral surroundings that make color and brightness easier to judge.
 • Edit with your iPhone held sideways: the photo stays large on one side, with the tools beside it (iPhone).
 • Undo now sits next to Redo at the top of the editor (iPhone).
-• If the app ever quits while applying a photo's edit, that photo reopens safely without the edit, and Restore edits or Discard lets you choose, instead of quitting again.
-• If a photo can't be read, the app now tries another copy from your library, and Try Again retries from scratch.
+• If the app ever quits while applying a photo's edit, that photo reopens safely without the edit, and you choose whether to restore or discard it.
+• If a photo can't be read, the app now tries another copy from your library.
 • Fixed: with Button Shapes turned on in Accessibility, the editor's bars could overflow and push controls off screen (iPhone).
-• Fixed: a RAW shared from Files could open a different photo with the same name, such as a TIFF.
+• Fixed: a RAW shared from Files could open a different photo with the same name.
 • Fixed: TIFFs with several pages now open at full resolution.
 • Fixed: an edit deleted or changed in another app no longer comes back from an unsaved draft.
 • Fixed: some LUTs and imported presets with invalid values could crash the app.
@@ -337,7 +337,8 @@ Shared by iOS and the Mac, so iPhone-only items say so.
 Shared by iOS and the Mac, so touch-only items say so.
 
 ```
-• Tone curve: tap or click to add a point, and points no longer jump when you grab them. On iPhone and iPad you can also touch and hold, then drag, to add and place a point in one go.
+• Tone curve: tap or click to add a point, and points no longer jump when you grab them.
+• Touch and hold the tone curve, then drag, to add and place a point in one go (iPhone and iPad).
 • Double-tapping an empty part of the tone curve no longer resets it. Use Reset curve instead.
 • Fixed: swiping over the tone curve changed the curve instead of scrolling the panel (iPhone and iPad).
 ```
@@ -350,7 +351,7 @@ Shared by iOS and the Mac.
 • Color tone curves: separate Red, Green and Blue curves next to the RGB one, for color casts, faded shadows and film looks.
 • Luma curve: changes brightness while keeping hue and saturation.
 • Pick a tone from the photo: tap the crosshair by the tone curve and drag over the photo. A loupe shows what you're on and the curve marks its tone. Then drag the handle up or down to brighten or darken just that tone.
-• Imported Lightroom presets now bring their red, green and blue curves along. Import a preset again to add them.
+• Imported Lightroom presets now bring their color curves along. Import a preset again to add them.
 • The whole tone curve now fits in the panel on every screen size.
 • Fixed: dragging a tone curve point, especially one at either end, could miss it or add a second point.
 ```

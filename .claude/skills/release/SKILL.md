@@ -17,7 +17,8 @@ the same release notes. Work top to bottom; each step says what to check before 
   sends it to App Store Connect and `scripts/tag-release.sh` puts it in the GitHub release.
   - No price words ("free" in the Mac subtitle was rejected under guideline 2.3.7) and no
     camera brand names.
-  - The Mac uses the same notes, so say so in the bullet when a feature is iPhone/iPad only.
+  - The Mac uses the same notes, so end the bullet with "(iPhone)." or "(iPhone and
+    iPad)." when a feature is iPhone/iPad only.
   - Write what the user sees, and give a fix its own bullet starting "Fixed:".
 - Commit the bump and the notes **before** archiving, so the tag can point at the commit
   the builds came from.
@@ -88,8 +89,9 @@ for an older version to clear review. If the platform has a version waiting for 
 review, the script withdraws it, renumbers that version record to the new version (App
 Store Connect allows one version in progress per platform) and submits it with the new
 build. Its "What's New" then covers every version since the one on sale for that
-platform, so the replaced version's notes aren't lost (it stops if that passes 4000
-characters).
+platform, so the replaced version's notes aren't lost. The Mac's leave out the bullets
+ending in "(iPhone)." or "(iPhone and iPad).". It stops if the notes pass 4000 characters,
+which is after the withdrawal: shorten them in the listing and run it again.
 
 When the maintainer asks to let the earlier version through first, add `--keep-queued`:
 the script then never withdraws anything. It exits 75 while an earlier version is still in

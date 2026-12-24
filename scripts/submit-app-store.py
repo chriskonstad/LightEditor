@@ -14,8 +14,9 @@ maintainer's rule): that version is withdrawn from review, renumbered to this
 version, since App Store Connect allows one version in progress per platform, and
 submitted again with the new build. "What's New" covers every version since the one
 on sale for that platform, so what a replaced version brought isn't dropped from the
-notes. When nothing was skipped it's exactly the version's own block, the text
-scripts/tag-release.sh puts in the GitHub release.
+notes; the Mac's leave out the touch-only bullets, those ending in "(iPhone)." or
+"(iPhone and iPad).". When nothing was skipped it's exactly the version's own block,
+the text scripts/tag-release.sh puts in the GitHub release.
 
 With --keep-queued it lets an earlier version finish first: while one is still in
 review or being released on that platform it changes nothing and exits 75 (try again
@@ -46,6 +47,7 @@ TRY_LATER, NEEDS_A_LOOK = 75, 76  # exit codes with --keep-queued
 UNSHIPPED = EDITABLE - {"DEVELOPER_REMOVED_FROM_SALE"}
 WHATS_NEW = re.compile(r"^## What's New \((first release|[\d.]+)\)[ \t]*$", re.M)
 WHATS_NEW_LIMIT = 4000  # characters App Store Connect accepts
+TOUCH_ONLY = ("(iPhone).", "(iPhone and iPad).")  # how a bullet the Mac doesn't have ends
 
 
 def project_version() -> str:
@@ -72,9 +74,10 @@ def listing_notes() -> dict:
     return notes
 
 
-def release_notes(version: str, on_sale: str | None) -> str:
+def release_notes(version: str, on_sale: str | None, platform: str) -> str:
     """What's New for `version`: its own notes, plus those of any versions this
-    platform skipped since `on_sale`, features first and fixes last."""
+    platform skipped since `on_sale`, features first and fixes last, without the
+    touch-only ones on the Mac."""
     notes = listing_notes()
     covered = [v for v in notes if on_sale and parse(on_sale) < parse(v) < parse(version)]
     if not covered:
@@ -82,6 +85,8 @@ def release_notes(version: str, on_sale: str | None) -> str:
     covered = sorted(covered + [version], key=parse, reverse=True)
     print(f"What's New covers {', '.join(covered)}: the versions since {on_sale}, the one on sale.")
     lines = [line for v in covered for line in notes[v].splitlines() if line.strip()]
+    if platform == "MAC_OS":
+        lines = [line for line in lines if not line.endswith(TOUCH_ONLY)]
     fixes = [line for line in lines if line.startswith("• Fixed:")]
     text = "\n".join([line for line in lines if line not in fixes] + fixes)
     if len(text) > WHATS_NEW_LIMIT:
@@ -248,7 +253,7 @@ def main():
         stop_if_queued(version, platform)
     build_id = wait_for_build(build, platform)
     make_room(version, platform, build)
-    notes = release_notes(version, on_sale_version(platform))
+    notes = release_notes(version, on_sale_version(platform), platform)
     existing = find_version(version, platform)
     if existing:
         state = existing["attributes"]["appStoreState"]

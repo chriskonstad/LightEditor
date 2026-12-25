@@ -185,6 +185,7 @@ struct CropTools: View {
                 .accessibilityIdentifier("crop.reset")
             let rotate = Button { model.rotate() } label: { Label("Rotate", systemImage: "rotate.left") }
                 .themedBorderedButton()
+                .controlSize(.large)
                 .accessibilityHint("Turns the photo a quarter turn counter-clockwise")
                 .accessibilityIdentifier("crop.rotate")
             let done = Button("Done", action: onDone)

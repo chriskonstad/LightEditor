@@ -471,8 +471,8 @@ final class FeatureTourTests: XCTestCase {
     }
 
     /// Rotate in Crop: each tap turns the photo a quarter turn counter-clockwise, with
-    /// the crop, straighten and Original aspect turning along, and the turn is kept
-    /// after leaving and reopening the photo.
+    /// the crop, straighten and Original aspect turning along; masks and Retouch work
+    /// on the turned photo; and the turn is kept after leaving and reopening the photo.
     func testRotate() throws {
         let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")
         try FileManager.default.copyItem(at: URL(fileURLWithPath: UITestConfig.libraryPath), to: library)
@@ -509,6 +509,37 @@ final class FeatureTourTests: XCTestCase {
         XCTAssertTrue(tapIfPresent("crop.done"), "no Done button")
         pause(1)
         shot("rotated-edit")
+
+        // Masks and Retouch work on the turned photo.
+        func move(_ target: XCUIElement, by offset: CGVector) {
+            let grip = target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            grip.press(forDuration: 0.1, thenDragTo: grip.withOffset(offset), withVelocity: .slow, thenHoldForDuration: 0.3)
+            pause(0.5)
+        }
+        tab("Masks")
+        XCTAssertTrue(tapIfPresent("mask.create.Radial gradient"), "couldn't create a radial mask")
+        pause(0.8)
+        shot("new-mask-upright-on-the-turned-photo")
+        move(element("mask.handle.center"), by: CGVector(dx: 25, dy: -30))
+        let exposure = element("mask.slider.light.exposure")
+        if reveal(exposure, label: "Exposure") {
+            drag(exposure, from: 0.5, to: 0.72)
+        } else {
+            XCTFail("couldn't find the mask's exposure slider")
+        }
+        shot("mask-moved-and-brightened")
+        XCTAssertTrue(tapIfPresent("editor.retouch") || tapIfPresent("view.retouch"), "no Retouch button")
+        pause(1)
+        app.buttons["Clone"].firstMatch.tap()
+        let canvas = element("retouch.canvas")
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.55))
+            .press(forDuration: 0.3, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.57)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        pause(1)
+        XCTAssertTrue(element("retouch.source").exists, "no source for the clone spot")
+        move(element("retouch.source"), by: CGVector(dx: -30, dy: 25))
+        shot("clone-on-the-turned-photo")
+        XCTAssertTrue(tapIfPresent("retouch.done"), "no Done button")
+        pause(0.8)
 
         if !tapIfPresent("editor.back", timeout: 2) { app.navigationBars.buttons.firstMatch.tap() }
         pause(1.5)

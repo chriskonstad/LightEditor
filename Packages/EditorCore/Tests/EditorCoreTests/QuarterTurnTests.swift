@@ -144,6 +144,83 @@ import Testing
         #expect(Exporter.croppedSize(cropped, native: native) == CGSize(width: 4000, height: 3000))
     }
 
+    /// A recipe with every kind of local edit that's placed on the photo: radial, linear
+    /// and brush masks, a luminance range, heal and clone spots, plus a post-crop
+    /// vignette, on top of a crop and straighten.
+    static var locallyEdited: Recipe {
+        var recipe = Edit.cropAndStraighten.recipe
+        let stamp = testClock.now()
+        recipe.setMask(MaskLayer(name: "Radial", order: 1, components: [
+            MaskComponent(shape: .radial(center: NormalizedPoint(x: 0.6, y: 0.4), radiusX: 0.2, radiusY: 0.25, angle: 20, feather: 0.4)),
+        ], adjustments: [.exposure: 1]), at: stamp)
+        recipe.setMask(MaskLayer(name: "Linear", order: 2, components: [
+            MaskComponent(shape: .linear(start: NormalizedPoint(x: 0.3, y: 0.2), end: NormalizedPoint(x: 0.45, y: 0.7))),
+        ], adjustments: [.exposure: -0.8, .saturation: 40]), at: stamp)
+        recipe.setMask(MaskLayer(name: "Brush", order: 3, components: [
+            MaskComponent(shape: .brush(strokes: [BrushStroke(points: [NormalizedPoint(x: 0.35, y: 0.6), NormalizedPoint(x: 0.7, y: 0.55)], radius: 0.06, feather: 0.3)])),
+            MaskComponent(operation: .intersect, shape: .luminance(low: 0.05, high: 0.9, feather: 0.1)),
+        ], adjustments: [.temperature: 25]), at: stamp)
+        recipe.setRetouch(RetouchSpot(order: 1, kind: .clone, strokes: [BrushStroke(points: [NormalizedPoint(x: 0.4, y: 0.45)], radius: 0.06, feather: 0.2)],
+                                      sourceOffset: NormalizedPoint(x: -0.15, y: 0.1)), at: stamp)
+        recipe.setRetouch(RetouchSpot(order: 2, kind: .heal, strokes: [BrushStroke(points: [NormalizedPoint(x: 0.25, y: 0.5)], radius: 0.05, feather: 0.2)],
+                                      sourceOffset: NormalizedPoint(x: 0.1, y: -0.05)), at: stamp)
+        recipe.setScalar(.vignetteAmount, -40, at: stamp)
+        return recipe
+    }
+
+    /// Masks, brush strokes and retouch spots live on the original, so turning moves
+    /// them with the photo: the turned render is the old one turned, pixel for pixel.
+    @Test(arguments: [false, true])
+    func masksAndRetouchTurnWithThePhoto(clockwise: Bool) throws {
+        let inputs = GradeInputs(defaults: .generic)
+        let recipe = Self.locallyEdited
+        try #require(recipe.masks.count == 3 && recipe.retouches.count == 2)
+        let before = GradeGraph.apply(recipe, to: Self.picture, inputs: inputs)
+        let after = GradeGraph.apply(Self.turned(recipe, clockwise: clockwise), to: Self.picture, inputs: inputs)
+        let w = Int(before.extent.width), h = Int(before.extent.height)
+        try #require(after.extent.size == CGSize(width: h, height: w))
+        let old = pixels(before), new = pixels(after)
+        var worst: Float = 0
+        for row in 0..<h {
+            for column in 0..<w {
+                let (turnedColumn, turnedRow) = clockwise ? (h - 1 - row, column) : (row, w - 1 - column)
+                let a = old[row * w + column], b = new[turnedRow * h + turnedColumn]
+                worst = max(worst, abs(a.x - b.x), abs(a.y - b.y), abs(a.z - b.z))
+            }
+        }
+        #expect(worst < 2e-3, "off by \(worst)")
+        // And the masks did something, so the comparison means something.
+        var plain = recipe
+        for mask in recipe.masks { plain.removeMask(mask.id, at: testClock.now()) }
+        let unmasked = pixels(GradeGraph.apply(plain, to: Self.picture, inputs: inputs))
+        #expect(zip(old, unmasked).contains { abs($0.x - $1.x) > 0.05 })
+    }
+
+    /// The tools that draw on the photo find masks and spots where they show after a
+    /// turn, and a new gradient still starts upright in the middle of what's on screen.
+    @Test(arguments: [1, 2, 3])
+    func toolsFollowTheTurn(turns: Int) throws {
+        var recipe = Self.locallyEdited
+        for _ in 0..<turns { recipe = Self.turned(recipe) }
+        let map = FrameMap(recipe, size: Self.size)
+        // Every point of the original goes to the screen and back.
+        for x in stride(from: 0.1, through: 0.9, by: 0.2) {
+            for y in stride(from: 0.1, through: 0.9, by: 0.2) {
+                guard let shown = map.shown(NormalizedPoint(x: x, y: y)), let back = map.original(shown) else { continue }
+                #expect(abs(back.x - x) < 1e-6 && abs(back.y - y) < 1e-6)
+            }
+        }
+        let linear = MaskShape.linear(start: NormalizedPoint(x: 0.5, y: 0.1), end: NormalizedPoint(x: 0.5, y: 0.5))
+        guard case .linear(let start, let end) = map.placing(linear) else { Issue.record("not linear"); return }
+        let a = try #require(map.shown(start)), b = try #require(map.shown(end))
+        #expect(abs(a.x - 0.5) < 1e-6 && abs(a.y - 0.1) < 1e-6 && abs(b.x - 0.5) < 1e-6 && abs(b.y - 0.5) < 1e-6)
+        let radial = MaskShape.radial(center: NormalizedPoint(x: 0.5, y: 0.5), radiusX: 0.25, radiusY: 0.25, angle: 0, feather: 0.5)
+        guard case .radial(let c, let rx, let ry, let angle, _) = map.placing(radial) else { Issue.record("not radial"); return }
+        let frame = CGRect(x: 0, y: 0, width: 300, height: 300 * map.shownSize.height / map.shownSize.width)
+        let box = PhotoProjection(map: map, frame: frame).ellipse(center: c, radiusX: rx, radiusY: ry, angle: angle).boundingBoxOfPath
+        #expect(abs(box.width - frame.width / 2) < 1 && abs(box.height - frame.height / 2) < 1, "\(turns) turns: \(box) in \(frame)")
+    }
+
     /// Masks and retouch spots stay on the same part of the photo after a turn.
     @Test func masksStayOnThePhoto() throws {
         let recipe = Edit.cropAndStraighten.recipe

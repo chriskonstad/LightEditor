@@ -437,6 +437,70 @@ final class EditorBehaviorTests: XCTestCase {
         XCTAssertTrue(waitForLandscape(!landscape), "the turn wasn't kept")
     }
 
+    /// Masks and Retouch on a turned photo: a new mask starts upright in the middle of
+    /// the turned photo, its handles stay under the finger, and a clone spot's source
+    /// follows a drag.
+    func testMasksAndRetouchOnATurnedPhoto() throws {
+        let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: UITestConfig.libraryPath), to: library)
+        app = UITestConfig.makeApp()
+        app.launchArguments = [
+            "-FixtureLibrary", library.path, "-ResetState", "YES", "-ApplePersistenceIgnoreState", "YES",
+            "-OpenAssetIndex", "0", "-EditorTab", "masks",
+        ]
+        app.launch()
+        XCTAssertTrue(waitUntilEnabled("editor.export", timeout: 120) || waitUntilEnabled("toolbar.export", timeout: 5), "the editor never finished decoding")
+        let crop = element("editor.crop").exists ? element("editor.crop") : app.buttons["Crop"].firstMatch
+        crop.tap()
+        XCTAssertTrue(element("crop.rotate").waitForExistence(timeout: 5), "no Rotate button")
+        element("crop.rotate").tap()
+        pause(1)
+        element("crop.done").tap()
+
+        let create = element("mask.create.Radial gradient")
+        XCTAssertTrue(reveal(create, label: "Radial gradient"), "no radial mask button")
+        create.tap()
+        let center = element("mask.handle.center"), canvas = element("photoCanvas")
+        XCTAssertTrue(center.waitForExistence(timeout: 5), "no handles for the new mask")
+        pause(0.5)
+        XCTAssertEqual(center.frame.midX, canvas.frame.midX, accuracy: 3, "the new mask isn't in the middle of the turned photo")
+        XCTAssertEqual(center.frame.midY, canvas.frame.midY, accuracy: 3, "the new mask isn't in the middle of the turned photo")
+        // Upright on screen: the width handle is level with the center, beside it.
+        let width = element("mask.handle.rx")
+        XCTAssertTrue(width.exists, "no width handle")
+        XCTAssertEqual(width.frame.midY, center.frame.midY, accuracy: 3, "the new mask is turned on screen")
+        XCTAssertGreaterThan(abs(width.frame.midX - center.frame.midX), 10, "the new mask is turned on screen")
+
+        let before = center.frame
+        let handle = point(on: center, 0.5, 0.5)
+        handle.press(forDuration: 0.1, thenDragTo: handle.withOffset(CGVector(dx: 40, dy: 20)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        pause(0.5)
+        XCTAssertEqual(center.frame.midX - before.midX, 40, accuracy: 3, "the handle didn't stay under the finger")
+        XCTAssertEqual(center.frame.midY - before.midY, 20, accuracy: 3, "the handle didn't stay under the finger")
+
+        let retouch = element("editor.retouch").exists ? element("editor.retouch") : element("view.retouch")
+        XCTAssertTrue(retouch.waitForExistence(timeout: 3), "no Retouch button")
+        retouch.tap()
+        let clone = app.buttons["Clone"].firstMatch
+        XCTAssertTrue(clone.waitForExistence(timeout: 5), "no Clone tool")
+        clone.tap()
+        let paint = element("retouch.canvas")
+        XCTAssertTrue(paint.waitForExistence(timeout: 5), "no retouch canvas")
+        paint.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.55))
+            .press(forDuration: 0.3, thenDragTo: paint.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.57)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        pause(1)
+        let source = element("retouch.source")
+        XCTAssertTrue(source.waitForExistence(timeout: 3), "no source for the clone spot")
+        let start = source.frame
+        let grip = point(on: source, 0.5, 0.5)
+        grip.press(forDuration: 0.1, thenDragTo: grip.withOffset(CGVector(dx: -30, dy: 25)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        pause(0.5)
+        XCTAssertEqual(source.frame.midX - start.midX, -30, accuracy: 4, "the clone source didn't follow the drag")
+        XCTAssertEqual(source.frame.midY - start.midY, 25, accuracy: 4, "the clone source didn't follow the drag")
+        XCTAssertTrue(element("retouch.done").exists)
+        element("retouch.done").tap()
+    }
+
     private func point(on element: XCUIElement, _ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
         element.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
     }

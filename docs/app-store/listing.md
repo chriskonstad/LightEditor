@@ -390,3 +390,13 @@ Shared by iOS and the Mac.
 • Fixed: a RAW and its JPEG copied into a folder together could get different numbers, pairing the new RAW with an older JPEG.
 • Fixed: when editing another device's library, a cancelled request could wait for the next connection and then run anyway.
 ```
+
+## What's New (1.0.15)
+
+Shared by iOS and the Mac.
+
+```
+• Fixed: Rotate in Crop didn't turn the photo. Each tap now turns it a quarter turn, and your crop, straightening and perspective turn with it. The turn stays with the edit.
+• The button that switches a crop between portrait and landscape has its own icon, so it isn't mistaken for Rotate.
+• With a keyboard, Command-R and Option-Command-R rotate the photo from any tab (Photo menu).
+```

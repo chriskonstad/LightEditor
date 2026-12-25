@@ -388,22 +388,28 @@ final class EditorBehaviorTests: XCTestCase {
         func openCrop() {
             let crop = element("editor.crop").exists ? element("editor.crop") : app.buttons["Crop"].firstMatch
             crop.tap()
-            XCTAssertTrue(element("cropRect").waitForExistence(timeout: 5), "no crop box")
+            XCTAssertTrue(element("cropHandle.topLeft").waitForExistence(timeout: 5), "no crop box")
             pause(0.5)
+        }
+        /// The crop box, between its corner handles. (`cropRect` spans the whole canvas.)
+        func box() -> CGSize {
+            let topLeft = element("cropHandle.topLeft").frame, bottomRight = element("cropHandle.bottomRight").frame
+            return CGSize(width: bottomRight.midX - topLeft.midX, height: bottomRight.midY - topLeft.midY)
         }
         /// Whether the crop box is wider than tall, once it settles that way.
         func waitForLandscape(_ landscape: Bool) -> Bool {
             let deadline = Date().addingTimeInterval(5)
             while Date() < deadline {
-                let frame = element("cropRect").frame
-                if (frame.width > frame.height) == landscape { return true }
+                let size = box()
+                if (size.width > size.height) == landscape { return true }
                 pause(0.25)
             }
             return false
         }
         openCrop()
-        let startFrame = element("cropRect").frame
-        let landscape = startFrame.width > startFrame.height
+        let start = box()
+        XCTAssertGreaterThan(start.width, 50, "no crop box")
+        let landscape = start.width > start.height
         let original = element("aspect.Original")
         XCTAssertTrue(original.waitForExistence(timeout: 3) && original.isHittable, "no Original aspect")
         original.tap()

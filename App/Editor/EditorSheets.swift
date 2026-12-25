@@ -82,15 +82,18 @@ struct CropTools: View {
                                 customHeight = model.crop.aspect.map { "\($0.height)" } ?? ""
                                 customizing = true
                             }
+                            // Swaps the crop between portrait and landscape; Rotate turns the photo.
                             Button {
                                 if let aspect = model.crop.aspect { setAspect(AspectRatio(aspect.height, aspect.width)) }
                             } label: {
-                                Image(systemName: "rotate.right")
+                                Image(systemName: (model.crop.aspect?.value ?? model.frameAspect) < 1 ? "rectangle.landscape.rotate" : "rectangle.portrait.rotate")
                                     .frame(width: Theme.minTouch, height: 32)
                                     .touchTarget(layoutHeight: 32)
                             }
                             .disabled(model.crop.aspect == nil)
-                            .accessibilityLabel("Swap orientation")
+                            .accessibilityLabel("Swap crop orientation")
+                            .accessibilityHint("Switches the crop between portrait and landscape")
+                            .accessibilityIdentifier("aspect.swap")
                         }
                     }
                     VStack(alignment: .leading, spacing: 0) {
@@ -180,13 +183,17 @@ struct CropTools: View {
             let reset = Button("Reset") { model.reset(group: .crop) }
                 .disabled(!model.hasEdits(.crop))
                 .accessibilityIdentifier("crop.reset")
+            let rotate = Button { model.rotate() } label: { Label("Rotate", systemImage: "rotate.left") }
+                .themedBorderedButton()
+                .accessibilityHint("Turns the photo a quarter turn counter-clockwise")
+                .accessibilityIdentifier("crop.rotate")
             let done = Button("Done", action: onDone)
                 .buttonStyle(AccentButtonStyle())
                 .accessibilityIdentifier("crop.done")
             ViewThatFits(in: .horizontal) {
-                HStack { reset.fixedSize(); Spacer(minLength: 8); done.fixedSize() }
+                HStack(spacing: 12) { reset.fixedSize(); rotate.fixedSize(); Spacer(minLength: 8); done.fixedSize() }
                 VStack(alignment: .trailing, spacing: 6) {
-                    HStack { reset; Spacer() }
+                    HStack(spacing: 12) { reset; rotate; Spacer() }
                     done
                 }
             }
@@ -228,10 +235,12 @@ struct CropTools: View {
         return known.contains(aspect) ? nil : aspect
     }
 
+    /// The original's shape, turned with the photo.
     private var originalAspect: AspectRatio {
         let size = model.info?.nativeSize ?? CGSize(width: 3, height: 2)
         let divisor = gcd(Int(size.width), Int(size.height))
-        return AspectRatio(max(Int(size.width) / max(divisor, 1), 1), max(Int(size.height) / max(divisor, 1), 1))
+        let aspect = AspectRatio(max(Int(size.width) / max(divisor, 1), 1), max(Int(size.height) / max(divisor, 1), 1))
+        return model.crop.quarterTurns % 2 == 0 ? aspect : AspectRatio(aspect.height, aspect.width)
     }
 
     private func gcd(_ a: Int, _ b: Int) -> Int { b == 0 ? a : gcd(b, a % b) }

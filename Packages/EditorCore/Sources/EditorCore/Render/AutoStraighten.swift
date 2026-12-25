@@ -50,13 +50,15 @@ public enum AutoStraightener {
     /// The angle that levels the photo, in the recipe's convention (degrees,
     /// positive counter-clockwise): the camera's level reading for an upright
     /// landscape frame if the file has one, else Apple's horizon detection.
-    public static func detect(source: PhotoSource, image: CIImage) async -> (AutoStraighten.Method, Double)? {
+    /// `quarterTurns` is the edit's turn, so Vision sees the photo the right way up;
+    /// the angle that levels it is the same either way.
+    public static func detect(source: PhotoSource, image: CIImage, quarterTurns: Int = 0) async -> (AutoStraighten.Method, Double)? {
         // The decoder reads the level for local files; remote photos bring it along.
         if let roll = try? await RawDecoder.shared.info(for: source).cameraRoll {
             // A camera turned counter-clockwise records a scene turned clockwise.
             return (.camera, roll)
         }
-        if let angle = await horizon(in: image) { return (.horizon, angle) }
+        if let angle = await horizon(in: image, quarterTurns: quarterTurns) { return (.horizon, angle) }
         return nil
     }
 
@@ -67,13 +69,13 @@ public enum AutoStraightener {
     /// photo turned by five known angles, where the tilt is always big enough to
     /// report, takes each turn back off, and uses the median. Measured on the X-T5
     /// sunset: consistent to about 0.3°.
-    public static func horizon(in image: CIImage) async -> Double? {
+    public static func horizon(in image: CIImage, quarterTurns: Int = 0) async -> Double? {
         let scale = min(1, 1024 / max(image.extent.width, image.extent.height))
         let small = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         var found: [Double] = []
         for probe in [-5.0, -2.5, 0, 2.5, 5.0] {
             var turned = Recipe()
-            turned.set(.crop, .crop(CropGeometry(angle: probe)), at: HLCStamp(millis: 0, node: "level"))
+            turned.set(.crop, .crop(CropGeometry(angle: probe, quarterTurns: quarterTurns)), at: HLCStamp(millis: 0, node: "level"))
             let image = GradeGraph.apply(turned, to: small, inputs: GradeInputs(defaults: .generic))
             if let correction = await visionCorrection(image) { found.append(correction + probe) }
         }
@@ -99,7 +101,7 @@ public enum AutoStraightener {
     /// that came with it. Returns nil when there's nothing to do.
     public static func resolve(_ recipe: Recipe, source: PhotoSource, image: CIImage, stamp: HLCStamp) async -> Recipe? {
         guard case .crop(var geometry)? = recipe[.crop], let auto = geometry.auto, !auto.isResolved else { return nil }
-        if let (method, angle) = await detect(source: source, image: image) {
+        if let (method, angle) = await detect(source: source, image: image, quarterTurns: geometry.quarterTurns) {
             geometry.auto = AutoStraighten(method: method, detected: angle, tweak: auto.tweak)
             geometry.angle = min(max(angle + auto.tweak, -45), 45)
         } else {

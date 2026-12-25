@@ -268,11 +268,15 @@ public enum GradeGraph {
         return graded.applyingFilter("CIMix", parameters: ["inputBackgroundImage": image, "inputAmount": amount])
     }
 
-    /// Lens distortion and fringing, perspective, stretch, straighten, then crop.
-    /// The crop rect is normalized to the corrected, stretched, straightened frame,
-    /// which is scaled up just enough that no empty corners show on straighten.
+    /// Lens distortion and fringing, quarter turns, perspective, stretch, straighten,
+    /// then crop. The crop rect is normalized to the turned, corrected, stretched,
+    /// straightened frame, which is scaled up just enough that no empty corners show
+    /// on straighten.
     public static func geometry(_ image: CIImage, _ recipe: Recipe) -> CIImage {
         var warped = LensCorrection.warp(image, recipe)
+        if case .crop(let geometry)? = recipe[.crop], geometry.quarterTurns != 0 {
+            warped = warped.transformed(by: quarterTurnTransform(geometry.quarterTurns, extent: warped.extent))
+        }
         if case .quad(let quad)? = recipe[.perspectiveCorners] { warped = corners(warped, quad) }
         var corrected = perspective(
             warped,
@@ -474,6 +478,20 @@ public enum GradeGraph {
             width: rect.width * extent.width,
             height: rect.height * extent.height
         ).integral.intersection(extent)
+    }
+
+    /// Quarter turns counter-clockwise, keeping the frame's bottom-left corner where it
+    /// was. Exact matrices, so pixels move without resampling.
+    public static func quarterTurnTransform(_ turns: Int, extent: CGRect) -> CGAffineTransform {
+        let rotation: CGAffineTransform
+        switch CropGeometry.normalized(turns) {
+        case 1: rotation = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 0, ty: 0)
+        case 2: rotation = CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: 0, ty: 0)
+        case 3: rotation = CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: 0)
+        default: return .identity
+        }
+        let turned = extent.applying(rotation)
+        return rotation.concatenating(CGAffineTransform(translationX: extent.minX - turned.minX, y: extent.minY - turned.minY))
     }
 
     /// Rotation about the center, scaled so the rotated image covers the original frame.

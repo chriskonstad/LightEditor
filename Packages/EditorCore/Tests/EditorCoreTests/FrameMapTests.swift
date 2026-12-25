@@ -11,6 +11,7 @@ import Testing
 
     enum Edit: String, CaseIterable {
         case none, crop, straighten, cropAndStraighten, keystone, stretch, corners, cornersUncropped, barrel, pincushion, everything
+        case turned, turnedEverything
 
         var recipe: Recipe {
             var recipe = Recipe()
@@ -43,6 +44,15 @@ import Testing
                 recipe.setScalar(.perspectiveVertical, 30, at: stamp)
                 recipe.setScalar(.perspectiveStretchHorizontal, 20, at: stamp)
                 crop(CropGeometry(rect: NormalizedRect(x: 0.1, y: 0.05, width: 0.85, height: 0.9), angle: 5))
+            case .turned: crop(CropGeometry(quarterTurns: 1))
+            case .turnedEverything:
+                var quad = FrameMapTests.quad
+                quad.crop = false
+                recipe.set(.perspectiveCorners, .quad(quad), at: stamp)
+                recipe.setScalar(.lensDistortion, 60, at: stamp)
+                recipe.setScalar(.perspectiveVertical, 30, at: stamp)
+                recipe.setScalar(.perspectiveStretchHorizontal, 20, at: stamp)
+                crop(CropGeometry(rect: NormalizedRect(x: 0.1, y: 0.05, width: 0.85, height: 0.9), angle: 5, quarterTurns: 3))
             }
             return recipe
         }

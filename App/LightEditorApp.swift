@@ -195,6 +195,13 @@ struct EditorCommands: Commands {
             Button("Match Previous") { editor?.matchPrevious() }
                 .disabled(editor == nil || app.previousEdit == nil)
             Divider()
+            Button("Rotate Counterclockwise") { editor?.rotate() }
+                .keyboardShortcut("r")
+                .disabled(editor?.phase != .ready)
+            Button("Rotate Clockwise") { editor?.rotate(clockwise: true) }
+                .keyboardShortcut("r", modifiers: [.command, .option])
+                .disabled(editor?.phase != .ready)
+            Divider()
             Button("Before / After") { editor?.compare.toggle() }
                 .keyboardShortcut("\\", modifiers: [])
                 .disabled(editor == nil)

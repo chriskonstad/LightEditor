@@ -90,8 +90,9 @@ public struct AspectRatio: Codable, Sendable, Hashable, CustomStringConvertible 
     }
 }
 
-/// The crop and straighten state of a photo.
+/// The crop, rotate and straighten state of a photo.
 public struct CropGeometry: Codable, Sendable, Hashable {
+    /// Normalized to the frame after the quarter turns, perspective, stretch and straighten.
     public var rect: NormalizedRect
     /// Straighten angle in degrees, positive is counter-clockwise.
     public var angle: Double
@@ -99,15 +100,24 @@ public struct CropGeometry: Codable, Sendable, Hashable {
     /// Set when the angle came from auto straighten, so pasting it finds each
     /// photo's own level instead of copying the angle.
     public var auto: AutoStraighten?
+    /// Quarter turns counter-clockwise, 0...3: the Rotate button. Applied right after
+    /// lens correction, so perspective, straighten and crop all work on the photo
+    /// the right way up. `QuarterTurn.turning` turns an edit.
+    public var quarterTurns: Int {
+        didSet { quarterTurns = Self.normalized(quarterTurns) }
+    }
 
-    public init(rect: NormalizedRect = .full, angle: Double = 0, aspect: AspectRatio? = nil, auto: AutoStraighten? = nil) {
+    public init(rect: NormalizedRect = .full, angle: Double = 0, aspect: AspectRatio? = nil, auto: AutoStraighten? = nil, quarterTurns: Int = 0) {
         self.rect = rect
         self.angle = angle
         self.aspect = aspect
         self.auto = auto
+        self.quarterTurns = Self.normalized(quarterTurns)
     }
 
-    public var isIdentity: Bool { rect.isFull && abs(angle) < 1e-6 }
+    public var isIdentity: Bool { rect.isFull && abs(angle) < 1e-6 && quarterTurns == 0 }
+
+    static func normalized(_ turns: Int) -> Int { ((turns % 4) + 4) % 4 }
 
     /// For pasting onto another photo: auto straighten is found again there,
     /// keeping the fine-tune; the angle stays as the fallback.
@@ -247,7 +257,7 @@ public enum ParamValue: Sendable, Hashable {
 
 extension ParamValue: Codable {
     private enum CodingKeys: String, CodingKey {
-        case x, y, curve, lut, name, amount, crop, angle, aspect, level, mask, retouch, rgb, canvas, watermark, quad, uncropped
+        case x, y, curve, lut, name, amount, crop, angle, aspect, level, mask, retouch, rgb, canvas, watermark, quad, uncropped, turns
     }
 
     public init(from decoder: any Decoder) throws {
@@ -269,7 +279,8 @@ extension ParamValue: Codable {
                 rect: try container.decode(NormalizedRect.self, forKey: .crop),
                 angle: try container.decodeIfPresent(Double.self, forKey: .angle) ?? 0,
                 aspect: try container.decodeIfPresent(AspectRatio.self, forKey: .aspect),
-                auto: try container.decodeIfPresent(AutoStraighten.self, forKey: .level)
+                auto: try container.decodeIfPresent(AutoStraighten.self, forKey: .level),
+                quarterTurns: try container.decodeIfPresent(Int.self, forKey: .turns) ?? 0
             ))
         } else if container.contains(.retouch) {
             self = .retouch(try container.decode(RetouchSpot.self, forKey: .retouch))
@@ -315,6 +326,8 @@ extension ParamValue: Codable {
             try container.encode(geometry.angle, forKey: .angle)
             try container.encodeIfPresent(geometry.aspect, forKey: .aspect)
             try container.encodeIfPresent(geometry.auto, forKey: .level)
+            // Left out unless turned, so edits without a turn encode as before.
+            if geometry.quarterTurns != 0 { try container.encode(geometry.quarterTurns, forKey: .turns) }
         case .mask(let layer):
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode(layer, forKey: .mask)

@@ -5,7 +5,7 @@ import simd
 /// Where each point of the original photo lands in the frame on screen, and back.
 ///
 /// Masks and retouch spots are stored on the original (`NormalizedPoint`), while the
-/// photo shows straightened, corrected for perspective and cropped. This is
+/// photo shows turned, straightened, corrected for perspective and cropped. This is
 /// `GradeGraph.geometry` as a function of points instead of pixels, so handles and
 /// brushes can work on the photo as it's shown. Both sides are normalized from the
 /// top left; points outside 0...1 are cut off by the crop or outside the original.
@@ -33,9 +33,15 @@ public struct FrameMap: Sendable, Equatable {
         var changed = false
 
         distortion = recipe.scalar(.lensDistortion) ?? 0
+        if case .crop(let geometry)? = recipe[.crop], geometry.quarterTurns != 0 {
+            let turn = GradeGraph.quarterTurnTransform(geometry.quarterTurns, extent: extent)
+            total = total.followed(by: turn)
+            extent = extent.applying(turn)
+            changed = true
+        }
         if case .quad(let quad)? = recipe[.perspectiveCorners], let layout = GradeGraph.cornersLayout(extent: extent, quad) {
             let from = quad.corners.map { CGPoint(x: extent.minX + $0.x * extent.width, y: extent.minY + (1 - $0.y) * extent.height) }
-            total = Homography(from: from, to: layout.quadRect.cornersClockwise)
+            total = total.followed(by: Homography(from: from, to: layout.quadRect.cornersClockwise))
                 .followed(by: CGAffineTransform(translationX: -layout.output.minX, y: -layout.output.minY))
             extent = CGRect(origin: .zero, size: layout.size)
             changed = true

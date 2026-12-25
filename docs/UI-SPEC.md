@@ -146,13 +146,13 @@ On the photo (cropped, as in the tabs):
 - heal and clone spots show a dashed source circle you can drag. The source can be on a part that was cropped away; at Fit its circle then waits at the view's edge.
 
 **Crop mode** replaces the tabs with the crop tools. One finger moves the crop box or drags a corner; two fingers zoom and pan, and zoomed in, drags move the box by finer steps:
-- aspect chips: Free, Original, 1:1, 4:5, 3:2, 4:3, 16:9, 65:24 XPan, Custom… (enter any width and height) and swap orientation;
+- aspect chips: Free, Original, 1:1, 4:5, 3:2, 4:3, 16:9, 65:24 XPan, Custom… (enter any width and height) and swap crop orientation (portrait ⇄ landscape crop; its icon is a rectangle turning, so it isn't mistaken for Rotate);
 - Straighten (±45°) with an **Auto** button and, once used, an "Auto · Camera level" or "Auto · Horizon" badge. The slider then fine-tunes the found angle. Double-tap resets to 0 and turns Auto off;
 - Vertical perspective and Horizontal perspective;
-- **Four corners** ("On" when set) with "Set Corners…" / "Edit Corners…": the photo switches to how it was shot (no perspective, straighten or crop), with four handles joined by an amber outline, a grid that follows the shape's perspective, and the outside dimmed. Drag the corners onto something that should be rectangular; a handle can't fold the shape over itself. "Apply" goes back to the crop tool with the shape made rectangular (its size follows the shape's sides); "Remove Corners" turns it off. The keystone sliders, straighten and crop then apply on top;
-- Reset and Done.
+- **Four corners** ("On" when set) with "Set Corners…" / "Edit Corners…": the photo switches to how it was shot, turned the right way up (no perspective, straighten or crop), with four handles joined by an amber outline, a grid that follows the shape's perspective, and the outside dimmed. Drag the corners onto something that should be rectangular; a handle can't fold the shape over itself. "Apply" goes back to the crop tool with the shape made rectangular (its size follows the shape's sides); "Remove Corners" turns it off. The keystone sliders, straighten and crop then apply on top;
+- Reset, **Rotate** and Done. Rotate turns the photo a quarter turn counter-clockwise on each tap; the crop box, aspect (Original stays Original), straighten, perspective and four corners turn with it, so nothing jumps. It's one undo step, and Reset undoes the turn with the rest of the crop. On the Mac, Photo ▸ Rotate Counterclockwise (⌘R) and Rotate Clockwise (⌥⌘R) work from any tab.
 
-The photo shows the corrected, straightened frame with the crop rectangle, corner handles, a fine square grid and the thirds, and the area outside the crop is dimmed.
+The photo shows the turned, corrected, straightened frame with the crop rectangle, corner handles, a fine square grid and the thirds, and the area outside the crop is dimmed.
 
 ## iPhone — Editor (landscape)
 

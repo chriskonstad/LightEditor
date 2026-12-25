@@ -696,7 +696,9 @@ final class EditorModel: Identifiable {
             copy.set(.crop, .crop(geometry), at: stamp)
         }
         if isCropping, editingCorners {
-            for key in [ParamKey.perspectiveCorners, .perspectiveVertical, .perspectiveHorizontal, .perspectiveStretchHorizontal, .perspectiveStretchVertical, .crop] { copy.set(key, nil, at: stamp) }
+            for key in [ParamKey.perspectiveCorners, .perspectiveVertical, .perspectiveHorizontal, .perspectiveStretchHorizontal, .perspectiveStretchVertical] { copy.set(key, nil, at: stamp) }
+            // The corners are placed on the photo turned the right way up, before straighten and crop.
+            copy.set(.crop, .crop(CropGeometry(quarterTurns: crop.quarterTurns)), at: stamp)
         }
         return copy
     }
@@ -1489,6 +1491,24 @@ final class EditorModel: Identifiable {
 
     func setCropLive(_ geometry: CropGeometry) { setLive(.crop, .crop(geometry)) }
 
+    /// Turns the photo a quarter turn, counter-clockwise unless `clockwise`: the crop,
+    /// perspective and corners turn with it, as one history step.
+    func rotate(clockwise: Bool = false) {
+        guard phase == .ready else { return }
+        set(QuarterTurn.turning(recipe, clockwise: clockwise), label: clockwise ? "Rotate right" : "Rotate left")
+        // The frame changes shape, so a zoomed-in view would land somewhere else.
+        if case .actual = zoom { zoom = .fit }
+    }
+
+    /// Whether four corners, stretch or a sideways turn give the uncropped frame a
+    /// different shape from the original's.
+    private var changesFrameShape: Bool {
+        perspectiveCorners != nil
+            || crop.quarterTurns % 2 != 0
+            || (recipe.scalar(.perspectiveStretchHorizontal) ?? 0) != 0
+            || (recipe.scalar(.perspectiveStretchVertical) ?? 0) != 0
+    }
+
     /// The four perspective corners, or nil when they aren't set.
     var perspectiveCorners: PerspectiveQuad? {
         if case .quad(let quad)? = recipe[.perspectiveCorners] { return quad }
@@ -1502,9 +1522,7 @@ final class EditorModel: Identifiable {
             return displayedImageSize.width / displayedImageSize.height
         }
         guard let size = base?.size, size.height > 0 else { return 3 / 2 }
-        if perspectiveCorners != nil
-            || (recipe.scalar(.perspectiveStretchHorizontal) ?? 0) != 0
-            || (recipe.scalar(.perspectiveStretchVertical) ?? 0) != 0 {
+        if changesFrameShape {
             var uncropped = recipe
             if case .crop(var g)? = uncropped[.crop] {
                 g.rect = .full
@@ -1527,8 +1545,9 @@ final class EditorModel: Identifiable {
         isLeveling = true
         let source = session.original
         let image = UncheckedImage(decoded.image)
+        let turns = crop.quarterTurns
         let task = app.jobs.run("Finding the level", detail: filename) { _ in
-            await AutoStraightener.detect(source: source, image: image.image).map { LevelResult(method: $0.0, angle: $0.1) }
+            await AutoStraightener.detect(source: source, image: image.image, quarterTurns: turns).map { LevelResult(method: $0.0, angle: $0.1) }
         }
         Task {
             defer { isLeveling = false }
@@ -1742,11 +1761,9 @@ final class EditorModel: Identifiable {
     /// has the border, which is an output setting for exports.
     var savedImageFullSize: CGSize? {
         guard let native = info?.nativeSize, native.width > 0, native.height > 0 else { return nil }
-        if perspectiveCorners != nil
-            || (recipe.scalar(.perspectiveStretchHorizontal) ?? 0) != 0
-            || (recipe.scalar(.perspectiveStretchVertical) ?? 0) != 0 {
-            // Corners and stretch change the frame's shape; measure it through the real
-            // geometry (extents only, nothing is rendered).
+        if changesFrameShape {
+            // Corners, stretch and turns change the frame's shape; measure it through the
+            // real geometry (extents only, nothing is rendered).
             let frame = GradeGraph.geometry(CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: native)), recipe).extent.size
             if frame.width.isFinite, frame.width >= 1 { return CGSize(width: frame.width.rounded(), height: frame.height.rounded()) }
         }

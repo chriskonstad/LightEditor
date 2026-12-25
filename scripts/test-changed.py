@@ -93,7 +93,7 @@ RULES = [
     (["App/Editor/EditorScreens.swift", "App/Editor/FinishPanel.swift", "App/Editor/WatermarkOverlay.swift", "App/Editor/LastUsedFinishing.swift",
       "App/Editor/Controls/ToneCurveEditor.swift", "App/Editor/Controls/ControlTouches.swift", "App/Editor/Controls/CanvasInput.swift",
       "App/Editor/TonePickerOverlay.swift", "App/Editor/EditorModel+ToneCurve.swift",
-      "App/Editor/MaskCanvasOverlay.swift", "App/Editor/EditorModel+Masks.swift"],
+      "App/Editor/MaskCanvasOverlay.swift", "App/Editor/EditorModel+Masks.swift", "App/Editor/EditorSheets.swift"],
      "ui", "EditorBehaviorTests"),
     (["App/Library/**", "App/Editor/EditorSheets.swift", "App/Editor/SavedImageSheet.swift", "App/Editor/EditorModel.swift",
       "App/Shared/AppModel.swift"],

@@ -371,6 +371,66 @@ final class EditorBehaviorTests: XCTestCase {
         XCTAssertEqual(center.frame.midY, canvas.frame.midY, accuracy: 3)
     }
 
+    /// Rotate in Crop turns the photo a quarter turn on each tap, with "Original"
+    /// selected too, and the turn stays with the edit after leaving and reopening the
+    /// photo. (Reported in 1.0.14: the only rotate-looking button swapped the crop's
+    /// shape, and nothing turned the photo.)
+    func testRotateTurnsThePhotoAndIsKept() throws {
+        let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: UITestConfig.libraryPath), to: library)
+        app = UITestConfig.makeApp()
+        app.launchArguments = [
+            "-FixtureLibrary", library.path, "-ResetState", "YES", "-ApplePersistenceIgnoreState", "YES",
+            "-OpenAssetIndex", "0",
+        ]
+        app.launch()
+        XCTAssertTrue(waitUntilEnabled("editor.export", timeout: 120) || waitUntilEnabled("toolbar.export", timeout: 5), "the editor never finished decoding")
+        func openCrop() {
+            let crop = element("editor.crop").exists ? element("editor.crop") : app.buttons["Crop"].firstMatch
+            crop.tap()
+            XCTAssertTrue(element("cropRect").waitForExistence(timeout: 5), "no crop box")
+            pause(0.5)
+        }
+        /// Whether the crop box is wider than tall, once it settles that way.
+        func waitForLandscape(_ landscape: Bool) -> Bool {
+            let deadline = Date().addingTimeInterval(5)
+            while Date() < deadline {
+                let frame = element("cropRect").frame
+                if (frame.width > frame.height) == landscape { return true }
+                pause(0.25)
+            }
+            return false
+        }
+        openCrop()
+        let startFrame = element("cropRect").frame
+        let landscape = startFrame.width > startFrame.height
+        let original = element("aspect.Original")
+        XCTAssertTrue(original.waitForExistence(timeout: 3) && original.isHittable, "no Original aspect")
+        original.tap()
+        pause(0.5)
+        let rotate = element("crop.rotate")
+        XCTAssertTrue(rotate.waitForExistence(timeout: 3), "no Rotate button")
+        for turn in 1...3 {
+            XCTAssertTrue(rotate.isEnabled, "Rotate is disabled")
+            rotate.tap()
+            XCTAssertTrue(waitForLandscape(turn % 2 == 0 ? landscape : !landscape), "tap \(turn) didn't turn the photo")
+        }
+        element("crop.done").tap()
+
+        // Leave and reopen: the photo is still turned.
+        if element("editor.back").waitForExistence(timeout: 2) {
+            element("editor.back").tap()
+        } else {
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+        let tile = element("library.photo.0")
+        XCTAssertTrue(tile.waitForExistence(timeout: 10), "didn't get back to the library")
+        tile.tap()
+        XCTAssertTrue(waitUntilEnabled("editor.export", timeout: 120) || waitUntilEnabled("toolbar.export", timeout: 5), "the photo didn't reopen")
+        openCrop()
+        XCTAssertTrue(waitForLandscape(!landscape), "the turn wasn't kept")
+    }
+
     private func point(on element: XCUIElement, _ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
         element.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
     }

@@ -470,6 +470,55 @@ final class FeatureTourTests: XCTestCase {
         shot("back-in-the-editor")
     }
 
+    /// Rotate in Crop: each tap turns the photo a quarter turn counter-clockwise, with
+    /// the crop, straighten and Original aspect turning along, and the turn is kept
+    /// after leaving and reopening the photo.
+    func testRotate() throws {
+        let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: UITestConfig.libraryPath), to: library)
+        app = UITestConfig.makeApp()
+        app.launchArguments = [
+            "-FixtureLibrary", library.path, "-ResetState", "YES", "-ApplePersistenceIgnoreState", "YES",
+            "-OpenAssetIndex", "0",
+        ]
+        app.launch()
+        XCTAssertTrue(waitUntilEnabled("editor.export", timeout: 120), "the editor never finished decoding")
+        pause(1)
+        shot("photo-as-shot")
+        XCTAssertTrue(tapIfPresent("editor.crop") || tapIfPresent("Crop"), "no crop tool")
+        pause(1)
+        XCTAssertTrue(tapIfPresent("aspect.Original"), "no Original aspect")
+        pause(0.8)
+        shot("crop-original-aspect")
+        for turn in 1...4 {
+            XCTAssertTrue(tapIfPresent("crop.rotate"), "no Rotate button")
+            pause(1.2)
+            shot("rotated-\(turn * 90)-degrees")
+        }
+        // A crop and straighten turn with the photo.
+        let box = element("cropRect").frame
+        let corner = element("cropHandle.topLeft").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        corner.press(forDuration: 0.1, thenDragTo: corner.withOffset(CGVector(dx: box.width * 0.3, dy: box.height * 0.15)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        let straighten = element("slider.straighten")
+        if straighten.exists, straighten.isHittable { drag(straighten, from: 0.5, to: 0.58) }
+        pause(0.8)
+        shot("cropped-and-straightened")
+        XCTAssertTrue(tapIfPresent("crop.rotate"), "no Rotate button")
+        pause(1.2)
+        shot("crop-turned-with-the-photo")
+        XCTAssertTrue(tapIfPresent("crop.done"), "no Done button")
+        pause(1)
+        shot("rotated-edit")
+
+        if !tapIfPresent("editor.back", timeout: 2) { app.navigationBars.buttons.firstMatch.tap() }
+        pause(1.5)
+        shot("library-shows-the-turn")
+        XCTAssertTrue(tapIfPresent("library.photo.0", timeout: 10), "didn't get back to the library")
+        XCTAssertTrue(waitUntilEnabled("editor.export", timeout: 120), "the photo didn't reopen")
+        pause(1)
+        shot("reopened-still-turned")
+    }
+
     // MARK: Helpers
 
     /// Recovering from failures: a Detail change whose decode fails leaves the photo

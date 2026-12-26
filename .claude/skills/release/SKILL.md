@@ -34,9 +34,12 @@ Performance numbers only count from real devices; the Simulator is fine for logi
 ## 3. Upload the builds
 
 ```sh
-scripts/testflight.sh          # iPhone and iPad; also sends it to the external "Friends" group
-scripts/testflight.sh --mac    # the Mac
+scripts/testflight.sh --release-icon          # iPhone and iPad; also sends it to the external "Friends" group
+scripts/testflight.sh --mac --release-icon    # the Mac
 ```
+
+**Always pass `--release-icon` for an App Store build.** Without it the build gets the beta
+icon (`AppIconBeta`), which is only for TestFlight-only builds.
 
 Build numbers are timestamps, printed as it archives. Read one back from an archive with:
 

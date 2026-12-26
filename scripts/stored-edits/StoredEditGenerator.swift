@@ -33,7 +33,7 @@ import Testing
         case .crop:
             recipe.set(spec.key, .crop(CropGeometry(
                 rect: NormalizedRect(x: 0.05, y: 0.1, width: 0.9, height: 0.8), angle: 1.5, aspect: AspectRatio(3, 2),
-                auto: AutoStraighten(method: .horizon, detected: 1.25, tweak: 0.25)
+                auto: AutoStraighten(method: .horizon, detected: 1.25, tweak: 0.25), quarterTurns: 1
             )), at: stamp())
         case .color:
             recipe.set(spec.key, .color(SRGBColor(red: 1, green: 0.5, blue: 0.25)), at: stamp())

@@ -400,3 +400,12 @@ Shared by iOS and the Mac.
 • The button that switches a crop between portrait and landscape has its own icon, so it isn't mistaken for Rotate.
 • With a keyboard, Command-R and Option-Command-R rotate the photo from any tab (Photo menu).
 ```
+
+## What's New (1.0.16)
+
+Shared by iOS and the Mac.
+
+```
+• Move, resize, stretch and turn Brush, Subject, Sky, People, Background and Object masks. Choose Move next to Paint and Erase, or turn on "Move and resize", then drag the box on the photo. "Reset position and size" puts it back.
+• Tone curve: drag anywhere on the line to add a point and move it in one go. Tapping the line still adds one too.
+```

@@ -362,14 +362,16 @@ struct ComponentSettings: View {
         VStack(alignment: .leading, spacing: 4) {
             switch component.shape {
             case .brush:
-                hint("Paint on the photo. Pull away from a slider for fine control.")
-                Picker("Brush", selection: $model.brushErase) {
-                    Label("Paint", systemImage: "paintbrush.pointed").tag(false)
-                    Label("Erase", systemImage: "eraser").tag(true)
+                hint(model.isMovingMask ? Self.moveHint : "Paint on the photo. Pull away from a slider for fine control.")
+                Picker("Brush", selection: brushMode) {
+                    Label("Paint", systemImage: "paintbrush.pointed").tag(BrushMode.paint)
+                    Label("Erase", systemImage: "eraser").tag(BrushMode.erase)
+                    Label("Move", systemImage: "arrow.up.and.down.and.arrow.left.and.right").tag(BrushMode.move)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .accessibilityIdentifier("brush.mode")
+                resetPositionButton
                 settingSlider("Size", value: model.brushSize, range: 0.005...0.2, format: "\(Int((model.brushSize * 1000).rounded()))") { model.brushSize = $0 }
                 settingSlider("Feather", value: model.brushFeather, range: 0...1, format: "\(Int((model.brushFeather * 100).rounded()))%") { model.brushFeather = $0 }
                 settingSlider("Flow", value: model.brushFlow, range: 0.05...1, format: "\(Int((model.brushFlow * 100).rounded()))%") { model.brushFlow = $0 }
@@ -422,12 +424,54 @@ struct ComponentSettings: View {
                     model.editSelectedShape { $0 = .depth(near: near, far: far, feather: value) }
                 }
             case .object:
-                hint("Tap the photo to select an object. Tap again to add more of it.")
+                hint(model.isMovingMask ? Self.moveHint : "Tap the photo to select an object. Tap again to add more of it.")
+                moveControls
             case .ai:
-                EmptyView()
+                if model.isMovingMask, model.selectedPartBounds == nil {
+                    hint("It can be moved once it's analyzed.")
+                } else if model.isMovingMask {
+                    hint(Self.moveHint)
+                }
+                moveControls
             }
         }
         .padding(.vertical, 4)
+    }
+
+    private static let moveHint = "Drag the box to move it. Drag the corner to resize and turn it, or a side to stretch it."
+
+    private enum BrushMode { case paint, erase, move }
+
+    private var brushMode: Binding<BrushMode> {
+        Binding(
+            get: { model.isMovingMask ? .move : model.brushErase ? .erase : .paint },
+            set: { mode in
+                model.isMovingMask = mode == .move
+                if mode != .move { model.brushErase = mode == .erase }
+            }
+        )
+    }
+
+    /// The switch between the part's own tool and its move box, for AI and object parts.
+    @ViewBuilder
+    private var moveControls: some View {
+        Toggle(isOn: $model.isMovingMask) {
+            Label("Move and resize", systemImage: "arrow.up.and.down.and.arrow.left.and.right")
+        }
+        .font(.subheadline)
+        .tint(Theme.accent)
+        .accessibilityIdentifier("mask.move")
+        resetPositionButton
+    }
+
+    @ViewBuilder
+    private var resetPositionButton: some View {
+        if component.placement != nil {
+            Button("Reset position and size", systemImage: "arrow.uturn.backward") { model.resetSelectedTransform() }
+                .font(.subheadline)
+                .frame(minHeight: Theme.minTouch)
+                .accessibilityIdentifier("mask.move.reset")
+        }
     }
 
     private func commitRange(_ what: String) {

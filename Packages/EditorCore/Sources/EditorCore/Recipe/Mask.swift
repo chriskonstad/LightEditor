@@ -154,12 +154,22 @@ public struct MaskComponent: Codable, Sendable, Hashable, Identifiable {
     public var operation: Operation
     public var inverted: Bool
     public var shape: MaskShape
+    /// Where a brush, AI or object part was moved, resized or turned to. Absent (and
+    /// left out of the stored edit) until it's moved; other shapes ignore it.
+    public var transform: MaskTransform?
 
-    public init(id: UUID = UUID(), operation: Operation = .add, inverted: Bool = false, shape: MaskShape) {
+    public init(id: UUID = UUID(), operation: Operation = .add, inverted: Bool = false, shape: MaskShape, transform: MaskTransform? = nil) {
         self.id = id
         self.operation = operation
         self.inverted = inverted
         self.shape = shape
+        self.transform = transform
+    }
+
+    /// The transform that applies: only movable shapes have one, and no-op ones don't count.
+    public var placement: MaskTransform? {
+        guard shape.isMovable, let transform, !transform.isIdentity else { return nil }
+        return transform
     }
 }
 

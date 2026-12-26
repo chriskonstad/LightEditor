@@ -104,7 +104,8 @@ From top to bottom:
        - The mask list. Each row shows its icon, name, adjustment count and a show/hide eye, with a menu for Duplicate and Delete; "+ New" adds a mask. Press and hold a row to see that mask's overlay until release, whatever the "Show overlay" toggle says.
        - The selected mask's parts. Each part shows its operation (+ add, − subtract, ∩ intersect), name and AI status (Analyzing…, or why nothing was found), with a menu for Combine, Invert and Delete; "+ Add" adds a part with any operation.
        - The selected part's settings:
-         - Brush: Paint/Erase, Size, Feather, Flow.
+         - Brush: Paint/Erase/Move, Size, Feather, Flow.
+         - Subject, Sky, People, Background and Object: a "Move and resize" switch. While it's on (or the brush is on Move), the photo shows the part's move box instead of its own tool, and a moved part gets "Reset position and size". Picking another part turns it off. An AI part can be moved once it's analyzed.
          - Luminance range, Color range and Depth range: **tap the photo to pick**. Luminance centers its range on the tapped tone, Depth on the tapped distance (keeping the range's width), and Color picks the tapped color. Luminance has Dark end, Bright end and Smoothness; Depth has Near, Far and Smoothness over a near-to-far bar. The depth map is measured once per photo ("Measuring depth" in the job tray, "Analyzing…" on the part); a tap before it's ready says so.
          - Radial: Feather, Angle.
          - Luminance: a gradient bar plus Dark end, Bright end, Smoothness.
@@ -116,6 +117,7 @@ From top to bottom:
        - Radial gradient: the ellipse and its feather ring, with center and edge handles. Panning and zooming as for the linear gradient.
        - Brush: one finger paints, with a size cursor (red while erasing); two fingers pinch to zoom and drag to pan, and a second finger cancels a stroke in progress. As in Retouch, the brush stays the same size on screen, so zooming in paints finer.
        - Object and color: tap to add to the selection or pick the color; drag to pan and pinch to zoom.
+       - Move box (brush on Move, or "Move and resize" on, issue #9): a dashed frame around what the part selects. Drag inside it, or its middle handle, to move the part; drag the corner handle to resize and turn it at once (snapping to right angles); drag the right or bottom side's handle to stretch it. It follows the finger on the cropped, straightened photo. Painting or tapping afterwards lands under the finger, and a moved part's edge continues past the frame, so a sky or subject the frame cut off stays cut off.
        - The selected mask is tinted red when the overlay is on.
    - **Finish:** what frames the cropped photo, shown on the photo and in every save and export:
      - A caption first: "For exports and shares. The photo saved in Photos stays without a border or watermark." Border and watermark are output settings, not part of the look: they show in the preview, exports and shares, not in the image saved to Photos or in presets, and copy and paste as their own group.

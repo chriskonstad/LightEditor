@@ -44,6 +44,7 @@ public enum MaskRenderer {
         var result: CIImage?
         for component in layer.components {
             var mask = componentImage(component.shape, extent: extent, current: current, ai: ai)
+            if let placement = component.placement { mask = placed(mask, placement, extent: extent) }
             if component.inverted { mask = mask.applyingFilter("CIColorInvert") }
             switch component.operation {
             case .add:
@@ -140,6 +141,68 @@ public enum MaskRenderer {
             "inputBVector": CIVector(x: 0, y: 0, z: amount, w: 0),
         ])
     }
+
+    /// A part's mask moved, resized or turned. What comes in from past the frame
+    /// continues its edge: a sky or a subject cut off by the frame stays cut off by it.
+    static func placed(_ mask: CIImage, _ transform: MaskTransform, extent: CGRect) -> CIImage {
+        mask.clampedToExtent().transformed(by: transform.affine(in: extent)).cropped(to: extent)
+    }
+
+    /// The box around what a movable part selects before its transform, on the
+    /// original: the frame the editor's move tool draws. Nil when there's nothing to
+    /// show yet (an AI mask still computing, or an empty brush).
+    ///
+    /// Renders the part small and finds where it's above 5%, so feathered edges and
+    /// erased strokes count as they show. Cached by content, since the tool asks for
+    /// it on every drag.
+    public static func bounds(of shape: MaskShape, aspect: Double, ai: (any AIMaskProvider)?) -> NormalizedRect? {
+        guard shape.isMovable, aspect > 0 else { return nil }
+        if case .brush(let strokes) = shape, strokes.allSatisfy({ $0.erase || $0.points.isEmpty }) { return nil }
+        // An AI mask is measured once it's computed, and again if it's computed afresh
+        // (after a lens change), so its entry remembers which image it measured.
+        var source: CIImage?
+        if shape.isAI {
+            source = ai?.mask(for: AIMaskStore.canonical(shape))
+            guard source != nil else { return nil }
+        }
+        var hasher = Hasher()
+        hasher.combine(shape)
+        hasher.combine(Int(aspect * 1000))
+        let key = hasher.finalize()
+        if let hit = boundsCache.withLock({ $0[key] }), hit.source?.value === source { return hit.rect }
+
+        let longEdge = 256.0
+        let width = Int(aspect >= 1 ? longEdge : max(longEdge * aspect, 1))
+        let height = Int(aspect >= 1 ? max(longEdge / aspect, 1) : longEdge)
+        let extent = CGRect(x: 0, y: 0, width: width, height: height)
+        let image = componentImage(shape, extent: extent, current: black(extent), ai: ai)
+        var pixels = [UInt8](repeating: 0, count: width * height)
+        pixels.withUnsafeMutableBytes { raw in
+            RenderContext.shared.render(image, toBitmap: raw.baseAddress!, rowBytes: width, bounds: extent, format: .L8, colorSpace: nil)
+        }
+        var minX = width, minY = height, maxX = -1, maxY = -1
+        for row in 0..<height {
+            for column in 0..<width where pixels[row * width + column] > 12 {
+                minX = min(minX, column); maxX = max(maxX, column)
+                minY = min(minY, row); maxY = max(maxY, row)
+            }
+        }
+        var rect: NormalizedRect?
+        if maxX >= minX, maxY >= minY {
+            // The bitmap's first row is the image's top, as normalized points count.
+            rect = NormalizedRect(
+                x: Double(minX) / Double(width), y: Double(minY) / Double(height),
+                width: Double(maxX - minX + 1) / Double(width), height: Double(maxY - minY + 1) / Double(height)
+            )
+        }
+        boundsCache.withLock { cache in
+            if cache.count > 64 { cache.removeAll() }
+            cache[key] = (rect, source.map { UncheckedBox($0) })
+        }
+        return rect
+    }
+
+    private static let boundsCache = Mutex<[Int: (rect: NormalizedRect?, source: UncheckedBox<CIImage>?)]>([:])
 
     /// Stretches a mask image over `extent`, smoothly.
     static func fit(_ mask: CIImage, to extent: CGRect) -> CIImage {

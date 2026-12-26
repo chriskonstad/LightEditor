@@ -470,6 +470,83 @@ final class FeatureTourTests: XCTestCase {
         shot("back-in-the-editor")
     }
 
+    /// Moving a mask that has no handles of its own (issue #9): paint a brush mask, then
+    /// Move shows a box around it, to drag, resize and turn by the corner, and stretch
+    /// by a side. Painting again lands under the finger, and Reset puts it back. AI and
+    /// object masks share the same box, but Vision doesn't run in the simulator.
+    func testMoveMask() throws {
+        let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: UITestConfig.libraryPath), to: library)
+        app = UITestConfig.makeApp()
+        app.launchArguments = [
+            "-FixtureLibrary", library.path, "-ResetState", "YES", "-ApplePersistenceIgnoreState", "YES",
+            "-OpenAsset", "DSC04921.ARW", "-EditorTab", "masks",
+        ]
+        app.launch()
+        XCTAssertTrue(waitUntilEnabled("editor.export", timeout: 120), "the editor never finished decoding")
+        pause(1)
+        func move(_ target: XCUIElement, by offset: CGVector) {
+            let grip = target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            grip.press(forDuration: 0.1, thenDragTo: grip.withOffset(offset), withVelocity: .slow, thenHoldForDuration: 0.3)
+            pause(0.5)
+        }
+        XCTAssertTrue(tapIfPresent("mask.create.Brush"), "couldn't create a brush mask")
+        pause(0.8)
+        let canvas = element("mask.brushCanvas")
+        XCTAssertTrue(canvas.waitForExistence(timeout: 5), "no brush canvas")
+        func paint(from: CGVector, to: CGVector) {
+            canvas.coordinate(withNormalizedOffset: from)
+                .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: to), withVelocity: .slow, thenHoldForDuration: 0.1)
+            pause(0.6)
+        }
+        paint(from: CGVector(dx: 0.3, dy: 0.35), to: CGVector(dx: 0.45, dy: 0.42))
+        paint(from: CGVector(dx: 0.32, dy: 0.45), to: CGVector(dx: 0.42, dy: 0.32))
+        shot("brush-mask-painted")
+
+        let mode = element("brush.mode")
+        let moveSegment = mode.buttons["Move"].firstMatch
+        XCTAssertTrue(moveSegment.waitForExistence(timeout: 3), "no Move option for the brush")
+        moveSegment.tap()
+        let center = element("mask.move.center")
+        XCTAssertTrue(center.waitForExistence(timeout: 3), "Move didn't show the box")
+        shot("move-shows-a-box-around-the-mask")
+
+        let before = center.frame
+        move(center, by: CGVector(dx: 70, dy: 40))
+        XCTAssertGreaterThan(element("mask.move.center").frame.midX - before.midX, 40, "the box didn't follow the drag")
+        shot("mask-moved")
+        let corner = element("mask.move.corner")
+        move(corner, by: CGVector(dx: 30, dy: -45))
+        shot("corner-resized-and-turned")
+        move(element("mask.move.width"), by: CGVector(dx: 35, dy: 10))
+        shot("side-stretched")
+
+        let exposure = element("mask.slider.light.exposure")
+        if reveal(exposure, label: "Exposure") {
+            drag(exposure, from: 0.5, to: 0.8)
+            shot("moved-mask-brightened")
+        } else {
+            XCTFail("couldn't find the mask's exposure slider")
+        }
+
+        // Back to painting: a new stroke lands under the finger, not moved along.
+        // XCUITest scrolls the panel back up to what it taps.
+        let paintSegment = element("brush.mode").buttons["Paint"].firstMatch
+        XCTAssertTrue(paintSegment.waitForExistence(timeout: 3), "no Paint option")
+        paintSegment.tap()
+        pause(0.6)
+        XCTAssertTrue(canvas.waitForExistence(timeout: 3), "Paint didn't bring the brush back")
+        paint(from: CGVector(dx: 0.6, dy: 0.7), to: CGVector(dx: 0.75, dy: 0.72))
+        shot("painted-after-moving")
+
+        let reset = element("mask.move.reset")
+        XCTAssertTrue(reset.waitForExistence(timeout: 3), "no Reset for a moved mask")
+        reset.tap()
+        pause(0.8)
+        XCTAssertFalse(element("mask.move.reset").exists, "Reset left the mask moved")
+        shot("reset-puts-it-back")
+    }
+
     /// Rotate in Crop: each tap turns the photo a quarter turn counter-clockwise, with
     /// the crop, straighten and Original aspect turning along; masks and Retouch work
     /// on the turned photo; and the turn is kept after leaving and reopening the photo.

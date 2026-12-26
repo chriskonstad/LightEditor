@@ -166,7 +166,10 @@ final class EditorModel: Identifiable {
 
     // Masks
     var selectedMaskID: UUID? { didSet { render() } }
-    var selectedComponentID: UUID?
+    var selectedComponentID: UUID? { didSet { if selectedComponentID != oldValue { isMovingMask = false } } }
+    /// Whether the photo shows the selected part's move box instead of its own tool
+    /// (painting, tapping). Picking another part turns it off.
+    var isMovingMask = false { didSet { if isMovingMask { maskOverlay.refineSelection() } } }
     /// When the red overlay tints the selected mask: it hides on the first
     /// adjustment and comes back while the selection is refined.
     var maskOverlay = MaskOverlayVisibility() {

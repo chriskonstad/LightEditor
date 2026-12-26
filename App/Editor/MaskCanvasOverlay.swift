@@ -2,9 +2,9 @@ import EditorCore
 import SwiftUI
 
 /// On-photo tools for the selected mask part: gradient handles, the radial ellipse,
-/// brush painting and tap-to-select. Masks are stored on the original, uncropped
-/// image, while the canvas shows it cropped and straightened; `PhotoProjection` goes
-/// between the two. The photo can be zoomed and panned under them: pinch, or drag the
+/// brush painting, tap-to-select, and the move box (`MaskMoveTool`). Masks are stored
+/// on the original, uncropped image, while the canvas shows it cropped and straightened;
+/// `PhotoProjection` goes between the two. The photo can be zoomed and panned under them: pinch, or drag the
 /// photo away from the handles; while painting, two fingers zoom and pan.
 struct MaskCanvasOverlay: View {
     let model: EditorModel
@@ -24,16 +24,25 @@ struct MaskCanvasOverlay: View {
 
     var body: some View {
         ZStack {
-            switch model.selectedComponent?.shape {
-            case .linear(let start, let end): linearTool(start: start, end: end)
-            case .radial(let center, let rx, let ry, let angle, let feather): radialTool(center: center, rx: rx, ry: ry, angle: angle, feather: feather)
-            case .brush: brushTool
-            case .object(let seeds): tapTool(seeds: seeds)
-            case .color, .luminance, .depth: tapTool(seeds: [])
-            default: EmptyView()
+            if model.movesSelectedPart {
+                MaskMoveTool(model: model, viewSize: viewSize)
+            } else {
+                tool
             }
         }
         .frame(width: viewSize.width, height: viewSize.height)
+    }
+
+    @ViewBuilder
+    private var tool: some View {
+        switch model.selectedComponent?.shape {
+        case .linear(let start, let end): linearTool(start: start, end: end)
+        case .radial(let center, let rx, let ry, let angle, let feather): radialTool(center: center, rx: rx, ry: ry, angle: angle, feather: feather)
+        case .brush: brushTool
+        case .object(let seeds): tapTool(seeds: seeds)
+        case .color, .luminance, .depth: tapTool(seeds: [])
+        default: EmptyView()
+        }
     }
 
     // MARK: Linear
@@ -208,8 +217,10 @@ struct MaskCanvasOverlay: View {
                 .accessibilityLabel("Tap to select")
                 .accessibilityIdentifier("mask.tapCanvas")
             ForEach(Array(seeds.enumerated()), id: \.offset) { _, seed in
-                // Taps on a part that was cropped away since still count, unseen.
-                if let place = photo.viewPoint(seed), photo.frame.contains(place) {
+                // Taps on a part that was cropped away since still count, unseen. A moved
+                // object shows its taps where they went with it.
+                let shown = model.selectedComponent?.placement?.apply(seed, aspect: model.originalAspect) ?? seed
+                if let place = photo.viewPoint(shown), photo.frame.contains(place) {
                     Circle()
                         .fill(Theme.accent)
                         .overlay(Circle().strokeBorder(.white, lineWidth: 2))

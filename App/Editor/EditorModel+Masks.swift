@@ -14,14 +14,14 @@ extension EditorModel {
     /// Whether the selected mask tool is the brush, whose canvas zooms and pans
     /// with two fingers itself, like Retouch's.
     var maskToolPaints: Bool {
-        guard isEditingMasks, case .brush? = selectedComponent?.shape else { return false }
+        guard isEditingMasks, !isMovingMask, case .brush? = selectedComponent?.shape else { return false }
         return true
     }
 
     /// Whether the selected mask tool uses one-finger touches on the photo itself
     /// (painting, or tapping to select), so a single finger can't pan.
     var maskToolTakesTouches: Bool {
-        guard isEditingMasks else { return false }
+        guard isEditingMasks, !isMovingMask else { return false }
         switch selectedComponent?.shape {
         case .brush, .object, .color: return true
         default: return false
@@ -152,6 +152,49 @@ extension EditorModel {
         return "\(base) \(index)"
     }
 
+    // MARK: Moving parts
+
+    /// Whether the photo shows the move box for the selected part.
+    var movesSelectedPart: Bool {
+        isEditingMasks && isMovingMask && selectedComponent?.shape.isMovable == true
+    }
+
+    /// The original's width over its height: mask transforms turn in its pixels.
+    var originalAspect: Double {
+        let size = frameMap.originalSize
+        return size.height > 0 ? size.width / size.height : 1
+    }
+
+    /// The box around what the selected part selects, before it's moved; nil while an
+    /// AI mask is still being computed or a brush has nothing painted.
+    var selectedPartBounds: NormalizedRect? {
+        guard let shape = selectedComponent?.shape else { return nil }
+        return MaskRenderer.bounds(of: shape, aspect: originalAspect, ai: aiStore)
+    }
+
+    /// Places the selected part live, during a drag of the move box; `pushHistory`
+    /// makes the step when it ends. A transform that changes nothing is dropped.
+    func setSelectedTransform(_ transform: MaskTransform) {
+        guard let id = selectedComponent?.id else { return }
+        maskOverlay.refineSelection()
+        editSelectedMask { layer in
+            guard let index = layer.components.firstIndex(where: { $0.id == id }) else { return }
+            layer.components[index].transform = transform.isIdentity ? nil : transform
+        }
+    }
+
+    /// Puts the selected part back where it was made.
+    func resetSelectedTransform() {
+        guard let component = selectedComponent, component.transform != nil else { return }
+        editComponent(component.id, label: "Reset \(component.shape.displayName.lowercased()) position") { $0.transform = nil }
+    }
+
+    /// The point of the selected part that's shown at a point of the photo, so paint
+    /// and taps land under the finger after the part was moved.
+    private func partPoint(_ point: NormalizedPoint) -> NormalizedPoint {
+        selectedComponent?.placement?.inverse(point, aspect: originalAspect) ?? point
+    }
+
     // MARK: Local adjustments
 
     func maskValue(_ key: ParamKey) -> Double { selectedMask?.adjustments[key] ?? 0 }
@@ -183,12 +226,16 @@ extension EditorModel {
     /// shown photo's at Fit: the brush keeps its size on screen, so zooming in or
     /// cropping paints finer detail.
     func beginStroke(at point: NormalizedPoint, zoomFactor: CGFloat = 1) {
-        paintingStroke = BrushStroke(points: [point], radius: brushSize / max(zoomFactor, 0.05), feather: brushFeather, flow: brushFlow, erase: brushErase)
+        // A resized brush part scales its strokes too, so paint into it at the size it will show.
+        let scale = selectedComponent?.placement?.averageScale ?? 1
+        paintingStroke = BrushStroke(points: [partPoint(point)], radius: brushSize / max(zoomFactor, 0.05) / scale,
+                                     feather: brushFeather, flow: brushFlow, erase: brushErase)
         applyPaintingStroke()
     }
 
     func extendStroke(to point: NormalizedPoint) {
         guard var stroke = paintingStroke else { return }
+        let point = partPoint(point)
         if let last = stroke.points.last, hypot(point.x - last.x, point.y - last.y) < stroke.radius * 0.1 { return }
         stroke.points.append(point)
         paintingStroke = stroke
@@ -240,7 +287,7 @@ extension EditorModel {
         guard let component = selectedComponent else { return }
         switch component.shape {
         case .object(let seeds):
-            let shape = MaskShape.object(seeds: seeds + [point])
+            let shape = MaskShape.object(seeds: seeds + [partPoint(point)])
             editSelectedShape("Add to selection") { $0 = shape }
             computeAIIfNeeded(shape)
         case .color(_, _, _, let range):

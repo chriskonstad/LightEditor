@@ -320,10 +320,10 @@ Shared by iOS and the Mac, so iPhone/iPad-only items say so.
 Shared by iOS and the Mac, so iPhone-only items say so.
 
 ```
-• Gray interface: choose Gray in Settings › Editor › Interface, or from the editor's More menu, for neutral surroundings that make color and brightness easier to judge.
+• Gray interface (Settings › Editor › Interface, or the editor's More menu): neutral surroundings for judging color and brightness.
 • Edit with your iPhone held sideways: the photo stays large on one side, with the tools beside it (iPhone).
 • Undo now sits next to Redo at the top of the editor (iPhone).
-• If the app ever quits while applying a photo's edit, that photo reopens safely without the edit, and you choose whether to restore or discard it.
+• If the app quits while applying an edit, the photo reopens safely and you choose whether to restore the edit.
 • If a photo can't be read, the app now tries another copy from your library.
 • Fixed: with Button Shapes turned on in Accessibility, the editor's bars could overflow and push controls off screen (iPhone).
 • Fixed: a RAW shared from Files could open a different photo with the same name.
@@ -350,7 +350,7 @@ Shared by iOS and the Mac.
 ```
 • Color tone curves: separate Red, Green and Blue curves next to the RGB one, for color casts, faded shadows and film looks.
 • Luma curve: changes brightness while keeping hue and saturation.
-• Pick a tone from the photo: tap the crosshair by the tone curve and drag over the photo. A loupe shows what you're on and the curve marks its tone. Then drag the handle up or down to brighten or darken just that tone.
+• Pick a tone from the photo: tap the crosshair by the tone curve, drag over the photo, then drag the handle to brighten or darken just that tone.
 • Imported Lightroom presets now bring their color curves along. Import a preset again to add them.
 • The whole tone curve now fits in the panel on every screen size.
 • Fixed: dragging a tone curve point, especially one at either end, could miss it or add a second point.
@@ -369,10 +369,10 @@ Shared by iOS and the Mac, so touch-only items say so.
 Shared by iOS and the Mac.
 
 ```
-• Masks and Retouch now show your photo as you cropped it, straightening and perspective included. Before, they went back to the whole photo.
+• Masks and Retouch show your photo as cropped, straightening and perspective included.
 • Masks stay on the same part of the photo when you change or remove the crop.
-• A new gradient mask starts in the middle of the crop, and a handle the crop leaves out of view waits at the edge so you can drag it back.
-• Moving a Detail slider no longer starts a full decode for every value it rests on, so the photo catches up with the latest one sooner.
+• A new gradient mask starts in the middle of the crop, and handles out of view wait at its edge.
+• Detail sliders no longer decode every value they pass, so the photo catches up sooner.
 • If a Detail change can't be shown, the photo stays open with a note and you keep editing, instead of the photo closing.
 • Folders: changes from iCloud Drive or other apps are gathered into one reload, instead of reloading the grid for every file.
 • Fixed: an edit that couldn't be saved still looked saved. Now it tries again.

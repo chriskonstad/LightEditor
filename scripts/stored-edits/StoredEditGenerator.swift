@@ -65,7 +65,12 @@ import Testing
         .depth(near: 0.2, far: 0.6, feather: 0.15),
     ] + AIMaskKind.allCases.map { .ai(kind: $0) } + [.object(seeds: [point])]
     let components = shapes.enumerated().map { index, shape in
-        MaskComponent(id: uuid(0x100 + index), operation: index.isMultiple(of: 2) ? .add : .subtract, inverted: index == 1, shape: shape)
+        MaskComponent(
+            id: uuid(0x100 + index), operation: index.isMultiple(of: 2) ? .add : .subtract, inverted: index == 1, shape: shape,
+            transform: shape.isMovable ? MaskTransform(
+                pivot: NormalizedPoint(x: 0.5, y: 0.5), center: NormalizedPoint(x: 0.625, y: 0.375), scaleX: 1.5, scaleY: 0.75, angle: 30
+            ) : nil
+        )
     }
     recipe.setMask(MaskLayer(
         id: uuid(1), name: "Everything", order: 1, components: components,

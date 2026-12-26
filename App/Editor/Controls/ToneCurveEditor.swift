@@ -15,9 +15,9 @@ extension ToneCurveChannel {
 }
 
 /// The tone curves, one at a time: RGB, Red, Green, Blue and Luma, with the other edited
-/// ones faint behind. Drag a point to move it; tap, or
-/// touch and hold and then drag, to add one; drag a point off the top or bottom, or
-/// double-tap it, to remove it. Swipes that don't start on a point scroll the panel:
+/// ones faint behind. Drag a point to move it; drag the line, tap, or touch and hold
+/// and then drag, to add one; drag a point off the top or bottom, or double-tap it, to
+/// remove it. Swipes that start away from the line and its points scroll the panel:
 /// the graph fills most of it on an iPhone, so it must not trap them.
 ///
 /// The button beside the channels turns on the tone picker (`TonePickerOverlay`): the
@@ -27,6 +27,9 @@ struct ToneCurveEditor: View {
 
     /// How close a touch must be to grab a point: a full-size touch target around it.
     private static let grabRadius = Theme.minTouch / 2
+    /// How close a touch must be to the line to add a point by dragging it (issue #8):
+    /// narrower than a point's, so swipes near the line still scroll the panel.
+    private static let lineRadius = Theme.minTouch * 0.3
 
     private var channel: ToneCurveChannel { model.curveChannel }
     private var key: ParamKey { .toneCurve(channel) }
@@ -81,7 +84,7 @@ struct ToneCurveEditor: View {
     }
 
     #if os(iOS)
-    private static let hint = "Tap to add a point, then drag it. Drag one off the graph or double-tap it to remove it."
+    private static let hint = "Drag the line or tap to add a point. Drag one off the graph or double-tap it to remove it."
     #else
     private static let hint = "Drag to add or move a point. Drag one off the graph or double-click it to remove it."
     #endif
@@ -158,7 +161,7 @@ struct ToneCurveEditor: View {
                 pickedMarker(in: size)
             }
             .contentShape(Rectangle())
-            .controlTouches(.handles { grabbed(at: $0, size) != nil || isOnMarker($0, size) }, ControlTouchHandlers(
+            .controlTouches(.handles { grabbed(at: $0, size) != nil || isOnMarker($0, size) || spotOnLine($0, size) != nil }, ControlTouchHandlers(
                 began: { begin(at: $0, size) },
                 moved: { location, _ in move(to: location, size) },
                 ended: end,
@@ -190,6 +193,13 @@ struct ToneCurveEditor: View {
         )
     }
 
+    /// Where on the line a touch is, if it's on it: a drag from there adds a point.
+    private func spotOnLine(_ location: CGPoint, _ size: CGSize) -> CurvePoint? {
+        ToneCurveEdit.spotOnCurve(
+            near: normalized(location, size), in: points, width: size.width, height: size.height, radius: Self.lineRadius
+        )
+    }
+
     /// Whether a touch is on the picked tone's ring.
     private func isOnMarker(_ location: CGPoint, _ size: CGSize) -> Bool {
         guard let picked = model.pickedCurvePoint else { return false }
@@ -205,6 +215,10 @@ struct ToneCurveEditor: View {
         } else if isOnMarker(location, size), let picked = model.pickedCurvePoint, let added = ToneCurveEdit.adding(picked, to: current) {
             // The picked tone's point starts on the curve, so grabbing it changes nothing yet.
             drag = PointDrag(start: added.points, current: added.points, index: added.index, offset: CGSize(width: picked.x - touch.x, height: picked.y - touch.y))
+        } else if let spot = spotOnLine(location, size), let added = ToneCurveEdit.adding(spot, to: current) {
+            // Dragging the line: the new point starts on it, under the finger, so the curve doesn't jump.
+            drag = PointDrag(start: added.points, current: added.points, index: added.index, offset: CGSize(width: spot.x - touch.x, height: spot.y - touch.y))
+            model.setLive(key, .curve(added.points))
         } else if let added = ToneCurveEdit.adding(touch, to: current) {
             drag = PointDrag(start: added.points, current: added.points, index: added.index, offset: .zero)
             model.setLive(key, .curve(added.points))

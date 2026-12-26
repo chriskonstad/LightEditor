@@ -314,6 +314,7 @@ final class FeatureTourTests: XCTestCase {
 
     /// The tone curve on an iPhone (issue #8): swipes over the graph scroll the panel; a
     /// tap adds a point, a drag moves it, and dragging it off the graph removes it.
+    /// Dragging the line itself adds a point there and moves it in one go.
     func testToneCurve() throws {
         let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")
         try FileManager.default.copyItem(at: URL(fileURLWithPath: UITestConfig.libraryPath), to: library)
@@ -351,6 +352,16 @@ final class FeatureTourTests: XCTestCase {
         XCTAssertEqual(curve.frame.minY, top, accuracy: 1, "the panel jumped while removing a point")
         reset.tap()
         shot("curve-reset")
+
+        showCurve()
+        // The straight line crosses the middle; a drag from there bends it at once.
+        at(0.5, 0.5).press(forDuration: 0.02, thenDragTo: at(0.5, 0.3), withVelocity: .slow, thenHoldForDuration: 0.3)
+        shot("dragging-the-line-added-a-point")
+        XCTAssertEqual(curve.value as? String, "3 points", "dragging the line didn't add a point")
+        // The bent curve is at about 0.37 a quarter of the way along.
+        at(0.25, 0.63).press(forDuration: 0.02, thenDragTo: at(0.25, 0.8), withVelocity: .slow, thenHoldForDuration: 0.3)
+        shot("dragged-the-line-again-for-an-s-curve")
+        XCTAssertEqual(curve.value as? String, "4 points")
     }
 
     /// Color curves and the tone picker: a red and blue curve for a warm, faded look, a

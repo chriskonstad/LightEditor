@@ -21,6 +21,31 @@ public enum ToneCurveEdit {
         return points.indices.filter { distance($0) <= radius }.min { distance($0) < distance($1) }
     }
 
+    /// The spot on the drawn curve nearest to `location`, if it's within `radius` (in
+    /// the units of `width` and `height`), between the ends: where a drag that starts on
+    /// the line adds its point, so nothing jumps. Lightroom adds points this way.
+    public static func spotOnCurve(
+        near location: CurvePoint, in points: [CurvePoint], width: Double, height: Double, radius: Double
+    ) -> CurvePoint? {
+        guard let first = points.first, let last = points.last, width > 0, height > 0 else { return nil }
+        // About a sample per point across a phone-sized graph.
+        let samples = ToneCurveSampler.sample(points, count: 512)
+        let step = 1 / Double(samples.count - 1)
+        // Only the samples a finger's width away can be close enough.
+        let reach = radius / width
+        let from = max(Int(((location.x - reach) / step).rounded(.down)), 0)
+        let to = min(Int(((location.x + reach) / step).rounded(.up)), samples.count - 1)
+        guard from <= to else { return nil }
+        var best: (spot: CurvePoint, distance: Double)?
+        for index in from...to {
+            let spot = CurvePoint(x: Double(index) * step, y: Double(samples[index]))
+            guard spot.x > first.x, spot.x < last.x else { continue }
+            let distance = hypot((spot.x - location.x) * width, (spot.y - location.y) * height)
+            if distance <= radius, distance < best?.distance ?? .infinity { best = (spot, distance) }
+        }
+        return best?.spot
+    }
+
     /// The point an input tone already has, or nil when a new one fits there. Near an
     /// end, that's the end.
     public static func point(forInput x: Double, in points: [CurvePoint]) -> Int? {

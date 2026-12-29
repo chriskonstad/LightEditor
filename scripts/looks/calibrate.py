@@ -377,14 +377,14 @@ def groups(camera, taken):
 def _climb(job):
     """The fit of one look, without the scenes of `fold` if given: the preset, its mean error,
     and its errors on the scenes left out."""
-    base, target, scene, monochrome, vibrance, fold = job
+    base, target, scene, monochrome, fold = job
     known = np.isfinite(target[:, 0])
     used = np.flatnonzero(known & (scene % FOLDS != fold) | known & (scene < 0) if fold is not None else known)
 
     def look(rows):
         weights = 1 / np.bincount(scene[rows] + 1)[scene[rows] + 1]
         weights[scene[rows] < 0] *= CHART_WEIGHT
-        return grade.Fit(base[rows], target[rows], weights, monochrome, vibrance)
+        return grade.Fit(base[rows], target[rows], weights, monochrome)
     scout = look(used[::THIN])
     found = [scout.climb(scout.start(seed), rounds=30) for seed in range(STARTS if fold is None else FOLD_STARTS)]
     whole = look(used)
@@ -392,7 +392,7 @@ def _climb(job):
     params = whole.params(min((whole.climb(values) for values, _ in best), key=lambda f: f[1])[0])
     held, out = np.full(len(base), np.nan), known & (scene >= 0) & (scene % FOLDS == fold) if fold is not None else np.zeros(len(base), bool)
     if out.any():
-        held[out] = grade.Fit(base[out], target[out], np.ones(out.sum()), monochrome, vibrance).errors(params)
+        held[out] = grade.Fit(base[out], target[out], np.ones(out.sum()), monochrome).errors(params)
     return params, whole.errors(params).mean(), held
 
 
@@ -408,12 +408,11 @@ def fit(camera):
     print(f"  {len(base)} colors from {len(set(scene.tolist()) - {-1})} scenes")
     swift(camera, {"step": "current", "looks": camera.looks, "make": camera.info.get("body")})
     current = [json.loads((camera.work / f"{look}.current.json").read_text()) for look in camera.looks]
-    vibrance = grade.Vibrance(render_colors(camera, grade.Vibrance.colors(), [{"color.vibrance": a} for a in grade.Vibrance.AMOUNTS]))
     folds = [f for f in range(FOLDS) if ((scene >= 0) & (scene % FOLDS == f)).any()]
     runs = [None] + (folds if len(folds) > 1 else [])
     fitted = []
     with ProcessPoolExecutor(max(os.cpu_count() - 2, 1)) as pool:
-        climbs = [[pool.submit(_climb, (base, targets[i], scene, look in camera.monochrome, vibrance, run)) for run in runs] for i, look in enumerate(camera.looks)]
+        climbs = [[pool.submit(_climb, (base, targets[i], scene, look in camera.monochrome, run)) for run in runs] for i, look in enumerate(camera.looks)]
         for (whole, *parts) in climbs:
             held = np.full(len(base), np.nan)
             for part in parts:

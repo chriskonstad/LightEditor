@@ -34,6 +34,7 @@ struct HueSwatches: View {
                         holdTask = Task {
                             try? await Task.sleep(for: .milliseconds(300))
                             guard !Task.isCancelled else { return }
+                            model.hslSelectionComponent = nil
                             model.hslSelection = band
                         }
                     } else {

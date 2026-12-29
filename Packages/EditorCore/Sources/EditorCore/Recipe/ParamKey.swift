@@ -49,6 +49,13 @@ public enum HueBand: String, CaseIterable, Sendable, Codable, Identifiable {
     /// How far the Hue slider at ±100 turns the band's own colors, in radians.
     static let maxHueTurn = 0.5
 
+    /// Where each of the mixer's controls fades in, by OkLCh chroma: near-gray pixels
+    /// have a hue only from noise. Hue and saturation changes already scale with chroma,
+    /// so theirs is narrow (taking color away needs none at all); lightness's is wider.
+    public static func chromaGate(_ component: HSLComponent) -> ClosedRange<Double> {
+        component == .luminance ? 0.005...0.035 : 0...0.02
+    }
+
     /// `centers` as a Metal array's contents.
     static var kernelCenters: String { centers.map { "\($0)" }.joined(separator: ", ") }
 

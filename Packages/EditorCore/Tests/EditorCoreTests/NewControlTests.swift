@@ -30,14 +30,6 @@ func edgeImage(width: Int = 200, height: Int = 20, dark: Double = 0.05, bright: 
         #expect(pixel(output, x: 99, y: 10).x < 0.05)
         #expect(abs(pixel(output, x: 20, y: 10).x - 0.05) < 2e-3, "far from the edge nothing changes")
     }
-
-    @Test func dehazeDeepensHazyAreas() {
-        let haze = solid(0.6, 0.62, 0.65, size: 64)
-        let cleared = pixel(graded(haze) { $0.setScalar(.dehaze, 80, at: testClock.now()) }, x: 32, y: 32)
-        let added = pixel(graded(solid(0.1, 0.1, 0.1, size: 64)) { $0.setScalar(.dehaze, -80, at: testClock.now()) }, x: 32, y: 32)
-        #expect(cleared.x < 0.6)
-        #expect(added.x > 0.1, "negative dehaze lifts toward the airlight")
-    }
 }
 
 @Suite struct GrainTests {

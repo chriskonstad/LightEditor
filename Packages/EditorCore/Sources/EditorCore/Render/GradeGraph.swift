@@ -87,6 +87,9 @@ public struct GradeInputs: Sendable {
     public var maskOverlay: UUID?
     /// An HSL band to visualize: its colors stay, the rest turns gray.
     public var hslSelection: HueBand?
+    /// The control of that band being held, whose chroma gate the view shows; nil (a
+    /// held swatch) shows luminance's, the narrowest selection.
+    public var hslSelectionComponent: HSLComponent?
     /// AI-filled patches for Remove spots.
     public var inpaints: (any InpaintProvider)?
     /// A smaller copy of the base image (same framing) for the wide blurs behind
@@ -95,6 +98,12 @@ public struct GradeInputs: Sendable {
     /// blurring hundreds of full-resolution pixels around everything on screen.
     /// Full-size exports use one too, which also keeps their memory down.
     public nonisolated(unsafe) var presenceGuide: CIImage?
+    /// A bigger copy of the base image (same framing) for bloom's and halation's light,
+    /// when the image is a preview smaller than the copy an export takes it from. Each
+    /// light is measured per pixel, so a small preview, whose pixels average a small
+    /// light with the dark around it, glowed less: a 2-pixel light at 2560 px had a
+    /// twentieth of its glow at 1280. The editor passes it once a slider settles.
+    public nonisolated(unsafe) var glowGuide: CIImage?
 
     public init(defaults: PhotoDefaults, luts: (any LUTProvider)? = nil, applyGeometry: Bool = true, showClipping: Bool = false,
                 aiMasks: (any AIMaskProvider)? = nil, maskOverlay: UUID? = nil) {
@@ -148,21 +157,28 @@ public enum GradeGraph {
         // Showing an HSL band: its weights from the colors the mixer started from,
         // over the finished colors (a film LUT would tint the gray if it came first).
         if let band = inputs.hslSelection, let index = HueBand.allCases.firstIndex(of: band) {
-            image = Kernels.compiled.hslSelection.apply(extent: image.extent, arguments: [beforeHSL, image, Float(index)]) ?? image
+            let gate = HueBand.chromaGate(inputs.hslSelectionComponent ?? .luminance)
+            image = Kernels.compiled.hslSelection.apply(extent: image.extent, arguments: [beforeHSL, image, Float(index), CIVector(x: gate.lowerBound, y: gate.upperBound)]) ?? image
         }
         return (image, overlay)
     }
 
     /// What bloom's and halation's wide blurs start from when the photo is too big to
     /// blur directly (zoomed-in tiles, full-size exports): the presence guide, graded
-    /// the same way. Nil blurs the photo itself.
+    /// the same way; or for a small preview, the bigger glow guide. Nil blurs the photo
+    /// itself.
     private static func glowSource(_ recipe: Recipe, image: CIImage, inputs: GradeInputs) -> CIImage? {
-        guard let guide = inputs.presenceGuide,
-              max(image.extent.width, image.extent.height) > Glow.maxSourceLongEdge,
-              max(guide.extent.width, guide.extent.height) < max(image.extent.width, image.extent.height)
-        else { return nil }
+        func long(_ image: CIImage) -> CGFloat { max(image.extent.width, image.extent.height) }
+        let guide: CIImage?
+        if long(image) > Glow.maxSourceLongEdge {
+            guide = inputs.presenceGuide.flatMap { long($0) < long(image) ? $0 : nil }
+        } else {
+            guide = inputs.glowGuide.flatMap { long($0) > long(image) && long($0) <= Glow.maxSourceLongEdge ? $0 : nil }
+        }
+        guard let guide else { return nil }
         var guideInputs = inputs
         guideInputs.presenceGuide = nil
+        guideInputs.glowGuide = nil
         guideInputs.maskOverlay = nil
         guideInputs.hslSelection = nil
         guideInputs.showClipping = false
@@ -257,8 +273,8 @@ public enum GradeGraph {
 
     static func color(_ image: CIImage, _ recipe: Recipe) -> CIImage {
         var image = image
-        if let vibrance = recipe.scalar(.vibrance) {
-            image = image.applyingFilter("CIVibrance", parameters: ["inputAmount": vibrance / 100])
+        if let vibrance = recipe.scalar(.vibrance), vibrance != 0 {
+            image = Kernels.compiled.vibrance.apply(extent: image.extent, arguments: [image, Float(vibrance / 100)]) ?? image
         }
         if let saturation = recipe.scalar(.saturation) {
             image = image.applyingFilter("CIColorControls", parameters: [
@@ -492,7 +508,7 @@ public enum GradeGraph {
             if let small = guide { guide = localContrast(small, blur(small, fraction: 0.012), amount: clarity / 100, protect: 1) }
         }
         if let dehaze = recipe.scalar(.dehaze) {
-            image = Kernels.compiled.dehaze.apply(extent: extent, arguments: [image, blurred(0.03), dehaze / 100]) ?? image
+            image = Dehaze.apply(image, amount: dehaze / 100, guide: guide)
         }
         return image
     }

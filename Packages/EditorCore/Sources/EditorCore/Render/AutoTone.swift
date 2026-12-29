@@ -72,8 +72,14 @@ public enum AutoTone {
     /// What the tone stage makes of a pixel whose `Y^(1/2.2)` is `v`, with these Light
     /// values: `Kernels.toneSource`'s math, on the CPU.
     static func toneOutput(_ v: Double, _ values: [ParamKey: Double]) -> Double {
-        let v = v * pow(2, (values[.exposure] ?? 0) / 2.2)
         func amount(_ key: ParamKey) -> Double { (values[key] ?? 0) / 100 }
+        return toneMap(v * pow(2, (values[.exposure] ?? 0) / 2.2),
+                       contrast: amount(.contrast), highlights: amount(.highlights), shadows: amount(.shadows),
+                       whites: amount(.whites), blacks: amount(.blacks))
+    }
+
+    /// `toneMap` in `Kernels.toneSource`, step for step; amounts in -1...1.
+    static func toneMap(_ v: Double, contrast: Double, highlights: Double, shadows: Double, whites: Double, blacks: Double) -> Double {
         func smoothstep(_ low: Double, _ high: Double, _ x: Double) -> Double {
             let t = min(max((x - low) / (high - low), 0), 1)
             return t * t * (3 - 2 * t)
@@ -81,14 +87,32 @@ public enum AutoTone {
         func bump(_ low: Double, _ peak: Double, _ high: Double, _ x: Double) -> Double {
             smoothstep(low, peak, x) * (1 - smoothstep(peak, high, x))
         }
-        let x = min(max(v, 0), 1)
-        var out = v
-        out += amount(.contrast) * 0.9 * (x - 0.46) * x * (1 - x) * 2
-        out += amount(.blacks) * 0.12 * (1 - smoothstep(0, 0.3, x))
-        out += amount(.shadows) * 0.22 * bump(0, 0.25, 0.65, x)
-        out += amount(.highlights) * 0.22 * bump(0.35, 0.75, 1.05, x)
-        out += amount(.whites) * 0.15 * smoothstep(0.55, 1, x)
-        return max(out, 0)
+        func overWhite(_ v: Double) -> Double {
+            v <= 0.9 ? 0 : v >= 1.1 ? v - 1 : (v - 0.9) * (v - 0.9) / 0.4
+        }
+        func clamped(_ v: Double) -> Double { min(max(v, 0), 1) }
+        var v = v
+        var x = clamped(v)
+        v += contrast * 0.9 * (x - 0.46) * x * (1 - x) * 2
+        x = clamped(v)
+        if highlights < 0 {
+            let a = -highlights
+            v -= 0.22 * smoothstep(0.35, 0.75, v) * (a - (a - a * a) * smoothstep(0.75, 1, v)) + 0.6 * a * overWhite(v)
+        } else {
+            v += highlights * 0.87 * smoothstep(0.4, 0.8, x) * (1 - x)
+        }
+        x = clamped(v)
+        let shadowBand = bump(0, 0.25, 0.65, x)
+        if shadows < 0 {
+            v *= exp(shadows * 0.22 * shadowBand / max(v, 1e-4))
+        } else {
+            v += shadows * 0.22 * shadowBand
+        }
+        x = clamped(v)
+        v += whites * 0.15 * smoothstep(0.55, 1, x)
+        x = clamped(v)
+        v += blacks * 0.12 * (1 - smoothstep(0, 0.3, x))
+        return max(v, 0)
     }
 
     /// Counts of `v = Y^(1/2.2)` from 0 to `range`, in `binCount` bins.

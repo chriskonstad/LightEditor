@@ -80,48 +80,68 @@ def _wheel_direction(x, y):
     return ab / np.hypot(*ab) * strength * 0.09
 
 
-class Vibrance:
-    """Apple's CIVibrance, whose formula isn't published, from the app's own renders.
+# `Vibrance` in Kernels.swift: OkLCh hue of skin, and the chroma counted as fully vivid.
+_SKIN_HUE, _VIVID = 0.91, 0.25
 
-    It moves a color toward or away from its gray by a factor that depends on the color.
-    The factor is sampled on a grid and looked up.
-    """
-    SIDE = 49
-    # Below zero the factor is proportional to the amount; above, it isn't.
-    AMOUNTS = (-100, 25, 50, 75, 100)
 
-    @classmethod
-    def colors(cls):
-        axis = np.linspace(0, 1, cls.SIDE) ** 2.2
-        return np.stack(np.meshgrid(axis, axis, axis, indexing="ij"), -1).reshape(-1, 3)
+def _from_oklab(lab):
+    return ((lab @ _FROM_LAB) ** 3) @ _FROM_LMS
 
-    def __init__(self, renders):
-        """`renders`: `colors()` as the app renders them at each of `AMOUNTS`."""
-        colors, side, gray = self.colors(), self.SIDE, np.arange(self.SIDE)
-        away = colors - colors.mean(1, keepdims=True)
-        self.factors = []
-        for render in renders:
-            factor = (((render - colors) * away).sum(1) / np.maximum((away**2).sum(1), 1e-12)).reshape(side, side, side)
-            # Grays have no direction to measure; take the factor from right beside them.
-            factor[gray, gray, gray] = factor[gray, gray, np.where(gray < side - 1, gray + 1, gray - 1)]
-            self.factors.append(factor)
 
-    def factor(self, linear, amount):
-        if amount < 0:
-            return self._at(0, linear) * -amount / 100
-        position = min(amount / 25, 4)
-        index = min(int(position), 3)
-        low = self._at(index, linear) if index else 0
-        return low * (index + 1 - position) + self._at(index + 1, linear) * (position - index)
+def _vibrance(rgb, amount):
+    """`vibranceKernel`: scales OkLCh chroma by how muted a color is, keeping L and hue.
+    `amount` in -1...1."""
+    lab = _oklab(rgb)
+    chroma = np.hypot(lab[:, 1], lab[:, 2])
+    vivid = np.clip(chroma / _VIVID, 0, 1)
+    if amount < 0:
+        factor = 1 + amount * (0.9 - 0.6 * vivid)
+    else:
+        d = np.abs(np.arctan2(lab[:, 2], lab[:, 1]) - _SKIN_HUE)
+        skin = 1 - _smoothstep(0.25, 0.6, np.minimum(d, 2 * np.pi - d))
+        factor = 1 + amount * 1.8 * (1 - vivid) ** 2 * (1 - 0.75 * skin)
+        # Stop where the color would leave P3, or the room it had past it.
+        before = rgb @ _TO_P3
+        low, high = np.minimum(before.min(1), 0), np.maximum(before.max(1), 1)
 
-    def _at(self, index, linear):
-        position = np.clip(linear, 0, 1) ** (1 / 2.2) * (self.SIDE - 1)
-        low = np.minimum(position.astype(int), self.SIDE - 2)
-        part, total = position - low, 0
-        for corner in np.ndindex(2, 2, 2):
-            weight = np.prod([part[:, k] if corner[k] else 1 - part[:, k] for k in range(3)], 0)
-            total = total + weight * self.factors[index][low[:, 0] + corner[0], low[:, 1] + corner[1], low[:, 2] + corner[2]]
-        return total
+        def leaves(f, rows):
+            p = _from_oklab(np.stack([lab[rows, 0], lab[rows, 1] * f, lab[rows, 2] * f], 1)) @ _TO_P3
+            return (p.min(1) < low[rows]) | (p.max(1) > high[rows])
+        out = np.flatnonzero(leaves(factor, slice(None)))
+        if out.size:
+            fits, past = np.ones(out.size), factor[out]
+            for _ in range(6):
+                mid = 0.5 * (fits + past)
+                gone = leaves(mid, out)
+                past, fits = np.where(gone, mid, past), np.where(gone, fits, mid)
+            factor = factor.copy()
+            factor[out] = fits
+    moved = _from_oklab(np.stack([lab[:, 0], lab[:, 1] * factor, lab[:, 2] * factor], 1))
+    return np.where((chroma < 1e-5)[:, None], rgb, moved)
+
+
+def _over_white(v):
+    """`toneOverWhite`: 0 until 0.9, then growing to slope 1 from 1.1 on."""
+    return np.where(v <= 0.9, 0, np.where(v >= 1.1, v - 1, (v - 0.9) ** 2 / 0.4))
+
+
+def tone_map(v, contrast, highlights, shadows, whites, blacks):
+    """`toneMap` in Kernels.swift, on gamma-2.2 luminance; amounts in -1...1, applied in turn."""
+    x = np.clip(v, 0, 1)
+    v = v + contrast * 0.9 * (x - 0.46) * x * (1 - x) * 2
+    x = np.clip(v, 0, 1)
+    if highlights < 0:
+        a = -highlights
+        v = v - 0.22 * _smoothstep(0.35, 0.75, v) * (a - (a - a * a) * _smoothstep(0.75, 1, v)) - 0.6 * a * _over_white(v)
+    else:
+        v = v + highlights * 0.87 * _smoothstep(0.4, 0.8, x) * (1 - x)
+    x = np.clip(v, 0, 1)
+    band = _bump(0, 0.25, 0.65, x)
+    v = v * np.exp(shadows * 0.22 * band / np.maximum(v, 1e-4)) if shadows < 0 else v + shadows * 0.22 * band
+    x = np.clip(v, 0, 1)
+    v = v + whites * 0.15 * _smoothstep(0.55, 1, x)
+    x = np.clip(v, 0, 1)
+    return v + blacks * 0.12 * (1 - _smoothstep(0, 0.3, x))
 
 
 @dataclass
@@ -169,9 +189,9 @@ class Fit:
     # Differences well below this (ΔE2000) aren't worth trading against larger ones.
     SOFTNESS = 0.3
 
-    def __init__(self, base, target, weights, monochrome, vibrance):
+    def __init__(self, base, target, weights, monochrome):
         self.base, self.target, self.weights = np.asarray(base, float), np.asarray(target, float), weights / weights.sum()
-        self.monochrome, self.vibrance = monochrome, vibrance
+        self.monochrome = monochrome
         self.sliders = sliders(monochrome)
         self.at = {(s.key, s.part): i for i, s in enumerate(self.sliders)}
         self.low, self.high, self.rest = (np.array([getattr(s, name) for s in self.sliders], float) for name in ("low", "high", "rest"))
@@ -207,12 +227,14 @@ class Fit:
             rgb = self.base * 2 ** get("light.exposure")
             contrast, highlights, shadows, whites, blacks = (get(f"light.{name}") / 100 for name in LIGHT[1:])
             y = np.maximum(rgb @ _LUMINANCE, 0)
-            v = np.maximum(y, 1e-6) ** (1 / 2.2)
-            x = np.clip(v, 0, 1)
-            v = (v + contrast * 0.9 * (x - 0.46) * x * (1 - x) * 2 + blacks * 0.12 * (1 - _smoothstep(0, 0.3, x))
-                 + shadows * 0.22 * _bump(0, 0.25, 0.65, x) + highlights * 0.22 * _bump(0.35, 0.75, 1.05, x) + whites * 0.15 * _smoothstep(0.55, 1, x))
-            gain = np.where(y < 1e-6, 1, np.maximum(v, 0) ** 2.2 / np.maximum(y, 1e-6))
-            stages[0] = color.srgb_encode((rgb * gain[:, None]) @ _TO_P3)
+            amounts = (contrast, highlights, shadows, whites, blacks)
+            lifted = np.maximum(tone_map(np.maximum(y, 1e-6) ** (1 / 2.2), *amounts), 0) ** 2.2
+            gain = lifted / np.maximum(y, 1e-6)
+            rgb = lifted[:, None] + (rgb - y[:, None]) * np.minimum(gain, 4)[:, None]
+            # Black has no color to scale; it lifts as gray.
+            black = np.maximum(tone_map(np.zeros(1), *amounts), 0) ** 2.2
+            rgb = np.where((y < 1e-6)[:, None], black[:, None], rgb)
+            stages[0] = color.srgb_encode(rgb @ _TO_P3)
         if first <= 1:   # ToneCurves: RGB, then red, green and blue
             encoded = np.interp(stages[0], _STEPS, table(MAIN))
             stages[1] = color.srgb_decode(np.stack([np.interp(encoded[:, i], _STEPS, table(key)) for i, key in enumerate((RED, GREEN, BLUE))], 1)) @ _FROM_P3
@@ -221,7 +243,7 @@ class Fit:
             if not self.monochrome:
                 rgb = self._luma_curve(rgb, table(LUMA))
                 if amount := get("color.vibrance"):
-                    rgb = rgb + (rgb - rgb.mean(1, keepdims=True)) * self.vibrance.factor(rgb, amount)[:, None]
+                    rgb = _vibrance(rgb, amount / 100)
             y = (rgb @ _LUMINANCE)[:, None]
             stages[2] = y + (rgb - y) * (0 if self.monochrome else 1 + get("color.saturation") / 100)
         if first <= 3:   # hslKernel
@@ -256,14 +278,16 @@ class Fit:
         hue = np.where(hue < _BAND_HUES[0], hue + 2 * np.pi, hue)
         band = np.clip(np.searchsorted(_BAND_HUES, hue, "right") - 1, 0, 7)
         t = _smoothstep(0, 1, (hue - _BAND_HUES[band]) / (_BAND_HUES[band + 1] - _BAND_HUES[band]))
-        strength = _smoothstep(0, 0.06, chroma)
 
         def amount(part):
             of = np.array([get(f"color.hsl.{name}.{part}") / 100 for name in BANDS + BANDS[:1]])
             return of[band] * (1 - t) + of[band + 1] * t
-        hue = hue + amount("hue") * 0.5 * strength
-        chroma = chroma * np.maximum(1 + amount("saturation") * strength, 0)
-        return np.stack([lab[:, 0] * (1 + amount("luminance") * 0.35 * strength), chroma * np.cos(hue), chroma * np.sin(hue)], 1)
+        # `HueBand.chromaGate`: each control fades in with chroma; lowering saturation doesn't.
+        hue_gate, light_gate = _smoothstep(0, 0.02, chroma), _smoothstep(0.005, 0.035, chroma)
+        saturation = amount("saturation")
+        hue = hue + amount("hue") * 0.5 * hue_gate
+        chroma = chroma * np.maximum(1 + saturation * np.where(saturation < 0, 1, hue_gate), 0)
+        return np.stack([lab[:, 0] * (1 + amount("luminance") * 0.35 * light_gate), chroma * np.cos(hue), chroma * np.sin(hue)], 1)
 
     def _difference(self, lab):
         return np.einsum("nij,nj->ni", self.metric, lab - self.target)

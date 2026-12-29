@@ -121,7 +121,7 @@ public enum MaskRenderer {
         let neutral = 6500.0
         for (key, value) in adjustments where value != 0 {
             switch key {
-            case .localTemperature: recipe.setScalar(.temperature, neutral + value * 30, at: stamp)
+            case .localTemperature: recipe.setScalar(.temperature, localTemperature(value, neutral: neutral), at: stamp)
             case .localTint: recipe.setScalar(.tint, value, at: stamp)
             default: recipe.setScalar(key, value, at: stamp)
             }
@@ -131,6 +131,14 @@ public enum MaskRenderer {
         output = GradeGraph.presence(output, recipe)
         output = GradeGraph.color(output, recipe)
         return output
+    }
+
+    /// A mask's Temperature (-100...100) as the light it renders "as if lit by", around
+    /// `neutral`. Even steps in mired (a million over kelvin) look even, so ±100 is
+    /// ±75 mired: about 4370 K and 12,700 K around 6500 K. It used to be 30 K a step,
+    /// which warmed about a third as far as it cooled (−49 mired at +100, +132 at −100).
+    static func localTemperature(_ value: Double, neutral: Double) -> Double {
+        1_000_000 / (1_000_000 / neutral - 0.75 * min(max(value, -100), 100))
     }
 
     static func black(_ extent: CGRect) -> CIImage {

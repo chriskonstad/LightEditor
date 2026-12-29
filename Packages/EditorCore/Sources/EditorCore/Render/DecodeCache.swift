@@ -98,7 +98,8 @@ public actor DecodeCache {
         public var longEdge: Int
 
         /// Bump when decoding changes, so stale entries on disk are never reused.
-        static let formatVersion = 3
+        /// 4: RAWs keep what's past white (HighlightHeadroom).
+        static let formatVersion = 4
 
         var fileName: String {
             let digest = SHA256.hash(data: Data("v\(Self.formatVersion)|\(photoKey)|\(rawStage.cacheKey)|\(longEdge)".utf8))

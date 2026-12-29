@@ -28,41 +28,43 @@ Results land in `build/looks/<camera>/`: `compare-*.png` (camera, built-in prese
 
 ## Results, December 2026
 
-Mean ΔE2000 to the camera; about 1 is a just-visible difference side by side. "Before" are the presets up to version 1.0.16.
+Mean ΔE2000 to the camera; about 1 is a just-visible difference side by side. Refitted on 29 December 2026, when Highlights, Shadows, Vibrance and the HSL mixer changed (see the Decisions log in `docs/DESIGN.md`).
 
 - **Scenes**: the colors spread over what each of the 137 scenes has, which counts strong, rare colors as much as common ones. It is the harder test.
 - **Real photos**: the same for photos by the cameras the looks are for (7 by α7R V and 7CR, 4 by X-T5), which no fit saw.
 
-| Look | Scenes: no preset | before | new | new, held out | Real photos: before | new |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| ST | 2.4 | 2.4 | 0.93 | 0.97 | 1.9 | 0.78 |
-| PT | 2.2 | 2.3 | 0.91 | 0.95 | 1.8 | 0.74 |
-| NT | 3.3 | 2.4 | 0.82 | 0.84 | 1.8 | 0.66 |
-| VV | 3.6 | 4.2 | 1.09 | 1.13 | 3.4 | 0.84 |
-| VV2 | 7.2 | 7.5 | 1.29 | 1.36 | 6.7 | 0.98 |
-| FL | 8.0 | 3.5 | 1.19 | 1.22 | 2.9 | 0.88 |
-| IN | 9.5 | 8.3 | 1.14 | 1.19 | 7.6 | 0.80 |
-| SH | 13.4 | 11.8 | 1.06 | 1.12 | 11.2 | 0.81 |
-| BW | 13.2 | 2.5 | 0.46 | 0.49 | 2.2 | 0.35 |
-| SE | 18.6 | 8.0 | 0.78 | 0.80 | 8.1 | 0.71 |
-| Provia | 3.0 | 3.2 | 1.05 | 1.09 | 2.9 | 0.90 |
-| Velvia | 3.8 | 3.8 | 1.24 | 1.29 | 3.7 | 1.03 |
-| Astia | 3.0 | 3.5 | 1.08 | 1.13 | 3.3 | 0.88 |
-| Classic Chrome | 5.2 | 5.3 | 1.02 | 1.06 | 5.3 | 0.85 |
-| Classic Neg. | 7.2 | 5.7 | 1.26 | 1.31 | 5.6 | 0.93 |
-| Nostalgic Neg. | 4.3 | 4.2 | 1.14 | 1.17 | 4.2 | 1.01 |
-| Pro Neg. Hi | 3.8 | 3.2 | 1.07 | 1.12 | 2.6 | 0.86 |
-| Pro Neg. Std | 4.1 | 3.5 | 0.99 | 1.04 | 3.2 | 0.87 |
-| Eterna | 4.9 | 4.7 | 0.90 | 0.93 | 4.6 | 0.78 |
-| Eterna Bleach Bypass | 8.6 | 3.9 | 0.99 | 1.02 | 4.1 | 0.64 |
-| Reala Ace | 3.2 | 3.3 | 1.09 | 1.14 | 2.9 | 0.78 |
-| Acros | 13.3 | 2.0 | 0.48 | 0.51 | 2.5 | 0.54 |
-| Monochrome | 13.3 | 2.0 | 0.46 | 0.51 | 2.6 | 0.52 |
-| Sepia | 17.3 | 5.8 | 1.03 | 1.07 | 6.0 | 1.11 |
+| Look | Scenes: no preset | fitted | held out | Real photos |
+| --- | ---: | ---: | ---: | ---: |
+| ST | 2.4 | 0.94 | 0.97 | 0.76 |
+| PT | 2.2 | 0.92 | 0.92 | 0.74 |
+| NT | 3.3 | 0.85 | 0.87 | 0.65 |
+| VV | 3.6 | 1.09 | 1.13 | 0.86 |
+| VV2 | 7.2 | 1.34 | 1.38 | 1.01 |
+| FL | 8.0 | 1.16 | 1.21 | 0.92 |
+| IN | 9.5 | 1.19 | 1.23 | 0.83 |
+| SH | 13.4 | 1.01 | 1.05 | 0.80 |
+| BW | 13.2 | 0.46 | 0.49 | 0.36 |
+| SE | 18.6 | 0.78 | 0.80 | 0.70 |
+| Provia | 3.0 | 1.17 | 1.21 | 0.92 |
+| Velvia | 3.8 | 1.31 | 1.38 | 1.15 |
+| Astia | 3.0 | 1.12 | 1.20 | 0.88 |
+| Classic Chrome | 5.2 | 1.11 | 1.15 | 0.92 |
+| Classic Neg. | 7.2 | 1.33 | 1.38 | 1.06 |
+| Nostalgic Neg. | 4.3 | 1.16 | 1.21 | 0.97 |
+| Pro Neg. Hi | 3.8 | 1.18 | 1.24 | 0.96 |
+| Pro Neg. Std | 4.1 | 1.09 | 1.15 | 0.89 |
+| Eterna | 4.9 | 0.98 | 1.04 | 0.84 |
+| Eterna Bleach Bypass | 8.6 | 1.10 | 1.13 | 0.75 |
+| Reala Ace | 3.2 | 1.13 | 1.18 | 0.80 |
+| Acros | 13.3 | 0.51 | 0.54 | 0.57 |
+| Monochrome | 13.3 | 0.47 | 0.51 | 0.54 |
+| Sepia | 17.3 | 1.03 | 1.09 | 1.07 |
 
 Grays land at 0.5 to 0.9 and everyday skin, foliage and sky at about 1 to 1.5. The stubborn colors are strong magentas, purples and bright pinks (3 to 5), and bright sunlit greens (2 to 3).
 
 **What the sliders can't do.** More scenes, more starting points and cheaper sliders no longer change these numbers by more than 0.03, so this is what the app's controls can reach. A smooth free-form color table fitted the same way gets to about 0.3. A control like Lightroom's Calibration, which turns and stretches the three primaries, would bring the hardest looks (held out) to 0.85 for FL, 0.98 for Nostalgic Neg., 0.97 for Classic Neg. and 1.04 for VV2.
+
+**Vibrance.** Fitted with Core Image's old Vibrance (up to version 1.0.18), the Fujifilm looks came out about 0.1 closer: Provia 1.05 on scenes, now 1.17; the Sony looks are within 0.05 of before. Lowered, the old Vibrance took vivid colors toward gray first, which is how a camera eases its strongest colors into range, and the fits used it for that (−15 to −22 in every simulation). The new one, like Lightroom's, mutes dull colors first. Putting back only the old Vibrance makes up the whole difference (Provia 1.06); the old tone math or HSL mixer makes up none of it.
 
 **How close the references are to the cameras' JPEGs** (mean ΔE2000): 0.4 to 1.3 for the α7R V and 7CR, 0.7 for FL, 0.8 to 2.5 for most other Sony bodies; more where Dynamic Range Optimizer worked hard. 0.7 to 1.0 for the X100VI series in twelve simulations, 2.0 for the one X-T5 JPEG.
 
@@ -76,22 +78,22 @@ Every photo can use every look, but two cameras' RAWs of one scene don't decode 
 
 | Look | Scenes: X-T5's preset | Sony version | held out | Real α7R V and 7CR photos: X-T5's preset | Sony version |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Provia | 2.0 | 0.97 | 1.02 | 1.9 | 0.83 |
-| Velvia | 2.2 | 1.13 | 1.20 | 2.1 | 1.01 |
-| Astia | 2.1 | 1.02 | 1.07 | 2.0 | 0.89 |
-| Classic Chrome | 1.9 | 0.97 | 1.01 | 1.7 | 0.81 |
-| Classic Neg. | 2.2 | 1.19 | 1.25 | 2.0 | 0.86 |
-| Nostalgic Neg. | 1.9 | 1.06 | 1.10 | 1.8 | 0.90 |
-| Pro Neg. Hi | 2.0 | 1.01 | 1.06 | 1.9 | 0.87 |
-| Pro Neg. Std | 2.0 | 0.95 | 0.98 | 1.8 | 0.82 |
-| Eterna | 1.9 | 0.86 | 0.90 | 1.7 | 0.68 |
-| Eterna Bleach Bypass | 2.0 | 0.95 | 0.99 | 1.8 | 0.68 |
-| Reala Ace | 2.1 | 1.00 | 1.04 | 1.9 | 0.81 |
-| Acros | 1.6 | 0.45 | 0.46 | 1.5 | 0.30 |
-| Monochrome | 1.5 | 0.41 | 0.48 | 1.4 | 0.29 |
-| Sepia | 1.9 | 0.95 | 1.01 | 1.9 | 0.94 |
+| Provia | 2.1 | 1.09 | 1.14 | 2.0 | 0.93 |
+| Velvia | 2.3 | 1.25 | 1.32 | 2.3 | 1.12 |
+| Astia | 2.0 | 1.04 | 1.13 | 1.9 | 0.91 |
+| Classic Chrome | 2.0 | 1.01 | 1.08 | 1.8 | 0.78 |
+| Classic Neg. | 2.2 | 1.30 | 1.37 | 1.9 | 0.93 |
+| Nostalgic Neg. | 2.1 | 1.10 | 1.17 | 1.9 | 0.86 |
+| Pro Neg. Hi | 2.1 | 1.10 | 1.17 | 2.0 | 0.90 |
+| Pro Neg. Std | 2.0 | 1.05 | 1.09 | 1.8 | 0.85 |
+| Eterna | 1.9 | 0.96 | 0.98 | 1.7 | 0.70 |
+| Eterna Bleach Bypass | 2.1 | 1.00 | 1.04 | 1.9 | 0.70 |
+| Reala Ace | 2.2 | 1.07 | 1.11 | 1.9 | 0.88 |
+| Acros | 1.5 | 0.45 | 0.46 | 1.4 | 0.30 |
+| Monochrome | 1.5 | 0.41 | 0.43 | 1.4 | 0.28 |
+| Sepia | 2.0 | 0.96 | 1.03 | 2.0 | 0.95 |
 
-Over the whole picture, 29 photos by other Sony bodies go from 1.7 to 1.3 on average. The α7 IV is the exception: Apple's decoder makes it 1 to 2 L* darker, so it goes from about 0.9 to 1.7. A nudge of Exposure fixes that, as with the Sony looks.
+Over the whole picture, 29 photos by other Sony bodies go from 1.7 to 1.35 on average. The α7 IV is the exception: Apple's decoder makes it 1 to 2 L* darker, so it goes from about 0.9 to 1.7. A nudge of Exposure fixes that, as with the Sony looks.
 
 ## Adding a camera
 

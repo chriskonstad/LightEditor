@@ -115,6 +115,8 @@ public actor RawDecoder {
         /// The full-size long edge. `nativeSize` itself shrinks once a small
         /// `scaleFactor` has been set, so it's read before any.
         let nativeLongEdge: Double
+        /// Decoded with extended range, which `HighlightHeadroom` rolls off.
+        let headroom: Bool
         var resourcesReady = false
     }
 
@@ -165,7 +167,10 @@ public actor RawDecoder {
         if let value = stage.detail, raw.isDetailSupported { raw.detailAmount = Float(value / 100) }
         if let value = stage.lensCorrection, raw.isLensCorrectionSupported { raw.isLensCorrectionEnabled = value >= 0.5 }
         if let value = stage.moire, raw.isMoireReductionSupported { raw.moireReductionAmount = Float(value / 100) }
-        let entry = OpenRAW(key: source.key, stage: stage, filter: raw, info: info, nativeLongEdge: nativeLongEdge)
+        // What the plain decode clips stays past white (see HighlightHeadroom).
+        let headroom = !Self.isProRAW(raw)
+        if headroom { raw.extendedDynamicRangeAmount = 1 }
+        let entry = OpenRAW(key: source.key, stage: stage, filter: raw, info: info, nativeLongEdge: nativeLongEdge, headroom: headroom)
         open = entry
         return entry
     }
@@ -284,6 +289,7 @@ public actor RawDecoder {
                     .applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: scale, kCIInputAspectRatioKey: 1])
                     .cropped(to: target)
             }
+            if entry.headroom { output = HighlightHeadroom.apply(output) }
             let info = entry.info
             var resolved = info
             resolved.decoderVersion = raw.decoderVersion.rawValue

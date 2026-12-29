@@ -145,6 +145,48 @@ import Testing
         }
     }
 
+    /// A preview smaller than the copy an export takes its glow from glows as the export
+    /// does once given that copy (`GradeInputs.glowGuide`): its own pixels average a small
+    /// light with the dark around it, so 2-pixel lights glowed a twentieth as much.
+    @Test(arguments: [ParamKey.bloomAmount, .halationAmount]) func smallPreviewGlowsLikeTheExport(_ glow: ParamKey) {
+        let size = 2560, step = 64
+        var pixels = [SIMD4<Float>](repeating: SIMD4(0.01, 0.01, 0.01, 1), count: size * size)
+        for y in stride(from: step / 2, to: size, by: step) {
+            for x in stride(from: step / 2, to: size, by: step) {
+                for dy in 0..<2 { for dx in 0..<2 { pixels[(y + dy) * size + x + dx] = SIMD4(1, 0.95, 0.85, 1) } }
+            }
+        }
+        let full = CIImage(bitmapData: pixels.withUnsafeBufferPointer { Data(buffer: $0) }, bytesPerRow: size * 16,
+                           size: CGSize(width: size, height: size), format: .RGBAf, colorSpace: linearSRGB)
+        let half = full.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: 0.5, kCIInputAspectRatioKey: 1])
+        var recipe = Recipe()
+        recipe.setScalar(glow, 80, at: testClock.now())
+        if glow == .bloomAmount { recipe.setScalar(.bloomThreshold, 50, at: testClock.now()) }
+        /// The light between the lamps, where only the glow reaches.
+        func between(_ image: CIImage, scale: Int) -> Float {
+            let values = EditorCoreTests.pixels(image)
+            let side = size / scale, s = step / scale
+            var sum: Float = 0, count = 0
+            for y in 0..<side { for x in 0..<side {
+                let (u, v) = ((x * scale) % step, (y * scale) % step)
+                guard abs(u - step / 2) > 6, abs(v - step / 2) > 6, abs(u - step / 2) < step / 2 - 2 || s < 0 else { continue }
+                sum += values[y * side + x].x - 0.01
+                count += 1
+            } }
+            return sum / Float(count)
+        }
+        let export = GradeGraph.apply(recipe, to: full, inputs: GradeInputs(defaults: .generic))
+            .applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: 0.5, kCIInputAspectRatioKey: 1])
+        var inputs = GradeInputs(defaults: .generic)
+        let alone = GradeGraph.apply(recipe, to: half, inputs: inputs)
+        inputs.glowGuide = full
+        let guided = GradeGraph.apply(recipe, to: half, inputs: inputs)
+        let target = between(export.cropped(to: half.extent), scale: 2)
+        let a = between(alone, scale: 2), b = between(guided, scale: 2)
+        #expect(target > 1e-4)
+        #expect(abs(b / target - 1) < 0.15, "\(glow.rawValue): export \(target), preview with the guide \(b), without \(a)")
+    }
+
     /// Every step of a glow's chain keeps all of a light's energy, wherever it falls,
     /// or a small light would glow or not depending on where it fell. At 2048 the
     /// light the chain starts from is half the size, at 1024 full size.

@@ -91,7 +91,10 @@ struct ParamSlider: View {
                 onReset: { model.reset(key) },
                 onHold: { holding in
                     // HSL sliders show their band's colors instead of hiding the value.
-                    if let band = HueBand.allCases.first(where: { band in HSLComponent.allCases.contains { .hsl(band, $0) == key } }) {
+                    let hsl = HueBand.allCases.lazy.flatMap { band in HSLComponent.allCases.map { (band, $0) } }.first { .hsl($0.0, $0.1) == key }
+                    if let (band, component) = hsl {
+                        // Before the band, which renders: the view shows this control's gate.
+                        model.hslSelectionComponent = holding ? component : nil
                         model.hslSelection = holding ? band : nil
                     } else {
                         model.setHidden([key], hidden: holding, label: title)

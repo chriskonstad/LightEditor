@@ -10,6 +10,7 @@ import os
 /// Core Image's working space (linear sRGB primaries).
 public enum Kernels {
     struct Compiled: @unchecked Sendable {
+        let headroom: CIColorKernel
         let tone: CIColorKernel
         let lumaCurve: CIColorKernel
         let hsl: CIColorKernel
@@ -17,7 +18,7 @@ public enum Kernels {
         let vignette: CIColorKernel
         let clipping: CIColorKernel
         let localContrast: CIColorKernel
-        let dehaze: CIColorKernel
+        let vibrance: CIColorKernel
         let grain: CIColorKernel
         let softness: CIColorKernel
         let luminanceMask: CIColorKernel
@@ -33,6 +34,7 @@ public enum Kernels {
         let state = Signposts.render.beginInterval("CompileKernels", id: signpostID)
         defer { Signposts.render.endInterval("CompileKernels", state) }
         return Compiled(
+            headroom: compile("headroomKernel", headroomSource),
             tone: compile("toneKernel", toneSource),
             lumaCurve: compile("lumaCurveKernel", lumaCurveSource),
             hsl: compile("hslKernel", hslSource),
@@ -40,7 +42,7 @@ public enum Kernels {
             vignette: compile("vignetteKernel", vignetteSource),
             clipping: compile("clippingKernel", clippingSource),
             localContrast: compile("localContrastKernel", localContrastSource),
-            dehaze: compile("dehazeKernel", dehazeSource),
+            vibrance: compile("vibranceKernel", vibranceSource),
             grain: compile("grainKernel", grainSource),
             softness: compile("softnessKernel", softnessSource),
             luminanceMask: compile("luminanceMaskKernel", luminanceMaskSource),
@@ -84,6 +86,10 @@ public enum Kernels {
         float3(0.8224621, 0.0331941, 0.0170827),
         float3(0.1775380, 0.9668058, 0.0723974),
         float3(0.0,       0.0,       0.9105199));
+    constant float3x3 kFromP3 = float3x3(
+        float3( 1.2249400, -0.0420568, -0.0196377),
+        float3(-0.2249401,  1.0420569, -0.0786360),
+        float3( 0.0,        0.0,        1.0982736));
 
     // Oklab from linear sRGB (Björn Ottosson, public domain).
     float3 linearToOklab(float3 c) {
@@ -115,33 +121,94 @@ public enum Kernels {
     }
     """#
 
+    // ---- Highlight headroom ---------------------------------------------------
+    // The plain RAW decode's highlight roll-off, per channel in linear Display P3, on an
+    // extended-range decode (see HighlightHeadroom): what the plain decode clips stays
+    // past white.
+    static let headroomSource = #"""
+    \#(HighlightHeadroom.kernelTables)
+
+    float headroomShoulder(float x) {
+        if (x <= kShoulderStart) { return x; }
+        float p = (x - kShoulderStart) / kShoulderStep;
+        const int last = \#(HighlightHeadroom.values.count - 1);
+        if (p >= float(last)) { return kShoulderValue[last] + kShoulderEndSlope * (x - kShoulderStart - kShoulderStep * float(last)); }
+        int i = int(p);
+        float t = p - float(i), t2 = t * t, t3 = t2 * t;
+        return (2.0 * t3 - 3.0 * t2 + 1.0) * kShoulderValue[i] + (t3 - 2.0 * t2 + t) * kShoulderStep * kShoulderTangent[i]
+             + (3.0 * t2 - 2.0 * t3) * kShoulderValue[i + 1] + (t3 - t2) * kShoulderStep * kShoulderTangent[i + 1];
+    }
+
+    extern "C" [[stitchable]] float4 headroomKernel(coreimage::sample_t s) {
+        float3 p = kToP3 * s.rgb;
+        p = float3(headroomShoulder(p.r), headroomShoulder(p.g), headroomShoulder(p.b));
+        return float4(kFromP3 * p, s.a);
+    }
+    """#
+
     static let toneSource = #"""
     // ---- Tone -----------------------------------------------------------------
     // Exposure, then contrast / highlights / shadows / whites / blacks as a global
-    // tone operator on luminance in a perceptual (gamma 2.2) domain. RGB is scaled
-    // by the luminance ratio so hue is preserved.
-    // light = (contrast, highlights, shadows, whites), ends = (blacks, exposureGain, 0, 0); all amounts in -1...1.
+    // tone operator on luminance in a perceptual (gamma 2.2) domain, applied in turn.
+    // Each step on its own keeps brighter tones brighter at any amount, so together
+    // they never reverse tones either. RGB is scaled by the luminance ratio so hue is
+    // preserved. light = (contrast, highlights, shadows, whites),
+    // ends = (blacks, exposureGain, 0, 0); all amounts in -1...1.
+
+    // Past white, a smooth ramp: 0 until 0.9, then growing to slope 1 from 1.1 on.
+    float toneOverWhite(float v) {
+        if (v <= 0.9) { return 0.0; }
+        if (v >= 1.1) { return v - 1.0; }
+        float d = v - 0.9;
+        return d * d / 0.4;
+    }
 
     float toneMap(float v, float4 light, float blacks) {
-        float x = clamp(v, 0.0, 1.0);
         const float pivot = 0.46;
-        float out = v;
-        out += light.x * 0.9 * (x - pivot) * x * (1.0 - x) * 2.0;
-        out += blacks * 0.12 * (1.0 - smoothstep(0.0, 0.3, x));
-        out += light.z * 0.22 * bump(0.0, 0.25, 0.65, x);
-        out += light.y * 0.22 * bump(0.35, 0.75, 1.05, x);
-        out += light.w * 0.15 * smoothstep(0.55, 1.0, x);
-        return out;
+        float x = clamp(v, 0.0, 1.0);
+        v += light.x * 0.9 * (x - pivot) * x * (1.0 - x) * 2.0;
+        // Highlights. Darkening holds from the band's peak up to white, by the amount
+        // there and by its square at white itself, so a little keeps white white and
+        // -100 takes it down as far as the peak; past white, a soft shoulder brings in
+        // what the RAW holds above it. Brightening lifts the band and eases into white,
+        // which stays white.
+        x = clamp(v, 0.0, 1.0);
+        if (light.y < 0.0) {
+            float a = -light.y;
+            v -= 0.22 * smoothstep(0.35, 0.75, v) * (a - (a - a * a) * smoothstep(0.75, 1.0, v)) + 0.6 * a * toneOverWhite(v);
+        } else {
+            v += light.y * 0.87 * smoothstep(0.4, 0.8, x) * (1.0 - x);
+        }
+        // Shadows. Darkening is a ratio, at most about 3 stops, so deep shadows never
+        // pass below lighter ones; it matches the old offset for small amounts.
+        x = clamp(v, 0.0, 1.0);
+        float shadowBand = bump(0.0, 0.25, 0.65, x);
+        if (light.z < 0.0) {
+            v *= exp(light.z * 0.22 * shadowBand / max(v, 1e-4));
+        } else {
+            v += light.z * 0.22 * shadowBand;
+        }
+        x = clamp(v, 0.0, 1.0);
+        v += light.w * 0.15 * smoothstep(0.55, 1.0, x);
+        x = clamp(v, 0.0, 1.0);
+        v += blacks * 0.12 * (1.0 - smoothstep(0.0, 0.3, x));
+        return v;
     }
 
     extern "C" [[stitchable]] float4 toneKernel(coreimage::sample_t s, float4 light, float4 ends) {
+        // Clear stays clear: Core Image can run this outside the photo (see PreviewRenderer.frame).
+        if (s.a <= 0.0) { return s; }
         float3 rgb = s.rgb * ends.y;
         float y = max(dot(rgb, kLuma), 0.0);
-        if (y < 1e-6) { return float4(rgb, s.a); }
+        // Black has no color to scale; it lifts with the tones beside it, as gray.
+        if (y < 1e-6) { return float4(float3(pow(max(toneMap(0.0, light, ends.x), 0.0), 2.2)), s.a); }
         float v = pow(y, 1.0 / 2.2);
         float v2 = max(toneMap(v, light, ends.x), 0.0);
         float y2 = pow(v2, 2.2);
-        return float4(rgb * (y2 / y), s.a);
+        float gain = y2 / y;
+        // Lifting near-black multiplies its color noise along with it; past 4x (two
+        // stops) the extra light comes in neutral instead, as in the luma curve.
+        return float4(y2 + (rgb - y) * min(gain, 4.0), s.a);
     }
     """#
 
@@ -197,12 +264,61 @@ public enum Kernels {
         float satShift = mix(bandParam(i, satLo, satHi), bandParam(i + 1, satLo, satHi), t);
         float lumShift = mix(bandParam(i, lumLo, lumHi), bandParam(i + 1, lumLo, lumHi), t);
 
-        float chromaWeight = smoothstep(0.0, 0.06, chroma);
-        float newHue = h + hueShift * \#(HueBand.maxHueTurn) * chromaWeight;
-        float newChroma = chroma * max(1.0 + satShift * chromaWeight, 0.0);
-        float newL = lab.x * (1.0 + lumShift * 0.35 * chromaWeight);
+        // Each control fades in with chroma (HueBand.chromaGate). One gate as wide as
+        // 0.06 for all three left 42% of a photo in no band.
+        float hueGate = smoothstep(\#(HueBand.chromaGate(.hue).lowerBound), \#(HueBand.chromaGate(.hue).upperBound), chroma);
+        float satGate = satShift < 0.0 ? 1.0 : hueGate;
+        float lumGate = smoothstep(\#(HueBand.chromaGate(.luminance).lowerBound), \#(HueBand.chromaGate(.luminance).upperBound), chroma);
+        float newHue = h + hueShift * \#(HueBand.maxHueTurn) * hueGate;
+        float newChroma = chroma * max(1.0 + satShift * satGate, 0.0);
+        float newL = lab.x * (1.0 + lumShift * 0.35 * lumGate);
         float3 outLab = float3(newL, newChroma * cos(newHue), newChroma * sin(newHue));
         return float4(oklabToLinear(outLab), s.a);
+    }
+    """#
+
+    static let vibranceSource = #"""
+    // ---- Vibrance -------------------------------------------------------------
+    // Saturation that minds what's already colorful, in OkLCh, keeping each color's
+    // lightness and hue. Raising it adds most to muted colors and little to vivid ones
+    // or to skin; lowering it takes muted colors toward gray first and leaves vivid ones
+    // the most. Core Image's CIVibrance, used before, did the reverse when lowered and
+    // moved colors toward their RGB average, so deep blue got twice as bright.
+    // amount in -1...1.
+
+    constant float kSkinHue = \#(Vibrance.skinHue);  // OkLCh hue of skin, radians
+
+    float3 vibranceAt(float3 lab, float factor) {
+        return oklabToLinear(float3(lab.x, lab.yz * factor));
+    }
+
+    extern "C" [[stitchable]] float4 vibranceKernel(coreimage::sample_t s, float amount) {
+        float3 lab = linearToOklab(s.rgb);
+        float chroma = length(lab.yz);
+        if (chroma < 1e-5) { return s; }
+        float vivid = clamp(chroma / \#(Vibrance.vividChroma), 0.0, 1.0);
+        if (amount < 0.0) {
+            return float4(vibranceAt(lab, 1.0 + amount * (0.9 - 0.6 * vivid)), s.a);
+        }
+        float d = abs(atan2(lab.z, lab.y) - kSkinHue);
+        float skin = 1.0 - smoothstep(0.25, 0.6, min(d, 6.2831853 - d));
+        float factor = 1.0 + amount * 1.8 * (1.0 - vivid) * (1.0 - vivid) * (1.0 - 0.75 * skin);
+        // Stop where the color would leave P3 (or the room it had past it), which would
+        // clip and shift its hue.
+        float3 before = kToP3 * s.rgb;
+        float low = min(min3(before.r, before.g, before.b), 0.0);
+        float high = max(max3(before.r, before.g, before.b), 1.0);
+        float3 p = kToP3 * vibranceAt(lab, factor);
+        if (min3(p.r, p.g, p.b) < low || max3(p.r, p.g, p.b) > high) {
+            float fits = 1.0, leaves = factor;
+            for (int i = 0; i < 6; i++) {
+                float mid = 0.5 * (fits + leaves);
+                float3 q = kToP3 * vibranceAt(lab, mid);
+                if (min3(q.r, q.g, q.b) < low || max3(q.r, q.g, q.b) > high) { leaves = mid; } else { fits = mid; }
+            }
+            factor = fits;
+        }
+        return float4(vibranceAt(lab, factor), s.a);
     }
     """#
 
@@ -281,26 +397,6 @@ public enum Kernels {
         float weight = mix(1.0, 4.0 * x * (1.0 - x), params.y);
         float v2 = max(v + params.x * (v - vb) * weight * 1.5, 0.0);
         return float4(s.rgb * (pow(v2, 2.2) / y), s.a);
-    }
-    """#
-
-    // ---- Dehaze ---------------------------------------------------------------
-    // A dark-channel-style haze estimate from a heavily blurred copy: hazy regions
-    // have a bright minimum channel. Positive amounts subtract the airlight and
-    // re-expand contrast there; negative amounts add haze.
-    static let dehazeSource = #"""
-    extern "C" [[stitchable]] float4 dehazeKernel(coreimage::sample_t s, coreimage::sample_t blurred, float amount) {
-        // Clear stays clear: Core Image can run this outside the photo (see PreviewRenderer.frame).
-        if (s.a <= 0.0) { return s; }
-        const float3 airlight = float3(0.9);
-        float haze = clamp(min(blurred.r, min(blurred.g, blurred.b)) / 0.9, 0.0, 1.0);
-        if (amount >= 0.0) {
-            float t = max(1.0 - amount * 0.85 * haze, 0.25);
-            float3 rgb = (s.rgb - airlight) / t + airlight;
-            return float4(mix(s.rgb, rgb, 0.9), s.a);
-        }
-        float k = -amount * 0.55;
-        return float4(mix(s.rgb, airlight * (0.6 + 0.4 * haze), k), s.a);
     }
     """#
 
@@ -417,7 +513,8 @@ public enum Kernels {
     static let hslSelectionSource = #"""
     constant float kSelectHue[9] = { \#(HueBand.kernelCenters) };
 
-    extern "C" [[stitchable]] float4 hslSelectionKernel(coreimage::sample_t before, coreimage::sample_t shown, float band) {
+    // gate = the chroma range where the held control fades in (as in hslKernel).
+    extern "C" [[stitchable]] float4 hslSelectionKernel(coreimage::sample_t before, coreimage::sample_t shown, float band, float2 gate) {
         float3 lab = linearToOklab(before.rgb);
         float chroma = length(lab.yz);
         float h = atan2(lab.z, lab.y);
@@ -429,7 +526,7 @@ public enum Kernels {
         float w = 0.0;
         if (i == b) { w = 1.0 - t; }
         if ((i + 1) % 8 == b) { w += t; }
-        w *= smoothstep(0.0, 0.06, chroma);
+        w *= smoothstep(gate.x, gate.y, chroma);
         float lightness = max(linearToOklab(shown.rgb).x, 0.0);
         float gray = lightness * lightness * lightness;
         return float4(mix(float3(gray), shown.rgb, clamp(w, 0.0, 1.0)), shown.a);
@@ -447,4 +544,12 @@ public enum Kernels {
         return float4(source.rgb - sourceLow.rgb + targetLow, 1.0);
     }
     """#
+}
+
+/// Vibrance's constants, shared by its kernel and `scripts/looks/grade.py`.
+enum Vibrance {
+    /// The OkLCh hue of skin (radians, about 52°): pale to dark skin lies within 20° of it.
+    static let skinHue = 0.91
+    /// OkLCh chroma that counts as fully vivid: about sRGB's red, green and blue.
+    static let vividChroma = 0.25
 }

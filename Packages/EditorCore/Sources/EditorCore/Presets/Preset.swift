@@ -141,10 +141,10 @@ public enum AdaptivePresets {
 
     public static let all: [Preset] = [
         preset(1, "Sky: deep blue", .sky, [.exposure: -0.3, .highlights: -25, .saturation: 20, .dehaze: 15, .localTemperature: -8]),
-        preset(2, "Sky: sunset glow", .sky, [.localTemperature: 25, .localTint: 8, .saturation: 25, .highlights: -20]),
+        preset(2, "Sky: sunset glow", .sky, [.localTemperature: 21, .localTint: 8, .saturation: 25, .highlights: -20]),
         preset(3, "Subject: pop", .subject, [.exposure: 0.25, .clarity: 15, .texture: 10, .vibrance: 10]),
         preset(4, "Background: soften", .background, [.exposure: -0.35, .clarity: -30, .saturation: -15]),
-        preset(5, "People: warm skin", .people, [.localTemperature: 8, .exposure: 0.15, .texture: -15, .clarity: -10]),
+        preset(5, "People: warm skin", .people, [.localTemperature: 7, .exposure: 0.15, .texture: -15, .clarity: -10]),
     ]
 }
 

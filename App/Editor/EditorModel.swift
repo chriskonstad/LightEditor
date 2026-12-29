@@ -147,6 +147,8 @@ final class EditorModel: Identifiable {
     var panelScrollTarget: String?
     /// A color wheel to open the next time the wheels appear (debug automation).
     var wheelToOpen: ToneRange?
+    /// The held HSL slider's control, for the band view's chroma gate; nil for a swatch.
+    var hslSelectionComponent: HSLComponent?
     /// While an HSL swatch or slider is held: show which colors that band affects.
     var hslSelection: HueBand? {
         didSet {
@@ -977,10 +979,17 @@ final class EditorModel: Identifiable {
         )
         inputs.applyFinishing = !paintsOnPhoto
         inputs.hslSelection = hslSelection
+        inputs.hslSelectionComponent = hslSelectionComponent
         inputs.inpaints = inpaintStore
         inputs.presenceGuide = presenceGuide(forSourceLongEdge: sourceLongEdge, decoded)
         tonePickSource = (source, inputs)
         let displayRecipe = self.displayRecipe
+        // Bloom and halation from the 2560 px decode, as an export takes them, once a
+        // slider settles; a bigger copy costs too much for every frame of a drag.
+        let smallGlow = Glow.isActive(displayRecipe) && tileCache == nil
+            && sourceLongEdge < Double(max(decoded.size.width, decoded.size.height)) * 0.97
+        if smallGlow && !interacting { inputs.glowGuide = decoded.image }
+        renderedSmallGlow = smallGlow && interacting
         let image = GradeGraph.apply(displayRecipe, to: source, inputs: inputs)
         let map = FrameMap(displayRecipe, size: source.extent.size)
         if frameMap != map { frameMap = map }
@@ -1051,6 +1060,8 @@ final class EditorModel: Identifiable {
     /// How long full-quality frames take; above a frame's time, drags use a smaller preview.
     @ObservationIgnored private(set) var fullQualityFrameTime: Duration = .zero
     @ObservationIgnored private var renderedReduced = false
+    /// The last frame took bloom and halation from the preview itself (see `render`).
+    @ObservationIgnored private var renderedSmallGlow = false
     private static let frameBudget = Duration.milliseconds(16)
 
     /// The preview decode changed (opening, or a RAW-stage edit): drop what was
@@ -1239,7 +1250,7 @@ final class EditorModel: Identifiable {
             try? await Task.sleep(for: .milliseconds(200))
             guard let self, !Task.isCancelled else { return }
             self.interacting = false
-            if self.renderedReduced { self.render() }
+            if self.renderedReduced || self.renderedSmallGlow { self.render() }
         }
     }
 

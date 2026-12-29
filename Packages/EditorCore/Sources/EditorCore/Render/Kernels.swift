@@ -69,8 +69,13 @@ public enum Kernels {
         }
     }
 
-    /// Compiles the kernels ahead of first use, off the main thread.
-    public static func warmUp() { _ = compiled }
+    /// Compiles the kernels ahead of first use, off the main thread: the grade graph is
+    /// built on the main thread, and compiling there would stall the first slider move.
+    public static func warmUp() {
+        _ = compiled
+        _ = Dehaze.compiled
+        _ = Glow.compiled
+    }
 
     static let helpers = #"""
     #include <CoreImage/CoreImage.h>

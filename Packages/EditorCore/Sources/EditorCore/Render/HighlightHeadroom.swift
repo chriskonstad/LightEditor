@@ -17,8 +17,9 @@ import CoreImage
 /// where the decoder also desaturates). What it clipped continues past white at the
 /// shoulder's last slope, so it shows white until something brings it down.
 ///
-/// Apple ProRAW keeps the plain decode until its curve is measured
-/// (`docs/MILESTONES.md`, spike questions).
+/// Apple's RAWs keep the plain decode (`docs/spikes/proraw-headroom.md`). With RAW 8
+/// and 9, ProRAW's plain decode includes a local tone map that no per-pixel curve of
+/// the extended one reproduces, and iPhone DNGs' roll-offs differ from photo to photo.
 public enum HighlightHeadroom {
     /// The roll-off at 0.30, 0.35, ... 1.20, from the decoders' own output
     /// (`HighlightHeadroomTests` checks it against them).

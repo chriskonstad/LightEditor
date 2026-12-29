@@ -167,7 +167,8 @@ public actor RawDecoder {
         if let value = stage.detail, raw.isDetailSupported { raw.detailAmount = Float(value / 100) }
         if let value = stage.lensCorrection, raw.isLensCorrectionSupported { raw.isLensCorrectionEnabled = value >= 0.5 }
         if let value = stage.moire, raw.isMoireReductionSupported { raw.moireReductionAmount = Float(value / 100) }
-        // What the plain decode clips stays past white (see HighlightHeadroom).
+        // What the plain decode clips stays past white (see HighlightHeadroom), except in
+        // Apple's RAWs, whose plain decode isn't one curve of the extended one.
         let headroom = !Self.isProRAW(raw)
         if headroom { raw.extendedDynamicRangeAmount = 1 }
         let entry = OpenRAW(key: source.key, stage: stage, filter: raw, info: info, nativeLongEdge: nativeLongEdge, headroom: headroom)

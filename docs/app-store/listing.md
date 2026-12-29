@@ -320,16 +320,12 @@ Shared by iOS and the Mac, so iPhone/iPad-only items say so.
 Shared by iOS and the Mac, so iPhone-only items say so.
 
 ```
-• Gray interface (Settings › Editor › Interface, or the editor's More menu): neutral surroundings for judging color and brightness.
+• Gray interface (Settings › Editor › Interface, or the More menu) for judging color and brightness.
 • Edit with your iPhone held sideways: the photo stays large on one side, with the tools beside it (iPhone).
 • Undo now sits next to Redo at the top of the editor (iPhone).
 • If the app quits while applying an edit, the photo reopens safely and you choose whether to restore the edit.
-• If a photo can't be read, the app now tries another copy from your library.
 • Fixed: with Button Shapes turned on in Accessibility, the editor's bars could overflow and push controls off screen (iPhone).
-• Fixed: a RAW shared from Files could open a different photo with the same name.
-• Fixed: TIFFs with several pages now open at full resolution.
-• Fixed: an edit deleted or changed in another app no longer comes back from an unsaved draft.
-• Fixed: some LUTs and imported presets with invalid values could crash the app.
+• Fixed: a RAW from Files could open another photo with the same name, multi-page TIFFs opened small, a deleted edit could return from a draft, and some LUTs and presets could crash the app.
 ```
 
 ## What's New (1.0.11)
@@ -348,12 +344,10 @@ Shared by iOS and the Mac, so touch-only items say so.
 Shared by iOS and the Mac.
 
 ```
-• Color tone curves: separate Red, Green and Blue curves next to the RGB one, for color casts, faded shadows and film looks.
-• Luma curve: changes brightness while keeping hue and saturation.
-• Pick a tone from the photo: tap the crosshair by the tone curve, drag over the photo, then drag the handle to brighten or darken just that tone.
-• Imported Lightroom presets now bring their color curves along. Import a preset again to add them.
-• The whole tone curve now fits in the panel on every screen size.
-• Fixed: dragging a tone curve point, especially one at either end, could miss it or add a second point.
+• Color tone curves: Red, Green and Blue curves beside RGB, and a Luma curve that keeps hue and saturation.
+• Pick a tone from the photo with the crosshair by the tone curve, then drag to brighten or darken just that tone.
+• Imported Lightroom presets bring their color curves (import again to add them), and the whole curve fits on every screen.
+• Fixed: dragging a tone curve point could miss it or add a second one.
 ```
 
 ## What's New (1.0.13)
@@ -369,13 +363,10 @@ Shared by iOS and the Mac, so touch-only items say so.
 Shared by iOS and the Mac.
 
 ```
-• Masks and Retouch show your photo as cropped, straightening and perspective included, and masks stay put when you change or remove the crop. A new gradient mask starts in the middle of the crop.
-• The photo catches up with the Detail sliders sooner, and a Detail change that can't be shown leaves the photo open with a note.
-• Folders: changes from iCloud Drive or other apps reload the grid once, not for every file.
-• Fixed: an edit that couldn't be saved looked saved (now it tries again), reverting while it saved could bring it back, and changes kept in case the app quits could be lost or linger.
-• Fixed: in folders, a failed save now says why (such as a full disk), an older app version in iCloud could overwrite a newer edit, thumbnails could show unedited, and a RAW and its JPEG could be numbered differently.
-• Fixed: pasted AI masks and Remove spots could stay unanalyzed, a stopped bulk edit could leave thumbnails spinning, and "Loading detail" could stay up.
-• Fixed: a tall crop of a wide photo saved too small, a preset's Amount scaled the saved size and quality, sharing a photo twice at once could hand over the wrong image, and a cancelled request to another device's library could still run.
+• Masks and Retouch show your photo as cropped, and masks stay put when the crop changes.
+• The photo catches up with the Detail sliders sooner, and folders reload once when iCloud Drive or another app changes them.
+• Fixed: an edit that couldn't be saved looked saved, a failed save in a folder didn't say why, and an older app version in iCloud could overwrite a newer edit.
+• Fixed: AI masks and Remove spots could stay unanalyzed, and a tall crop of a wide photo saved too small.
 ```
 
 ## What's New (1.0.15)
@@ -383,9 +374,8 @@ Shared by iOS and the Mac.
 Shared by iOS and the Mac.
 
 ```
-• Fixed: Rotate in Crop didn't turn the photo. Each tap now turns it a quarter turn, and your crop, straightening and perspective turn with it. The turn stays with the edit.
-• The button that switches a crop between portrait and landscape has its own icon, so it isn't mistaken for Rotate.
-• With a keyboard, Command-R and Option-Command-R rotate the photo from any tab (Photo menu).
+• Fixed: Rotate in Crop didn't turn the photo. Each tap now turns it a quarter turn, with your crop, straightening and perspective.
+• Crop's portrait and landscape switch has its own icon, and Command-R and Option-Command-R rotate from any tab.
 ```
 
 ## What's New (1.0.16)
@@ -413,3 +403,21 @@ Shared by iOS and the Mac.
 • Bloom and Halation, in Effects. Bloom gives bright lights a soft glow in their own color, like a diffusion filter, and Threshold sets how bright a light must be to glow. Halation adds the red-orange halo film gets around lamps, neon and bright windows. Each has Amount and Size.
 • Film simulations sit closer to the real thing on photos from other makers' cameras: each uses a version fitted to the camera that took the photo.
 ```
+
+## What's New (1.0.19)
+
+Shared by iOS and the Mac.
+
+```
+• Ten film-stock presets after popular color and black-and-white negative films. Effects gains Softness; Grain gains Roughness and Color.
+• Highlights brings back bright skies a camera's RAW held but showed as white (not iPhone RAWs). Dehaze and Vibrance are redone, and Light's sliders never reverse tones. Edited photos can look a little different.
+• Crop: Line straightens the photo from two points along a horizon or an edge. A photo you haven't cropped keeps its shape until you pick a ratio.
+• The paste sheet lists every kind of edit and opens each to pick single tools, and Copy always works.
+• Photos open at once, with their neighbors loaded ahead. After a crash, you can leave out your last steps.
+• The photo gets more room. On iPad in landscape and the Mac, Crop and Retouch open in the inspector, and the filmstrip can be hidden.
+• On the Mac, inspector tabs have names and the sidebar folds away while you edit.
+• Fixed: Show Clipping and the histogram flagged vivid colors as clipped, and Auto could brighten a photo into clipping.
+• Fixed: brush feather and flow, tilted radial masks and retouch spots on landscape photos were off, and a mask's Temperature warmed only a third as far as it cooled.
+• Fixed: sharpening and grain looked stronger in the editor than in the export.
+```
+

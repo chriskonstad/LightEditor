@@ -1154,6 +1154,77 @@ final class FeatureTourTests: XCTestCase {
         shot("tap-at-the-end-selects-the-spot")
     }
 
+    /// The editing audit's render fixes on the cat by the window: Highlights brings back
+    /// the window the RAW still holds past white; Dehaze clears and adds haze without
+    /// crushing shadows; Vibrance raises muted colors and spares vivid ones and skin,
+    /// keeping lightness; then a film stock and a camera look refitted for them.
+    func testRenderFixes() throws {
+        let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: UITestConfig.libraryPath), to: library)
+        app = UITestConfig.makeApp()
+        app.launchArguments = [
+            "-FixtureLibrary", library.path, "-ResetState", "YES", "-ApplePersistenceIgnoreState", "YES",
+            "-OpenAsset", "DSC04921.ARW", "-EditorTab", "light",
+        ]
+        app.launch()
+        XCTAssertTrue(waitUntilEnabled("editor.export", timeout: 120), "the editor never finished decoding")
+        pause(2)
+        shot("original")
+
+        let highlights = element("slider.light.highlights")
+        if reveal(highlights, label: "Highlights") {
+            drag(highlights, from: 0.5, to: 0.0)
+            XCTAssertNotEqual(element("value.light.highlights").label, "0", "highlights didn't change")
+            pause(1.5)
+            shot("highlights-minus-100-brings-back-the-window")
+            drag(highlights, from: 0.03, to: 0.5)
+        } else {
+            XCTFail("no Highlights slider")
+        }
+
+        let dehaze = element("slider.light.dehaze")
+        if reveal(dehaze, label: "Dehaze") {
+            drag(dehaze, from: 0.5, to: 0.85)
+            pause(1.5)
+            shot("dehaze-plus")
+            drag(dehaze, from: 0.85, to: 0.2)
+            pause(1.5)
+            shot("dehaze-minus-adds-a-veil")
+            drag(dehaze, from: 0.2, to: 0.5)
+        } else {
+            XCTFail("no Dehaze slider")
+        }
+
+        tab("Color")
+        let vibrance = element("slider.color.vibrance")
+        if reveal(vibrance, label: "Vibrance") {
+            drag(vibrance, from: 0.5, to: 1.0)
+            pause(1.5)
+            shot("vibrance-plus-100")
+            drag(vibrance, from: 0.97, to: 0.0)
+            XCTAssertTrue(element("value.color.vibrance").label.contains("100") && !element("value.color.vibrance").label.contains("+"), "vibrance didn't go down")
+            pause(1.5)
+            shot("vibrance-minus-100-keeps-vivid-colors")
+            drag(vibrance, from: 0.03, to: 0.5)
+        } else {
+            XCTFail("no Vibrance slider")
+        }
+
+        tab("Presets")
+        for look in ["Portra 400", "Provia", "FL"] {
+            let tile = element("preset.\(look)")
+            for _ in 0..<12 where !(tile.exists && tile.isHittable) {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.84))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.68)),
+                           withVelocity: .default, thenHoldForDuration: 0.15)
+            }
+            guard tile.exists, tile.isHittable else { XCTFail("no \(look) tile"); continue }
+            tile.tap()
+            pause(1.5)
+            shot("look-\(look)")
+        }
+    }
+
     private func levelByLine() {
         XCTAssertTrue(tapIfPresent("straighten.line"), "no Line button")
         pause(0.8)

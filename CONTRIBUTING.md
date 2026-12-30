@@ -5,7 +5,7 @@ Thanks for helping. LightEditor is a small, opinionated app maintained in spare 
 ## Before you start
 
 - **Bugs:** open an issue with the device, OS version, camera and file type (ARW, RAF, DNG, JPEG, HEIC), and steps to reproduce. Don't attach photos you don't want public; a description or a crop is usually enough.
-- **Features:** open an issue to discuss it before writing code. The app aims to do quick, color-focused travel edits well, not to match Lightroom feature for feature. Culling, catalogs outside Apple Photos, tethering and printing are out of scope.
+- **Features:** open an issue to discuss it before writing code. The app aims to do quick, color-focused travel edits well, not to match Lightroom feature for feature. Culling, a catalog of our own, tethering and printing are out of scope. Photos, folders in Files and a self-hosted Immich server you add are all libraries, browsed in place.
 - **Security problems** (for example in the device-to-device link): report them privately through the repository's security advisory page instead of a public issue.
 
 ## Ground rules
@@ -15,7 +15,7 @@ These come from [docs/DESIGN.md](docs/DESIGN.md) and [CLAUDE.md](CLAUDE.md), whi
 1. **Performance first.** Sliders never block. Never decode a RAW on the main thread. Work longer than about 100 ms goes through `JobCenter` so it shows in the job tray, and can be cancelled.
 2. **Apple APIs first,** open source and open models second, custom code only for the gaps.
 3. **Latest OS only.** The minimum is iOS, iPadOS and macOS 27. Don't add availability checks or fallbacks.
-4. **Everything on-device.** No servers, network calls, analytics or telemetry. No new third-party dependencies without discussing them first.
+4. **Everything on-device.** No servers of ours, analytics or telemetry. The app connects only to the user's own devices (remote editing) and to servers they add themselves (an Immich library), and only once they turn that on. No new third-party dependencies without discussing them first.
 5. **The recipe is the source of truth.** Rendering is a pure function of the original and the recipe; views hold no hidden edit state. Recipes are versioned: never break decoding of old ones, add a migration.
 6. **Thin views.** Logic lives in `Packages/EditorCore` behind protocols, so it's testable without Photos access.
 

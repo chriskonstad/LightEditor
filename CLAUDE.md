@@ -23,7 +23,7 @@ Models aren't in git; `scripts/fetch-models.sh` rebuilds them.
 1. **Performance is critical.** Sliders never block, and every slow job is visible and cancellable. If an Apple API is too slow in a hot path, replace it, and record why in the Decisions log in `docs/DESIGN.md`.
 2. **Apple APIs first, open source and open models second, custom code only for the gaps.**
 3. **Latest APIs only.** The minimum OS is iOS, iPadOS and macOS 27. Never add availability checks or fallbacks for older OSes.
-4. **Everything runs on-device.** No servers, no analytics, no telemetry.
+4. **Everything runs on-device.** No servers of ours, no analytics, no telemetry. The app connects only to the user's own devices (remote editing) and to servers they add themselves (an Immich library, issue #11), and only once they turn that on.
 
 ## Stack
 

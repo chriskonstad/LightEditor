@@ -191,3 +191,10 @@ See "Files and folders" in DESIGN.md. Edit RAWs in any folder in Files, in place
 - [x] **Editing feedback, 2026-12-28** (user request). Copy that always works and says why it can't, a paste sheet built from one edit taxonomy (group → tool → parameter, so new effects join it), Crop opening on Original everywhere, Crop and Retouch in the iPad and Mac inspector, a filmstrip that can be hidden, straighten by line with a loupe, crash recovery that can leave out the last steps, and photos that show at once when opened from the filmstrip (see the DESIGN decisions of 2026-12-28).
   - Done: `EditTool` with `EditToolTests`, `LevelLine` with `LevelLineTests`, `DraftHistory` with `DraftHistoryTests`, `PreviewCache` with `PreviewCacheTests`; `InterruptionTests.testRestoringAfterACrashCanLeaveOutTheLastStep`; demo tours in `FeatureTourTests`.
   - Not yet: how much sooner a photo shows on the M1 iPad, which only a device can say.
+
+## M6 — Immich library (issue #11, contributor)
+
+- [ ] **M6.1 Immich library.** A self-hosted Immich server (3.2.0 or later) the user adds in Settings becomes a library next to Photos and folders, on iPhone, iPad and Mac. The design, endpoints and review checklist are in `docs/spikes/immich-library.md`.
+  - Accept: browse albums and favorites in the same grid as the other libraries; open originals through `OriginalsCache` and the job tray; save and revert edits in the photo's Immich metadata (the same bytes as Photos and sidecars, covered by `StoredEditsTests`); export an edited copy stacked with the original. Clear messages for an old server, a missing key permission or an offline server. Tests against recorded 3.2 and 4.0 responses, and every item in the spike's review checklist.
+  - Ship with the privacy policy updated: the app connects only to your own devices and to a server you add.
+

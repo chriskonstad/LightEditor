@@ -223,12 +223,21 @@ struct EffectsPanel: View {
 struct DetailPanel: View {
     let model: EditorModel
 
+    private var note: String {
+        if let format = model.info?.formatUnderRAWName {
+            // Issue #10: JPEGs under their ORF's name opened as "RAW · RAW None".
+            "This file has a RAW's name but holds a \(format), not RAW data, so Detail uses Core Image's noise reduction and sharpening, applied before grading. To edit the RAW, copy the original file again: some apps' Share buttons send a \(format) in its place."
+        } else if model.info?.isRAW == false {
+            "Detail uses Core Image's noise reduction and sharpening for this file, applied before grading."
+        } else {
+            "Detail runs in the RAW \(model.info?.decoderVersion ?? "9") decoder. Changes re-decode in the background; the current render stays on screen until the new one is ready."
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Label {
-                Text(model.info?.isRAW == false
-                     ? "Detail uses Core Image's noise reduction and sharpening for this file, applied before grading."
-                     : "Detail runs in the RAW \(model.info?.decoderVersion ?? "9") decoder. Changes re-decode in the background; the current render stays on screen until the new one is ready.")
+                Text(note)
             } icon: {
                 Image(systemName: "info.circle")
             }

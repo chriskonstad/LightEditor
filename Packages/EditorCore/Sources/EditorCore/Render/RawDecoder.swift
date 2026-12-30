@@ -53,11 +53,16 @@ public struct SourceInfo: Sendable, Hashable, Codable {
     public var cameraRoll: Double?
     /// Whether the decoder has a lens profile for this camera and lens (nil: unknown).
     public var lensCorrectionSupported: Bool?
+    /// What a file with a RAW's name really holds when it's another kind of image,
+    /// e.g. "JPEG"; nil when the file is what its name says. Such a file opens as the
+    /// image it is (issue #10).
+    public var formatUnderRAWName: String?
 
-    /// "A7R V · RAW 9", as shown in the editor's badge.
+    /// "A7R V · RAW 9", as shown in the editor's badge; "TG-6 · JPEG" for a JPEG
+    /// under a RAW's name.
     public var badge: String {
         let camera = cameraModel.map(CameraNames.displayName) ?? (isRAW ? "RAW" : "Photo")
-        guard isRAW else { return camera }
+        guard isRAW else { return formatUnderRAWName.map { "\(camera) · \($0)" } ?? camera }
         return "\(camera) · RAW \(decoderVersion)"
     }
 
@@ -155,6 +160,10 @@ public actor RawDecoder {
         // size and no controls, and it never renders. Say what's wrong with the file
         // instead of opening it as "RAW · RAW None" with Detail doing nothing (issue #10).
         guard raw.nativeSize.width > 0, raw.supportedDecoderVersions.contains(where: { $0 != .none }) else {
+            // A JPEG (or HEIC, PNG) under a RAW's name opens as the image it is, through
+            // the bitmap path. Issue #10's ORFs were most likely JPEGs saved under their
+            // RAW's name: Core Image gives those decoder "None" and no Detail controls.
+            if CGImageSourceCreateWithURL(source.url as CFURL, nil).flatMap(Self.formatUnderRAWName) != nil { return nil }
             let decoders = raw.supportedDecoderVersions.map(\.rawValue).joined(separator: ", ")
             throw Self.unreadable(source.url, pixels: true, decoder: "Core Image RAW decoders [\(decoders)], native size \(Int(raw.nativeSize.width))×\(Int(raw.nativeSize.height))")
         }
@@ -423,9 +432,22 @@ public actor RawDecoder {
             decoderVersion: DecoderPin.none.version,
             supportedDecoderVersions: [],
             defaults: .generic,
-            filmSimulation: filmSimulation
+            filmSimulation: filmSimulation,
+            formatUnderRAWName: source.isRAW ? Self.formatUnderRAWName(imageSource) : nil
         )
         return (info, bestIndex)
+    }
+
+    /// The kind of image ImageIO reads a file's bytes as, when it isn't RAW data: "JPEG"
+    /// for a JPEG under a RAW's name. Nil for RAW data, and for TIFF, which a RAW
+    /// Core Image can't decode may read as; opening that as a TIFF would edit the
+    /// RAW's embedded thumbnail.
+    static func formatUnderRAWName(_ imageSource: CGImageSource) -> String? {
+        guard let identifier = CGImageSourceGetType(imageSource) as String?,
+              let type = UTType(identifier),
+              type.conforms(to: .image), !type.conforms(to: .rawImage), !type.conforms(to: .tiff)
+        else { return nil }
+        return type.preferredFilenameExtension?.uppercased() ?? identifier
     }
 
     /// Picks the page with the largest pixel area in a multi-page image (such as a

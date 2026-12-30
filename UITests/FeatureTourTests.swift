@@ -1294,6 +1294,37 @@ final class FeatureTourTests: XCTestCase {
         shot("saved-on-the-second-try")
     }
 
+    /// Issue #10: a JPEG saved under its RAW's name (as some apps' Share buttons do)
+    /// opens as the JPEG it is, says so in the badge and the Detail tab, and Detail's
+    /// noise reduction works on it, where it used to open as "RAW · RAW None".
+    func testJPEGUnderRAWName() throws {
+        let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+        let jpeg = URL(fileURLWithPath: UITestConfig.libraryPath).appending(path: "DSCF2763.jpg")
+        try FileManager.default.copyItem(at: jpeg, to: library.appending(path: "P7971031.ORF"))
+        app = UITestConfig.makeApp()
+        app.launchArguments = [
+            "-FixtureLibrary", library.path, "-ResetState", "YES", "-ApplePersistenceIgnoreState", "YES",
+            "-OpenAssetIndex", "0",
+        ]
+        app.launch()
+        XCTAssertTrue(waitUntilEnabled("editor.export", timeout: 120), "the editor never finished decoding")
+        let badge = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH '· JPEG'")).firstMatch
+        XCTAssertTrue(badge.waitForExistence(timeout: 10), "the badge doesn't say the file is a JPEG")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'RAW None'")).firstMatch.exists)
+        shot("jpeg-under-orf-name-opened")
+
+        tab("Detail")
+        let note = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'holds a JPEG, not RAW data'")).firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 5), "the Detail tab doesn't say the file is a JPEG")
+        shot("detail-says-jpeg-under-raw-name")
+        let noise = element("slider.detail.noiseReduction")
+        XCTAssertTrue(noise.waitForExistence(timeout: 3), "no noise reduction slider")
+        drag(noise, from: 0.02, to: 0.95)
+        pause(2)
+        shot("noise-reduced-jpeg")
+    }
+
     /// Until no job runs: the tray's pill is gone, or no longer counts any.
     private func waitForJobs(timeout: TimeInterval) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)

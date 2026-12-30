@@ -420,7 +420,7 @@ final class EditorModel: Identifiable {
             }
             let info = try await RawDecoder.shared.info(for: session.original)
             self.info = info
-            Log.editor.notice("Opened \(info.isRAW ? "a RAW" : "a non-RAW", privacy: .public) photo: \(info.cameraModel ?? "unknown camera", privacy: .public), \(Int(info.nativeSize.width), privacy: .public)×\(Int(info.nativeSize.height), privacy: .public), decoder \(info.decoderVersion, privacy: .public)")
+            Log.editor.notice("Opened \(info.isRAW ? "a RAW" : info.formatUnderRAWName.map { "a \($0) under a RAW's name" } ?? "a non-RAW", privacy: .public) photo: \(info.cameraModel ?? "unknown camera", privacy: .public), \(Int(info.nativeSize.width), privacy: .public)×\(Int(info.nativeSize.height), privacy: .public), decoder \(info.decoderVersion, privacy: .public)")
 
             let baseRecipe = Recipe(decoder: DecoderPin(version: info.decoderVersion))
             storedBaseline = DraftBaseline.of(session.stored)
@@ -1132,7 +1132,7 @@ final class EditorModel: Identifiable {
     private func previewSource(_ decoded: DecodedImage) -> (CIImage, TileCache?, reduced: Bool) {
         let needed = neededLongEdge
         let baseLong = Double(max(decoded.size.width, decoded.size.height))
-        let tiled = session.map { !$0.original.isRemote && $0.original.isRAW } ?? false
+        let tiled = session.map { !$0.original.isRemote && info?.isRAW == true } ?? false
         if tiled, needed > baseLong * 1.05 {
             let half = nativeLongEdge * 0.5
             let level = (half > baseLong * 1.2 && needed <= half * 1.05) ? 0.5 : 1

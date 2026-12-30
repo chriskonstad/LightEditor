@@ -143,4 +143,5 @@ Keep the issue tracker and GitHub releases in step with what's really shipped. P
 - Store masks as bitmaps in the recipe. Masks are recipes (shapes, strokes, AI model + seeds), regenerated on each device.
 - Use Catalyst, deprecated APIs, or compatibility shims for old OS versions.
 - Add dependencies, network calls or telemetry without asking.
+- Commit secrets or private data: keys, tokens, values from the git-ignored `Config/` files, testers' emails, home-folder paths or crash logs. `scripts/check-secrets.py` stops them in the pre-commit and pre-push hooks (`git config core.hooksPath scripts/hooks`, once per clone); never skip it with `--no-verify`.
 - Hand-edit the `.xcodeproj`.

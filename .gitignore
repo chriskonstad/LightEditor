@@ -18,5 +18,8 @@ __pycache__/
 *.pyc
 .env
 *.p8
+# Crash logs hold testers' device details; scripts/crashes.py keeps them outside the repo.
+*.ips
+*.crash
 # Models/ as a symlink to another checkout's models (`just link-models`).
 /Models

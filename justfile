@@ -254,6 +254,11 @@ testflight *flags:
 testflight-mac *flags:
     scripts/testflight.sh --mac "$@"
 
+# Scan every tracked file for keys, tokens, testers' emails and crash logs (the hooks check each commit and push).
+[group('quality')]
+check-secrets:
+    scripts/check-secrets.py --all
+
 # TestFlight crash reports not yet addressed, with where each crashed; `just crashes show <id>` for one in full.
 [group('release')]
 crashes *args:

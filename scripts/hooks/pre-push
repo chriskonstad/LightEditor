@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stops a push whose commits hold keys, tokens, testers' emails or crash logs (scripts/check-secrets.py).
+exec python3 "$(git rev-parse --show-toplevel)/scripts/check-secrets.py" --push

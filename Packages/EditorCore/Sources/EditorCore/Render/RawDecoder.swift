@@ -151,6 +151,12 @@ public actor RawDecoder {
         // Let the old one go first, so two filters' renders are never held at once.
         open = nil
         guard let raw = CIRAWFilter(imageURL: source.url) else { return nil }
+        // A file Core Image can't read still gets a filter, with no decoder ("None"), no
+        // size and no controls, and it never renders. Say what's wrong with the file
+        // instead of opening it as "RAW · RAW None" with Detail doing nothing (issue #10).
+        guard raw.nativeSize.width > 0, raw.supportedDecoderVersions.contains(where: { $0 != .none }) else {
+            throw Self.unreadable(source.url, pixels: true)
+        }
         let info: SourceInfo
         if let known { info = known } else { info = makeInfo(raw: raw, source: source) }
         let nativeLongEdge = max(raw.nativeSize.width, raw.nativeSize.height)

@@ -45,6 +45,8 @@ Packages/EditorCore/      Swift package with all logic, testable via `swift test
   Presets/                Native JSON presets, .cube parser, XMP mapping
   Library/                PhotoKit adapters behind protocols
   Jobs/                   JobCenter (the visible job tray model)
+  Memory/                 MemoryMonitor and MemoryGate: the memory budget for big jobs
+  Feedback/               Problem reports, the activity trail and crash detection
 UITests/                  XCUITest screen audits (scripts/test-ui.sh)
 Spikes/                   Throwaway spike apps; never shipped
 docs/                     Design, milestones, UI spec, spike reports
@@ -126,6 +128,7 @@ Keep the issue tracker and GitHub releases in step with what's really shipped. P
 - Wrap every pipeline stage (decode, grade, display, export) in `os_signpost`.
 - Keep `XCTest` performance tests with device baselines for decode, grade and export.
 - Any background work longer than about 100 ms goes through `JobCenter`, so it shows up in the job tray.
+- Work that needs hundreds of MB (a decode, a full-size render, an ML model) reserves it through `MemoryGate` first, and any model or cache that can be rebuilt is freed by `MemoryMonitor.relieve`. iOS ends an app over its memory limit with no crash report ("Memory" in `docs/DESIGN.md`).
 
 ## Conventions
 

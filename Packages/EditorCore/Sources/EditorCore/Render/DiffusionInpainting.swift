@@ -95,6 +95,12 @@ public final class DiffusionInpainter: Sendable {
         state.withLock { $0.loaded = nil }
     }
 
+    /// Frees the models unless a fill is using them right now, without waiting for it:
+    /// safe to call from the main thread under memory pressure.
+    public func releaseIfIdle() {
+        _ = state.withLockIfAvailable { $0.loaded = nil }
+    }
+
     private static func load(_ models: Models, computeUnits: MLComputeUnits) throws -> Loaded {
         func compiled(_ url: URL) throws -> URL {
             url.pathExtension == "mlpackage" ? try MLModel.compileModel(at: url) : url

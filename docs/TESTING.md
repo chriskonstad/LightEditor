@@ -76,6 +76,8 @@ Tests that need something big are skipped unless it's there:
 - `FILM_CHECK=<folder>` makes `FilmCheckTests` render every film-stock preset on each RAW in `EDITORCORE_RAW_FIXTURES`, whole and as a 100 % crop, to look at. `FILM_CHECK_ONLY=<name>` picks one RAW, and `FILM_CHECK_SWEEP="<name>=<key>:<value>,…;…"` renders those settings instead of the presets. `FilmTextureTests` checks Softness and the grain's Roughness and Color.
 - `LOOK_CALIBRATION` is set by `just calibrate-looks` (see [LOOK-CALIBRATION.md](LOOK-CALIBRATION.md)), which uses `LookCalibrationTests` to decode and render. `BuiltInLookTests` checks its results on every run: gray ramps stay in order, also at half Amount, blown highlights stay white, and hues don't jump or swap.
 
+`MemoryGateTests` covers the memory gate (side by side when jobs fit, one at a time when they don't, priorities, cancellation, the last-resort timeout, nested work, optional work that won't fit) and `CrashReportTests` the activity trail and how the next launch tells a crash, running out of memory and a normal exit apart. Neither needs a device: they fake the footprint. Real peaks on a phone are logged against `MemoryCost`'s estimates (`log stream --predicate 'category == "memory"' --level debug`).
+
 ### Recipe format
 
 The recipe is stored in every edited photo and must decode forever.
@@ -153,7 +155,7 @@ Only re-record the baseline when a finding is accepted on purpose (say so in the
 
 `JourneyTests` runs whole journeys and checks what lands on disk (the simulator's test runner can read the folder library): open a photo, edit, go back, and the recipe and a full-size saved image are written and the edit is there on reopening; copy edits and paste them onto another photo from the library, and the look arrives without the border; add a border and export a copy, which comes out larger than the saved image; save a preset and apply it to another photo. A control it has to scroll to is recorded with a screenshot, and the paste sheet's Paste button must be on screen without scrolling. Its first runs found the paste sheet hiding Paste, the title and Cancel at half height on an iPhone SE (now full height on iPhone).
 
-`InterruptionTests` checks that an edit survives the app being sent to the background, killed (the draft brings it back), warned about memory (simulated: the test posts a Darwin notification the Debug app turns into `UIApplication.didReceiveMemoryWarningNotification`, so every handler runs), and turned on iPad.
+`InterruptionTests` checks that an edit survives the app being sent to the background, killed (the draft brings it back), warned about memory (simulated: the test posts a Darwin notification the Debug app turns into `UIApplication.didReceiveMemoryWarningNotification`, which `MemoryMonitor` passes on, so every handler runs), and turned on iPad. It also kills the app in the foreground and checks that the next launch offers a crash report once, filled in, and that a kill in the background doesn't (UI tests suppress the prompt unless `-CrashPrompt YES`; `-SimulateCrashReport oom|crash` offers a made-up one for demos).
 
 ### Mac UI tests
 

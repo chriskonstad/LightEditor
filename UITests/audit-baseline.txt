@@ -3,7 +3,6 @@
 # Fix the layout and delete the line; never add one by hand to silence a regression.
 iPad mini (A17 Pro) | landscape-L | devices | clipped text | "Simulator on this Mac"
 iPad mini (A17 Pro) | landscape-L | mask-radial | clipped text | "ADJUSTMENTS"
-iPad mini (A17 Pro) | landscape-L | settings | clipped text | "Source Code on GitHub"
 iPad mini (A17 Pro) | landscape-L | tab-color | hit target under 44 pt | swatch.aqua (button)
 iPad mini (A17 Pro) | landscape-L | tab-color | hit target under 44 pt | swatch.blue (button)
 iPad mini (A17 Pro) | landscape-L | tab-color | hit target under 44 pt | swatch.green (button)
@@ -37,7 +36,6 @@ iPad mini (A17 Pro) | landscape-L | tab-presets | clipped text | "Soft matte"
 iPad mini (A17 Pro) | landscape-L | tab-presets | clipped text | "Teal & orange"
 iPad mini (A17 Pro) | landscape-L | tab-presets | clipped text | "Warm travel"
 iPad mini (A17 Pro) | portrait-L | devices | clipped text | "Simulator on this Mac"
-iPad mini (A17 Pro) | portrait-L | settings | clipped text | "Source Code on GitHub"
 iPad mini (A17 Pro) | portrait-L | tab-masks | clipped text | "Background"
 iPad mini (A17 Pro) | portrait-L | tab-masks | clipped text | "Depth range"
 iPad mini (A17 Pro) | portrait-L | tab-masks | clipped text | "Linear gradient"
@@ -70,7 +68,6 @@ iPhone SE (3rd generation) | portrait-L | devices | clipped text | "Let nearby d
 iPhone SE (3rd generation) | portrait-L | devices | clipped text | "Nearby"
 iPhone SE (3rd generation) | portrait-L | devices | clipped text | "Simulator on this Mac"
 iPhone SE (3rd generation) | portrait-L | devices | clipped text | "Turn this on on the device with the photos, usually your iPhone. It does the heavy work: RAW decodes, AI and saving to Photos. Devices connect directly over Wi-Fi, without a network or cellular."
-iPhone SE (3rd generation) | portrait-L | settings | clipped text | "Source Code on GitHub"
 iPhone SE (3rd generation) | portrait-L | tab-color-grading | hit target under 44 pt | swatch.aqua (button)
 iPhone SE (3rd generation) | portrait-L | tab-color-grading | hit target under 44 pt | swatch.blue (button)
 iPhone SE (3rd generation) | portrait-L | tab-color-grading | hit target under 44 pt | swatch.green (button)

@@ -31,6 +31,12 @@ public final class DepthEstimator: Sendable {
 
     public var isAvailable: Bool { state.withLock { $0.url != nil } }
 
+    /// Frees the loaded model unless an estimate is using it right now, without
+    /// waiting for it. It loads again for the next depth mask.
+    public func releaseIfIdle() {
+        _ = state.withLockIfAvailable { $0.model = nil }
+    }
+
     /// The distance map for an sRGB image, at the image's size, with edges that
     /// follow the photo's.
     public func distanceMap(for image: CGImage) throws -> CIImage {

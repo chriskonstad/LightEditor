@@ -5,6 +5,9 @@
 	<!-- Background GPU Access: bulk renders keep using the GPU after the app leaves the screen. -->
 	<key>com.apple.developer.background-tasks.continued-processing.gpu</key>
 	<true/>
+	<!-- A higher memory limit on devices that allow it: a 61 MP RAW's full-size render needs over a gigabyte. MemoryGate keeps work under whatever the limit is. -->
+	<key>com.apple.developer.kernel.increased-memory-limit</key>
+	<true/>
 	<!-- Stable Diffusion: compiling the UNet for the GPU needs more address space than the default. -->
 	<key>com.apple.developer.kernel.extended-virtual-addressing</key>
 	<true/>

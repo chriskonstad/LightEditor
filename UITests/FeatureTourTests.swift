@@ -1325,6 +1325,48 @@ final class FeatureTourTests: XCTestCase {
         shot("noise-reduced-jpeg")
     }
 
+    /// After the app is killed while editing (as iOS does when it runs out of memory),
+    /// the next launch offers a report; Send Report opens Report a Problem filled in
+    /// with how it quit and what it was doing, and the person picks GitHub or email.
+    func testCrashReport() throws {
+        let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: UITestConfig.libraryPath), to: library)
+        func launch(reset: Bool, open: Bool) {
+            app = UITestConfig.makeApp()
+            app.launchArguments = ["-FixtureLibrary", library.path, "-ApplePersistenceIgnoreState", "YES", "-CrashPrompt", "YES"]
+                + (reset ? ["-ResetState", "YES"] : []) + (open ? ["-OpenAsset", "DSC04921.ARW"] : [])
+            app.launch()
+        }
+        launch(reset: true, open: true)
+        XCTAssertTrue(waitUntilEnabled("editor.export", timeout: 120), "the editor never finished decoding")
+        shot("editing-before-the-crash")
+        // Killed in the foreground: no clean exit, like iOS ending it for its memory.
+        app.terminate()
+
+        launch(reset: false, open: false)
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 20), "no report offered after the crash")
+        shot("report-offered-at-next-launch")
+        let send = alert.buttons["Send Report…"]
+        XCTAssertTrue(send.exists, "no Send Report button")
+        send.tap()
+        let text = element("feedback.text")
+        XCTAssertTrue(text.waitForExistence(timeout: 10), "Send Report didn't open Report a Problem")
+        XCTAssertTrue((text.value as? String ?? "").hasPrefix("LightEditor"), "the report should start with how it quit")
+        shot("report-filled-in")
+        element("feedback.preview").tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'How it quit'")).firstMatch.waitForExistence(timeout: 5),
+                      "the preview should say how it quit")
+        shot("report-preview-how-it-quit")
+        app.swipeUp()
+        shot("report-preview-activity-before-it-quit")
+        app.navigationBars.buttons.firstMatch.tap()
+        pause(0.5)
+        shot("send-by-github-or-email")
+        element("feedback.cancel").tap()
+        pause(1)
+    }
+
     /// Until no job runs: the tray's pill is gone, or no longer counts any.
     private func waitForJobs(timeout: TimeInterval) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)

@@ -109,12 +109,23 @@ public struct FeedbackReport: Sendable, Equatable {
     public var metadata: [FeedbackField]
     /// Formatted log lines (`LogCollector.format`), or nil to leave them out.
     public var logs: String?
+    /// After a crash, the "How it quit" list (`CrashReport.fields`); empty otherwise.
+    public var crash: [FeedbackField]
+    /// What the logs are: the last 15 minutes of this launch, or after a crash the
+    /// activity trail of the launch that crashed.
+    public var logsTitle: String
 
-    public init(kind: Kind = .problem, description: String = "", metadata: [FeedbackField] = [], logs: String? = nil) {
+    public static let recentLogsTitle = "Logs from the last 15 minutes"
+    public static let crashLogsTitle = "What LightEditor did before it quit"
+
+    public init(kind: Kind = .problem, description: String = "", metadata: [FeedbackField] = [], logs: String? = nil,
+                crash: [FeedbackField] = [], logsTitle: String = FeedbackReport.recentLogsTitle) {
         self.kind = kind
         self.description = description
         self.metadata = metadata
         self.logs = logs
+        self.crash = crash
+        self.logsTitle = logsTitle
     }
 
     var trimmedDescription: String { description.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -136,25 +147,35 @@ public struct FeedbackReport: Sendable, Equatable {
         metadata.map { "\($0.name): \($0.value)" }.joined(separator: "\n")
     }
 
+    /// The "How it quit" list as plain text lines.
+    public var crashText: String {
+        crash.map { "\($0.name): \($0.value)" }.joined(separator: "\n")
+    }
+
     /// The email's text. The logs go with it as an attachment.
     public var emailBody: String {
         var parts = [trimmedDescription.isEmpty ? "(Describe what happened, or your idea.)" : trimmedDescription]
+        if !crash.isEmpty { parts.append("— How it quit —\n\(crashText)") }
         if !metadata.isEmpty { parts.append("— App and device —\n\(metadataText)") }
-        if logs != nil { parts.append("Attached: the logs from the last 15 minutes.") }
+        if logs != nil { parts.append("Attached: \(logsTitle == Self.recentLogsTitle ? "the logs from the last 15 minutes" : logsTitle.prefix(1).lowercased() + logsTitle.dropFirst()).") }
         return parts.joined(separator: "\n\n") + "\n"
     }
 
     /// Everything as one text file, for sharing to Messages, AirDrop or Files.
     public var plainText: String {
         var parts = ["LightEditor \(title)", trimmedDescription]
+        if !crash.isEmpty { parts.append("— How it quit —\n\(crashText)") }
         if !metadata.isEmpty { parts.append("— App and device —\n\(metadataText)") }
-        if let logs { parts.append("— Logs from the last 15 minutes —\n\(logs.isEmpty ? "(none)" : logs)") }
+        if let logs { parts.append("— \(logsTitle) —\n\(logs.isEmpty ? "(none)" : logs)") }
         return parts.filter { !$0.isEmpty }.joined(separator: "\n\n") + "\n"
     }
 
     /// The issue's Markdown, with only the last `logLines` lines of the logs.
     func issueBody(logLines: Int?) -> String {
         var parts = [trimmedDescription.isEmpty ? "<!-- Describe what happened, or your idea. -->" : trimmedDescription]
+        if !crash.isEmpty {
+            parts.append("### How it quit\n\n" + crash.map { "- **\($0.name):** \($0.value)" }.joined(separator: "\n"))
+        }
         if !metadata.isEmpty {
             parts.append("### App and device\n\n" + metadata.map { "- **\($0.name):** \($0.value)" }.joined(separator: "\n"))
         }
@@ -163,7 +184,7 @@ public struct FeedbackReport: Sendable, Equatable {
             let kept = lines.suffix(logLines ?? lines.count)
             let note = kept.count < lines.count ? " (the last \(kept.count) of \(lines.count) lines; the email has them all)" : ""
             let text = kept.isEmpty ? "(none)" : kept.joined(separator: "\n")
-            parts.append("<details>\n<summary>Logs from the last 15 minutes\(note)</summary>\n\n```\n\(text)\n```\n\n</details>")
+            parts.append("<details>\n<summary>\(logsTitle)\(note)</summary>\n\n```\n\(text)\n```\n\n</details>")
         }
         return parts.joined(separator: "\n\n") + "\n"
     }

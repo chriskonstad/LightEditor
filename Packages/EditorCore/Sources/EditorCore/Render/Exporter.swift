@@ -168,11 +168,17 @@ public enum Exporter {
             try await availability.waitUntilGPUPermitted(onPause: onPause)
             do {
                 return try await gate.run(priority: priority, queued: queued) {
-                    // Only once it's this render's turn: time spent waiting behind other
-                    // renders isn't rendering (`FilesLibrary` guards crash loops by it).
-                    rendering(true)
-                    defer { rendering(false) }
-                    return try await renderNow(source: source, recipe: recipe, luts: luts, options: options, decoder: decoder, progress: progress)
+                    // Its memory once it's this render's turn, so other jobs (the next
+                    // photo's decode, AI masks) wait for it on a full phone instead of
+                    // running beside it. Its own decodes and AI masks run under it.
+                    let cost = await memoryCost(source: source, options: options, decoder: decoder)
+                    return try await MemoryGate.shared.run("Full-size render", bytes: cost, priority: priority) {
+                        // Only once it's this render's turn: time spent waiting behind other
+                        // renders isn't rendering (`FilesLibrary` guards crash loops by it).
+                        rendering(true)
+                        defer { rendering(false) }
+                        return try await renderNow(source: source, recipe: recipe, luts: luts, options: options, decoder: decoder, progress: progress)
+                    }
                 }
             } catch DecodeError.renderFailed {
                 // If the app entered standby/background mid-render without background
@@ -190,6 +196,19 @@ public enum Exporter {
                 try await Task.sleep(for: .seconds(1))
             }
         }
+    }
+
+    /// The render's estimated peak memory (`MemoryCost.fullRender`).
+    static func memoryCost(source: PhotoSource, options: ExportOptions, decoder: RawDecoder) async -> Int {
+        // A remote photo renders from its 2560 px preview decode.
+        if source.isRemote { return MemoryCost.fullRender(nativePixels: 2560 * 1707) }
+        // A size ImageIO can't read: assume the biggest sensor we test with (61 MP).
+        let pixels = await decoder.pixelCount(for: source) ?? 61e6
+        // The long edge of a 3:2 frame of that many pixels.
+        let long = (pixels * 1.5).squareRoot()
+        var scale = options.longEdge.map { min(1, Double($0) / long) } ?? 1
+        if let megapixels = options.maxMegapixels, megapixels > 0 { scale = min(scale, (megapixels * 1_000_000 / pixels).squareRoot()) }
+        return MemoryCost.fullRender(nativePixels: pixels, outputScale: scale)
     }
 
     private static func renderNow(

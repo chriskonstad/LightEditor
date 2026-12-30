@@ -14,13 +14,55 @@ final class InterruptionTests: XCTestCase {
         try FileManager.default.copyItem(at: URL(fileURLWithPath: UITestConfig.libraryPath), to: library)
     }
 
-    private func launch(reset: Bool) {
+    private func launch(reset: Bool, extra: [String] = []) {
         app = UITestConfig.makeApp()
         app.launchArguments = ["-FixtureLibrary", library.path, "-ApplePersistenceIgnoreState", "YES",
                                "-OpenAsset", "DSC04921.ARW", "-EditorTab", "light"]
-            + (reset ? ["-ResetState", "YES"] : [])
+            + (reset ? ["-ResetState", "YES"] : []) + extra
         app.launch()
         XCTAssertTrue(waitUntilEnabled(timeout: 120), "the editor never finished decoding")
+    }
+
+    /// The prompt offering a report after a crash, if it appears within `timeout`.
+    private func crashPrompt(timeout: TimeInterval) -> XCUIElement? {
+        let alert = app.alerts.firstMatch
+        return alert.waitForExistence(timeout: timeout) && alert.buttons["Send Report…"].exists ? alert : nil
+    }
+
+    /// Killed in the foreground (how a crash, or iOS ending the app for its memory,
+    /// looks): the next launch offers to report it, once. Killed in the background
+    /// (the system does that all the time) it doesn't. UI tests suppress the prompt
+    /// unless `-CrashPrompt YES`.
+    func testAForegroundKillOffersAReportOnce() throws {
+        let prompt = ["-CrashPrompt", "YES"]
+        launch(reset: true, extra: prompt)
+        pause(2)
+        app.terminate()
+
+        launch(reset: false, extra: prompt)
+        let alert = try XCTUnwrap(crashPrompt(timeout: 15), "no report offered after a foreground kill")
+        XCTAssertTrue(alert.buttons["Not Now"].exists)
+        let title = alert.staticTexts.firstMatch.label
+        XCTAssertTrue(["LightEditor Quit Unexpectedly", "LightEditor Ran Out of Memory"].contains(title), "unexpected title \(title)")
+        alert.buttons["Send Report…"].tap()
+        let text = element("feedback.text")
+        XCTAssertTrue(text.waitForExistence(timeout: 10), "Send Report didn't open Report a Problem")
+        let value = text.value as? String ?? ""
+        XCTAssertTrue(value.hasPrefix("LightEditor quit unexpectedly") || value.hasPrefix("LightEditor ran out of memory"), "the report should start with how it quit, not \(value)")
+        element("feedback.preview").tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'How it quit'")).firstMatch.waitForExistence(timeout: 5),
+                      "the report should say how it quit")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'job started: Decoding'")).firstMatch.exists,
+                      "the report should carry what the app did before it quit")
+        app.navigationBars.buttons.firstMatch.tap()
+        element("feedback.cancel").tap()
+
+        // Offered once: after Cancel, a normal relaunch doesn't ask again.
+        XCUIDevice.shared.press(.home)
+        pause(2)
+        app.terminate()
+        launch(reset: false, extra: prompt)
+        XCTAssertNil(crashPrompt(timeout: 5), "a report already offered, or a kill in the background, mustn't be offered")
     }
 
     private var exposure: XCUIElement { element("slider.light.exposure") }

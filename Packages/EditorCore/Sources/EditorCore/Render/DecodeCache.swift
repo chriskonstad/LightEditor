@@ -114,8 +114,7 @@ public actor DecodeCache {
     private let directory: URL?
 
     public init(memoryLimit: Int? = nil, diskLimit: Int = 2 << 30, directory: URL? = DecodeCache.defaultDirectory) {
-        let physical = Int(ProcessInfo.processInfo.physicalMemory)
-        self.memoryLimit = memoryLimit ?? max(physical / 24, 128 << 20)
+        self.memoryLimit = memoryLimit ?? Self.defaultMemoryLimit(processLimit: MemorySnapshot.current().limit, physical: Int(ProcessInfo.processInfo.physicalMemory))
         self.diskLimit = diskLimit
         self.directory = directory
         if let directory { try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
@@ -123,6 +122,16 @@ public actor DecodeCache {
 
     public static var defaultDirectory: URL? {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appending(path: "DecodeCache", directoryHint: .isDirectory)
+    }
+
+    /// How many bytes of decodes to keep in memory (each 2560 px decode is about 35 MB).
+    /// Under iOS's per-app limit, a sixteenth of it, between 96 and 256 MB: three to
+    /// seven decodes, with the rest a fast read from disk. It was a 24th of the RAM,
+    /// 340 MB on an 8 GB iPhone, a tenth of everything the app may use. On the Mac,
+    /// with no such limit, a 24th of the RAM still.
+    static func defaultMemoryLimit(processLimit: Int?, physical: Int) -> Int {
+        guard let processLimit else { return max(physical / 24, 128 << 20) }
+        return min(max(processLimit / 16, 96 << 20), 256 << 20)
     }
 
     public func image(for key: Key) -> DecodedImage? {

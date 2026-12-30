@@ -106,11 +106,9 @@ final class AppModel {
             }
         }
         Task.detached(priority: .utility) { Kernels.warmUp() }
-        #if os(iOS)
-        NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil) { [previews] _ in
+        NotificationCenter.default.addObserver(forName: .memoryPressure, object: nil, queue: nil) { [previews] _ in
             previews.removeAll()
         }
-        #endif
         remote.attach(self)
         locations = locationStore.all
         FeedbackCenter.shared.context = { [weak self] in self?.feedbackContext() ?? [] }
@@ -142,6 +140,8 @@ final class AppModel {
             fields.append(FeedbackField("Remote editing", "Sharing this library"))
         }
         if jobs.activeCount > 0 { fields.append(FeedbackField("Running jobs", "\(jobs.activeCount)")) }
+        let monitor = MemoryMonitor.shared
+        fields.append(FeedbackField("Memory use", "\(MemorySnapshot.current().summary) now, \(MemoryMonitor.format(monitor.peak.footprint)) at most\(monitor.warnings > 0 ? ", \(monitor.warnings) memory warnings" : "")"))
         return fields
     }
 
@@ -156,6 +156,7 @@ final class AppModel {
                 try? FileManager.default.removeItem(at: drafts)
             }
             CrashGuard.shared.reset()
+            LastSession.reset()
             UserDefaults.standard.removeObject(forKey: "clipboard")
             UserDefaults.standard.removeObject(forKey: "currentLocation")
             UserDefaults.standard.removeObject(forKey: CanvasBackground.defaultsKey)

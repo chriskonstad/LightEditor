@@ -62,6 +62,7 @@ struct SettingsSheet: View {
     var inWindow = false
     @Environment(\.dismiss) private var dismiss
     @AppStorage(FeedbackCenter.shakeDefaultsKey) private var shakeToReport = true
+    @AppStorage(CrashReportPrompt.defaultsKey) private var offerCrashReports = true
 
     var body: some View {
         NavigationStack {
@@ -87,6 +88,8 @@ struct SettingsSheet: View {
                         Toggle("Shake to Report a Problem", isOn: $shakeToReport)
                             .accessibilityIdentifier("settings.shake")
                         #endif
+                        Toggle("Offer a Report After a Crash", isOn: $offerCrashReports)
+                            .accessibilityIdentifier("settings.crashReports")
                     } header: {
                         Text("Feedback")
                     } footer: {

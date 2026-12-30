@@ -154,9 +154,16 @@ public final class AIMaskStore: AIMaskProvider, @unchecked Sendable {
         }
     }
 
-    /// Runs Vision for one shape and caches the result.
+    /// Runs Vision for one shape and caches the result. One at a time on a full
+    /// phone (`MemoryGate`): each request loads a model of its own.
     public func compute(_ shape: MaskShape, base: CIImage) async throws {
         let key = Self.canonical(shape)
+        try await MemoryGate.shared.run("AI mask (\(key.displayName))", bytes: MemoryCost.aiMask) {
+            try await computeNow(key, base: base)
+        }
+    }
+
+    private func computeNow(_ key: MaskShape, base: CIImage) async throws {
         let image = try Self.analysisImage(base)
         let signpostID = Signposts.render.makeSignpostID()
         let state = Signposts.render.beginInterval("AIMask", id: signpostID, "\(key.displayName, privacy: .public)")

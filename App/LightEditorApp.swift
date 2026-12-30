@@ -11,6 +11,16 @@ struct LightEditorApp: App {
     @State private var app = AppModel(library: AppModel.makeLibrary())
 
     init() {
+        // First, before anything writes to the activity trail: how did the last launch
+        // end? A report is offered once the library is on screen (`CrashReportPrompt`).
+        CrashReportPrompt.shared.pending = LastSession.beginLaunch(LaunchRecord(appVersion: AppInfo.version, automated: CrashReportPrompt.isAutomated))
+        CrashSignals.install()
+        ActivityTrail.shared.record(.launch, "Launched \(AppInfo.version) on \(FeedbackMetadata.current(appVersion: AppInfo.version).filter { ["OS", "Device"].contains($0.name) }.map(\.value).joined(separator: ", ")), memory limit \(MemoryMonitor.format(MemoryMonitor.shared.limit))")
+        MemoryMonitor.shared.start()
+        SystemDiagnostics.shared.start()
+        #if DEBUG
+        CrashReportPrompt.simulateIfRequested()
+        #endif
         // AI removal is available when the build bundled LaMa (scripts/fetch-models.sh).
         Inpainter.shared.configure(modelURL: Bundle.main.url(forResource: "LaMa", withExtension: "mlmodelc"))
         // Depth range masks when the build bundled Depth Anything V2 Small.
@@ -19,26 +29,37 @@ struct LightEditorApp: App {
         DiffusionInpainter.shared.configure(.inBundle())
         #if os(iOS)
         // The diffusion models take about 1 GB, and the kept RAW filter and cached
-        // decodes a few hundred MB; let them go under memory pressure.
+        // decodes a few hundred MB; `MemoryMonitor` lets them go (and tells the app's
+        // own caches, through `.memoryPressure`). The Mac hears from the system's
+        // memory pressure events instead.
         NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil) { _ in
-            DiffusionInpainter.shared.release()
-            RenderContext.clearCaches()
-            Task { await RawDecoder.shared.trimMemory() }
+            MemoryMonitor.shared.pressureEvent("warning")
         }
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { _ in
             CrashGuard.shared.appDidEnterBackground()
+            // Synchronously, before iOS suspends the app: a launch whose trail ends here ended normally.
+            ActivityTrail.shared.record(.background, "Went to the background")
+            MemoryMonitor.shared.pauseSampling()
             Task { await RenderAvailability.shared.setInBackground(true) }
         }
         NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { _ in
             CrashGuard.shared.appWillEnterForeground()
             Task { await RenderAvailability.shared.setInBackground(false) }
         }
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil) { _ in
+            ActivityTrail.shared.record(.foreground, "On screen")
+            MemoryMonitor.shared.resumeSampling()
+        }
         NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: nil) { _ in
             CrashGuard.shared.appWillTerminate()
+            ActivityTrail.shared.record(.terminate, "Quit")
         }
         #elseif os(macOS)
+        // A Mac app stays on screen until it quits, whichever app is in front.
+        ActivityTrail.shared.record(.foreground, "On screen")
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
             CrashGuard.shared.appWillTerminate()
+            ActivityTrail.shared.record(.terminate, "Quit")
         }
         #endif
         #if DEBUG
@@ -60,6 +81,7 @@ struct LightEditorApp: App {
                     #if DEBUG
                     DebugAutomation.start(app: app)
                     #endif
+                    await CrashReportPrompt.shared.offerIfNeeded()
                 }
         }
         .commands {
@@ -128,6 +150,7 @@ struct RootView: View {
         .background(Theme.ground)
         #if os(macOS)
         .onAppear { FeedbackCenter.shared.openWindow = openWindow }
+        .crashReportAlert()
         #endif
         .sheet(item: Binding(get: { app.remote.devicesVisible ? nil : app.remote.pending }, set: { if $0 == nil, app.remote.pending != nil { app.remote.respond(allow: false) } })) { pending in
             ConnectionApprovalView(remote: app.remote, pending: pending)

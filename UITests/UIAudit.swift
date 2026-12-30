@@ -219,12 +219,21 @@ final class ScreenAuditor {
     /// Texts that a scroll view cuts off at its edge, by identifier and label. Apple's
     /// audit calls those clipped; scrolling isn't a layout bug, so they're not enforced.
     private var scrolledOutOfView: Set<String> = []
+    /// Rows, texts and controls the scroll edge cuts through, partly in view: a list
+    /// taller than its screen.
+    private var cutByScrollEdge: [String] = []
 
     private func checkTree(screen: String) {
         scrolledOutOfView = []
+        cutByScrollEdge = []
         guard let root = try? app.snapshot() else { return }
         let window = root.children.first { $0.elementType == .window }?.frame ?? root.frame
         walk(root, screen: screen, window: window, context: Context())
+    }
+
+    private static func firstText(in element: XCUIElementSnapshot) -> String? {
+        if element.elementType == .staticText, !element.label.isEmpty { return element.label }
+        return element.children.lazy.compactMap { firstText(in: $0) }.first
     }
 
     private func name(of element: XCUIElementSnapshot) -> String {
@@ -236,6 +245,14 @@ final class ScreenAuditor {
         let frame = element.frame
         if let scroller = context.scrollerFrame, !scroller.insetBy(dx: -1, dy: -1).contains(frame) || !window.contains(frame) {
             for key in [element.identifier, "\"\(element.label)\""] where !key.isEmpty && key != "\"\"" { scrolledOutOfView.insert(key) }
+            let visible = scroller.intersection(window)
+            if frame.intersects(visible), !visible.insetBy(dx: -1, dy: -1).contains(frame) {
+                if element.elementType == .cell {
+                    cutByScrollEdge.append(Self.firstText(in: element).map { "the \"\($0)\" row" } ?? "a row")
+                } else if Self.leafTypes.contains(element.elementType), element.elementType != .image, !element.label.isEmpty {
+                    cutByScrollEdge.append(name(of: element))
+                }
+            }
         }
         if !frame.isEmpty, frame.intersects(window) {
             // Touch targets: 44 × 44 pt (Apple HIG), on enabled controls we lay out.
@@ -285,10 +302,11 @@ final class ScreenAuditor {
                 if kind == .clippedText, scrolledOutOfView.contains(element) {
                     detail += " (cut off by scrolling)"
                     enforced = false
-                } else if kind == .clippedText, element == "screen", screen.hasSuffix("-scrolled") {
+                } else if kind == .clippedText, element == "screen", screen.hasSuffix("-scrolled") || !cutByScrollEdge.isEmpty {
                     // Apple's audit names no element, and a scrolled panel always has a
                     // row cut by its edge; which one depends on where the scroll stopped.
-                    detail += " (no element; likely the scroll edge)"
+                    // A list taller than the screen has one too, found by the tree walk.
+                    detail += cutByScrollEdge.first.map { " (no element; likely \($0), cut by the scroll edge)" } ?? " (no element; likely the scroll edge)"
                     enforced = false
                 }
                 record(kind, screen, element, detail, enforced: enforced)

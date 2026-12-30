@@ -148,6 +148,12 @@ public actor RawDecoder {
         await cache.trimMemory()
     }
 
+    /// Drops only the cached decodes in memory (their disk copies stay), keeping the
+    /// filter a save or a zoom may be about to reuse.
+    public func trimCachedDecodes() async {
+        await cache.trimMemory()
+    }
+
     /// The filter for `source` set up for `stage`, reused if it's the last one.
     /// `stage` nil (for `info`) takes any kept filter of the source.
     private func openRAW(_ source: PhotoSource, stage: RawStageParams?) throws -> OpenRAW? {
@@ -197,6 +203,20 @@ public actor RawDecoder {
         return remote
     }
 
+    /// The original's pixel count, for a memory estimate (`MemoryCost`), without
+    /// replacing the kept filter (which another photo's editor may be reusing): the
+    /// kept filter's size if it's this photo's, else what ImageIO reads from the file.
+    public func pixelCount(for source: PhotoSource) -> Double? {
+        if let open, open.key == source.key { return Double(open.info.nativeSize.width * open.info.nativeSize.height) }
+        guard !source.isRemote,
+              let image = CGImageSourceCreateWithURL(source.url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let properties = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int, let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              width > 0, height > 0
+        else { return nil }
+        return Double(width * height)
+    }
+
     /// Inspects a source without decoding pixels.
     public func info(for source: PhotoSource) async throws -> SourceInfo {
         if source.isRemote { return try await Self.remoteDecoder().info(for: source) }
@@ -225,12 +245,25 @@ public actor RawDecoder {
         let (image, info) = try await lazyImage(source, rawStage: rawStage, longEdge: longEdge)
         try Task.checkCancellation()
         if let running = joinable(key) { return try await join(key, running) }
+        // Memory for the decoder's pass, before the decode can be joined, so joining
+        // one never means waiting for memory (MemoryGate). Inside a reservation (an
+        // export's decodes) it runs under that one.
+        let pixels = Double(info.nativeSize.width * info.nativeSize.height)
+        let reservation = try await MemoryGate.shared.reserve("Decode", bytes: MemoryCost.previewDecode(nativePixels: pixels))
+        if reservation != nil {
+            // Done or started by someone else while this waited.
+            if let cached = await cache.image(for: key) { await MemoryGate.shared.release(reservation); return cached }
+            if let running = joinable(key) { await MemoryGate.shared.release(reservation); return try await join(key, running) }
+        }
         // Off the actor: a decode takes a second or more, and other photos' decodes
         // (and the editor's calls) shouldn't wait behind it.
         let box = UncheckedBox(image)
         let cache = self.cache, gate = renderGate, token = UUID()
         let task = Task.detached(priority: Task.currentPriority) {
-            defer { Task { await self.finished(key, token: token) } }
+            defer {
+                Task { await self.finished(key, token: token) }
+                Task { await MemoryGate.shared.release(reservation) }
+            }
             return try await gate.run(priority: .now) {
                 let decoded = try Self.render(box.value, info: info)
                 await cache.insert(decoded, for: key)

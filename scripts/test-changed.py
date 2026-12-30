@@ -64,7 +64,7 @@ RULES = [
     ([CORE + "Render/Inpainting.swift", CORE + "Render/DiffusionInpainting.swift", CORE + "Render/DiffusionSampler.swift",
       CORE + "Render/DepthEstimator.swift", "scripts/convert_*.py", "scripts/fetch-models.sh"], "models", None),
     # Peer links and the job queue: cross-thread state; see also the diff checks below.
-    ([CORE + "Remote/**", CORE + "Jobs/**"], "thread", None),
+    ([CORE + "Remote/**", CORE + "Jobs/**", CORE + "Memory/**"], "thread", None),
 
     # The app. iOS is the main platform; Mac-only code builds for the Mac (and shared
     # code whose diff touches Mac-only API, see MAC_MARKERS).
@@ -100,7 +100,8 @@ RULES = [
       "App/Shared/AppModel.swift"],
      "ui", "JourneyTests"),
     (["App/Editor/EditorModel*.swift", "App/Shared/AppModel.swift", "App/Shared/BackgroundActivity.swift",
-      "App/Shared/ContinuedProcessing.swift", "App/LightEditorApp.swift"],
+      "App/Shared/ContinuedProcessing.swift", "App/LightEditorApp.swift", "App/Shared/Feedback/**",
+      CORE + "Feedback/LastSession.swift", CORE + "Feedback/ActivityTrail.swift", CORE + "Feedback/CrashSignals.swift"],
      "ui", "InterruptionTests"),
     (["App/Shared/Theme.swift", "App/Shared/InterfaceThemePicker.swift", "App/Shared/CanvasBackgroundPicker.swift",
       "App/Shared/SettingsSheet.swift", "UITests/ScreenAuditTests.swift", "UITests/UIAudit.swift"],

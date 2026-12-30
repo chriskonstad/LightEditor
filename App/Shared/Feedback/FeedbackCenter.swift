@@ -36,16 +36,24 @@ final class FeedbackCenter {
     @ObservationIgnored private var askingAfterShake = false
     #endif
 
-    /// Opens a new report.
-    func present() {
+    /// Opens a new report; with `crash`, one about the last launch's crash, filled in.
+    func present(crash: CrashReport? = nil) {
         #if os(macOS)
         // The window makes its report when it appears (`windowAppeared`), so this
         // only has to open it, or bring it to the front with the report in progress.
         Log.app.notice("Report a Problem requested (window open: \(self.windowOpen, privacy: .public))")
+        if let crash {
+            if windowOpen {
+                draft?.discard()
+                draft = makeDraft(crash: crash)
+            } else {
+                crashForWindow = crash
+            }
+        }
         openWindow?(id: Self.windowID)
         #else
         guard draft == nil, let presenter = Self.topViewController() else { return }
-        let draft = makeDraft()
+        let draft = makeDraft(crash: crash)
         self.draft = draft
         let host = UIHostingController(rootView: FeedbackSheet(draft: draft) { [weak self] in self?.close() }
             .themedInterface())
@@ -65,10 +73,10 @@ final class FeedbackCenter {
         draft = nil
     }
 
-    private func makeDraft() -> FeedbackDraft {
+    private func makeDraft(crash: CrashReport? = nil) -> FeedbackDraft {
         let metadata = FeedbackMetadata.current(appVersion: AppInfo.version, extra: context?() ?? [])
-        Log.app.notice("Report a Problem opened")
-        return FeedbackDraft(metadata: metadata)
+        Log.app.notice("Report a Problem opened\(crash == nil ? "" : " for the last launch's crash", privacy: .public)")
+        return FeedbackDraft(metadata: metadata, crash: crash)
     }
 
     #if os(iOS)
@@ -118,11 +126,14 @@ final class FeedbackCenter {
     #else
     /// Whether the report window is on screen.
     @ObservationIgnored private var windowOpen = false
+    /// The crash the window's next report is about.
+    @ObservationIgnored private var crashForWindow: CrashReport?
 
     /// The window appeared: start a report, unless one is in progress.
     func windowAppeared() {
         windowOpen = true
-        if draft == nil { draft = makeDraft() }
+        if draft == nil { draft = makeDraft(crash: crashForWindow) }
+        crashForWindow = nil
     }
 
     /// The window closed (Cancel, its close button, or after sending): the next one
@@ -172,6 +183,11 @@ final class FeedbackDraft {
     var includeLogs = true
     let metadata: [FeedbackField]
     private(set) var logs: Logs = .loading
+    /// The last launch's crash this report is about, if it is about one: its logs are
+    /// that launch's activity trail instead of this launch's last 15 minutes.
+    let crash: CrashReport?
+    /// The system's reports about the crash (with call stacks), for the email.
+    private(set) var diagnosticFiles: [URL] = []
 
     /// The report's temporary folder: the logs and the shared text file.
     @ObservationIgnored let folder = URL.temporaryDirectory.appending(path: "Feedback/\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -179,9 +195,25 @@ final class FeedbackDraft {
     private(set) var reportFile: URL?
     @ObservationIgnored private var loading: Task<Void, Never>?
 
-    init(metadata: [FeedbackField]) {
+    init(metadata: [FeedbackField], crash: CrashReport? = nil) {
         self.metadata = metadata
+        self.crash = crash
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if let crash {
+            // The headline is the issue's title; the person can add what they were doing.
+            text = crash.headline + "\n\n"
+            let trail = ActivityTrail.format(crash.events)
+            logs = .loaded(trail, lines: crash.events.count)
+            let file = folder.appending(path: "LightEditor activity before it quit.txt")
+            if (try? trail.write(to: file, atomically: true, encoding: .utf8)) != nil { logsFile = file }
+            for diagnostic in crash.diagnostics {
+                guard let name = diagnostic.file else { continue }
+                let source = SystemDiagnostics.shared.directory.appending(path: name)
+                let copy = folder.appending(path: "System report \(name)")
+                if (try? FileManager.default.copyItem(at: source, to: copy)) != nil { diagnosticFiles.append(copy) }
+            }
+            return
+        }
         // Start at once: reading the log takes a second or two, about as long as
         // typing the first words.
         loading = Task { [weak self, folder] in
@@ -207,7 +239,9 @@ final class FeedbackDraft {
             kind: kind,
             description: text,
             metadata: includeInfo ? metadata : [],
-            logs: logText
+            logs: logText,
+            crash: crash?.fields ?? [],
+            logsTitle: crash == nil ? FeedbackReport.recentLogsTitle : FeedbackReport.crashLogsTitle
         )
     }
 
@@ -215,6 +249,7 @@ final class FeedbackDraft {
     var attachments: [URL] {
         var files: [URL] = []
         if includeLogs, let logsFile { files.append(logsFile) }
+        if includeLogs { files += diagnosticFiles }
         return files
     }
 
@@ -230,6 +265,8 @@ final class FeedbackDraft {
     func discard() {
         loading?.cancel()
         try? FileManager.default.removeItem(at: folder)
+        // Sent or cancelled, the crash has been offered: don't ask about it again.
+        if crash != nil { LastSession.clearPending() }
     }
 
     nonisolated private static func collectLogs() async -> Logs {

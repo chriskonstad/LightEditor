@@ -55,7 +55,7 @@ struct FeedbackSheet: View {
     private var logsToggle: some View {
         Toggle(isOn: $draft.includeLogs) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Logs from the Last 15 Minutes")
+                Text(draft.crash == nil ? "Logs from the Last 15 Minutes" : "What LightEditor Did Before It Quit")
                 Text(logStatus).font(.caption).foregroundStyle(Theme.textSecondary)
             }
         }
@@ -63,7 +63,10 @@ struct FeedbackSheet: View {
     }
 
     private var privacyNote: String {
-        "Nothing leaves this device until you send it. The logs record what LightEditor did, like errors and which camera's photo was open, never the photos themselves. A GitHub issue is public, needs a GitHub account and carries the newest log lines that fit; an email carries them all."
+        if draft.crash != nil {
+            return "Nothing leaves this device until you send it. It says how LightEditor quit and what it was doing, like which job ran and how much memory it used, never the photos themselves. A GitHub issue is public and needs a GitHub account; an email carries everything, including any crash report from the system."
+        }
+        return "Nothing leaves this device until you send it. The logs record what LightEditor did, like errors and which camera's photo was open, never the photos themselves. A GitHub issue is public, needs a GitHub account and carries the newest log lines that fit; an email carries them all."
     }
 
     #if os(iOS)
@@ -97,7 +100,7 @@ struct FeedbackSheet: View {
             .formStyle(.grouped)
             .themedSheetList()
             .safeAreaInset(edge: .bottom) { sendBar }
-            .navigationTitle(draft.kind == .problem ? "Report a Problem" : "Share an Idea")
+            .navigationTitle(draft.crash != nil ? "Report a Crash" : draft.kind == .problem ? "Report a Problem" : "Share an Idea")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -226,7 +229,8 @@ struct FeedbackSheet: View {
     #endif
 
     private var prompt: String {
-        switch draft.kind {
+        if draft.crash != nil { return "What were you doing when it quit?" }
+        return switch draft.kind {
         case .problem: "What happened, and what did you expect?"
         case .idea: "What would make LightEditor better for you?"
         }

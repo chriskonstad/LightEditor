@@ -54,6 +54,12 @@ public final class Inpainter: Sendable {
 
     public var isAvailable: Bool { state.withLock { $0.url != nil } }
 
+    /// Frees the loaded models (a few hundred MB each) unless a fill is using them
+    /// right now, without waiting for it. They load again for the next fill.
+    public func releaseIfIdle() {
+        _ = state.withLockIfAvailable { $0.models.removeAll() }
+    }
+
     /// The size "full" removals run at. Doesn't load anything, so the UI can ask.
     public static let largeSize = 1024
     public var fullSize: Int { state.withLock { $0.fullMissing } ? Self.fastSize : Self.largeSize }
@@ -306,11 +312,21 @@ public final class InpaintStore: InpaintProvider, @unchecked Sendable {
                 if full == nil { full = try await fullResolution() }
                 base = full ?? preview
             }
+            // The model, and the decoder's full-size pass when the fill reads the original.
+            let decoding = base.extent.width * base.extent.height > preview.extent.width * preview.extent.height * 1.5
+                ? Int(base.extent.width * base.extent.height * 14) : 0
+            let fillBase = base
             switch spot.engine {
             case .diffusion:
-                try await DiffusionInpainter.shared.fill(spots: spots, index: index, base: base, store: self, progress: stepProgress)
+                // Diffusion is optional: with too little memory left even once it's alone,
+                // it says so instead of loading a gigabyte of models and ending the app.
+                try await MemoryGate.shared.run("Remove with diffusion", bytes: MemoryCost.diffusion + decoding, requiring: 1_100 << 20) {
+                    try await DiffusionInpainter.shared.fill(spots: spots, index: index, base: fillBase, store: self, progress: stepProgress)
+                }
             case .standard, .fast:
-                try compute(spots: spots, index: index, base: base)
+                try await MemoryGate.shared.run("Remove", bytes: MemoryCost.inpaint(engine: spot.engine) + decoding) {
+                    try compute(spots: spots, index: index, base: fillBase)
+                }
             }
         }
     }

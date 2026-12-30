@@ -91,6 +91,9 @@ public final class JobCenter {
     /// How long a finished job lingers so the user sees it complete.
     public var lingerDuration: Duration = .seconds(1.5)
 
+    /// Numbers each job in the activity trail, so its end can be matched to its start.
+    private var nextTrailNumber = 1
+
     public init() {}
 
     /// Jobs that should be visible in the tray right now.
@@ -112,6 +115,10 @@ public final class JobCenter {
         job.remaining = photos
         jobs.append(job)
         started(job)
+        // The label only: details name files.
+        let number = nextTrailNumber
+        nextTrailNumber += 1
+        ActivityTrail.shared.record(TrailEvent(kind: .jobStarted, message: label, memory: .current(), job: number))
         let reporter = JobReporter(job: job)
         let work = Task.detached(priority: .userInitiated) {
             try await operation(reporter)
@@ -119,13 +126,21 @@ public final class JobCenter {
         job.task = Task { [weak self] in
             await withTaskCancellationHandler {
                 let result = await work.result
+                let seconds = Date.now.timeIntervalSince(job.startedAt)
+                let ended: String
                 switch result {
-                case .success: job.finish(.finished)
-                case .failure(let error) where error is CancellationError: job.finish(.cancelled)
+                case .success:
+                    job.finish(.finished)
+                    ended = "finished"
+                case .failure(let error) where error is CancellationError:
+                    job.finish(.cancelled)
+                    ended = "cancelled"
                 case .failure(let error):
-                    Log.jobs.error("\(label, privacy: .public) failed after \(Date.now.timeIntervalSince(job.startedAt), format: .fixed(precision: 2), privacy: .public) s: \(String(describing: error), privacy: .public)")
+                    Log.jobs.error("\(label, privacy: .public) failed after \(seconds, format: .fixed(precision: 2), privacy: .public) s: \(String(describing: error), privacy: .public)")
                     job.finish(.failed(error.localizedDescription))
+                    ended = "failed: \(String(describing: error))"
                 }
+                ActivityTrail.shared.record(TrailEvent(kind: .jobEnded, message: "\(label), \(ended) after \(String(format: "%.1f", seconds)) s", memory: .current(), job: number))
             } onCancel: {
                 work.cancel()
             }

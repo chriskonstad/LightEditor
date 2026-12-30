@@ -331,9 +331,7 @@ final class EditorModel: Identifiable {
     private(set) var historyNotice: String?
     private var histogramPending = false
     private var dragStart: Recipe?
-    #if os(iOS)
     @ObservationIgnored private nonisolated(unsafe) var memoryWarningObserver: (any NSObjectProtocol)?
-    #endif
 
     init(app: AppModel, asset: PhotoAsset) {
         self.app = app
@@ -341,21 +339,18 @@ final class EditorModel: Identifiable {
         self.id = asset.id
         renderer.onFrame = { [weak self] in self?.frameDrawn($0) }
         refreshCanvasAspect()
-        #if os(iOS)
+        // Posted on the main queue by `MemoryMonitor`, on iPhone, iPad and Mac.
         memoryWarningObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
+            forName: .memoryPressure, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.trimPreviewMemory() }
         }
-        #endif
     }
 
     deinit {
-        #if os(iOS)
         if let observer = memoryWarningObserver {
             NotificationCenter.default.removeObserver(observer)
         }
-        #endif
     }
 
     var defaults: PhotoDefaults { info?.defaults ?? .generic }
@@ -421,6 +416,7 @@ final class EditorModel: Identifiable {
             let info = try await RawDecoder.shared.info(for: session.original)
             self.info = info
             Log.editor.notice("Opened \(info.isRAW ? "a RAW" : info.formatUnderRAWName.map { "a \($0) under a RAW's name" } ?? "a non-RAW", privacy: .public) photo: \(info.cameraModel ?? "unknown camera", privacy: .public), \(Int(info.nativeSize.width), privacy: .public)×\(Int(info.nativeSize.height), privacy: .public), decoder \(info.decoderVersion, privacy: .public)")
+            let openedNote = "Opened \(info.isRAW ? "a RAW" : "a non-RAW") photo: \(info.cameraModel ?? "unknown camera"), \(Int(info.nativeSize.width))×\(Int(info.nativeSize.height)), RAW \(info.decoderVersion)"
 
             let baseRecipe = Recipe(decoder: DecoderPin(version: info.decoderVersion))
             storedBaseline = DraftBaseline.of(session.stored)
@@ -475,6 +471,7 @@ final class EditorModel: Identifiable {
             if !start.isIdentity {
                 CrashGuard.shared.beginEditing(assetID: asset.id)
             }
+            ActivityTrail.shared.record(.note, "\(openedNote); \(Self.editSummary(start))")
             // A restored draft brings its undo steps back too.
             if draftRecipe != nil, let draftHistory {
                 history = Self.steps(draftHistory.cumulative(stamp: app.clock.now()))
@@ -2054,7 +2051,25 @@ final class EditorModel: Identifiable {
         }.value
     }
 
+    /// "23 settings, 2 AI masks, 1 Remove spot (diffusion)", for the activity trail:
+    /// what an edit asks of memory, without what it looks like.
+    static func editSummary(_ recipe: Recipe) -> String {
+        guard !recipe.isIdentity else { return "no edits" }
+        var parts = ["\(recipe.params.count) settings"]
+        let ai = recipe.masks.filter(\.usesAI).count
+        if ai > 0 { parts.append("\(ai) AI mask\(ai == 1 ? "" : "s")") }
+        let removes = recipe.retouches.filter { $0.kind == .remove }
+        if !removes.isEmpty {
+            let engines = Set(removes.map { "\($0.engine)" }).sorted().joined(separator: ", ")
+            parts.append("\(removes.count) Remove spot\(removes.count == 1 ? "" : "s") (\(engines))")
+        }
+        return parts.joined(separator: ", ")
+    }
+
     func close() {
+        ActivityTrail.shared.record(.note, "Closed the photo")
+        // The diffusion models are about 1 GB: the next photo may never need them.
+        DiffusionInpainter.shared.releaseIfIdle()
         retryTask?.cancel()
         quickPreviewTask?.cancel()
         decodeTask?.cancel()

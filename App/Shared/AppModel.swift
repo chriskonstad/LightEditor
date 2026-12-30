@@ -120,8 +120,14 @@ final class AppModel {
     /// The app's part of a problem report's "App and device" list.
     private func feedbackContext() -> [FeedbackField] {
         var fields = [FeedbackField("Screen", editing == nil ? "Library" : "Editor")]
-        if let editor = activeEditor, !editor.badge.isEmpty {
-            fields.append(FeedbackField("Photo", editor.badge))
+        if let editor = activeEditor {
+            if !editor.badge.isEmpty { fields.append(FeedbackField("Photo", editor.badge)) }
+            // A photo that didn't open has no badge: its name and why, so the report's
+            // log lines about it are easy to find.
+            if case .failed(let message) = editor.phase {
+                if !editor.filename.isEmpty { fields.append(FeedbackField("Photo file", editor.filename)) }
+                fields.append(FeedbackField("Couldn't open", message))
+            }
         }
         let access = switch authorization {
         case .authorized: "Full"

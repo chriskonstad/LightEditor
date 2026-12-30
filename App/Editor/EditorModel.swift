@@ -577,12 +577,14 @@ final class EditorModel: Identifiable {
     private func refetchUnreadableOriginal(after error: any Error) async -> Bool {
         guard Self.isUnreadableOriginal(error), session?.original.isRemote != true else { return false }
         if openAttempt == 0 {
+            Log.editor.error("\(self.filename, privacy: .public) won't decode (\(error.localizedDescription, privacy: .public)); fetching a fresh copy from \(self.app.library.displayName, privacy: .public)")
             openAttempt = 1
             await app.library.discardLocalCopy(of: asset)
             await open()
             return true
         }
         if openAttempt == 1, app.library.supportsEditingFallback {
+            Log.editor.error("A fresh copy of \(self.filename, privacy: .public) won't decode either (\(error.localizedDescription, privacy: .public)); trying \(self.app.library.displayName, privacy: .public)'s other copy")
             openAttempt = 2
             primaryOpenError = error
             await app.library.discardLocalCopy(of: asset)

@@ -290,6 +290,7 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         let editingInput = try await input
         let stored = Self.resolveStoredEdit(for: phAsset, input: editingInput)
         let usedFallback = primaryCacheName == nil || url.lastPathComponent != primaryCacheName
+        Log.library.notice("Opening \(filename, privacy: .public) from Photos: \(Self.resourceSummary(phAsset, chosen: resourceInfo?.0), privacy: .public)\(usedFallback ? "; using Photos' copy \(OriginalsCache.originalName(url.lastPathComponent))" : "", privacy: .public)")
         let key = usedFallback
             ? "\(phAsset.localIdentifier)|fallback|\(url.lastPathComponent)"
             : "\(phAsset.localIdentifier)|\(filename)"
@@ -317,6 +318,7 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         }
         let editingInput = try await input
         let stored = Self.resolveStoredEdit(for: phAsset, input: editingInput)
+        Log.library.notice("Opening \(filename, privacy: .public) from Photos' fallback copy \(OriginalsCache.originalName(url.lastPathComponent), privacy: .public): \(Self.resourceSummary(phAsset, chosen: resourceInfo?.0), privacy: .public)")
         return EditingSession(
             asset: Self.makeAsset(phAsset),
             filename: filename,
@@ -371,6 +373,26 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
             throw LibraryError.noOriginal
         }
         return (chosen, chosen.filename ?? "Photo")
+    }
+
+    /// "original com.olympus.or-raw-image, of: photo public.jpeg, alternate
+    /// com.olympus.or-raw-image", for the log: what Photos holds and which we picked.
+    private static func resourceSummary(_ asset: PHAsset, chosen: PHAssetResource?) -> String {
+        func name(_ type: PHAssetResourceType) -> String {
+            switch type {
+            case .photo: "photo"
+            case .alternatePhoto: "alternate"
+            case .fullSizePhoto: "edited"
+            case .adjustmentData: "adjustment data"
+            case .adjustmentBasePhoto: "adjustment base"
+            case .photoProxy: "proxy"
+            default: "type \(type.rawValue)"
+            }
+        }
+        let resources = PHAssetResource.assetResources(for: asset)
+        let all = resources.map { "\(name($0.type)) \($0.uniformTypeIdentifier)" }.joined(separator: ", ")
+        let picked = chosen.map { "original \(name($0.type)) \($0.uniformTypeIdentifier)" } ?? "no original resource"
+        return "\(picked), of: \(all.isEmpty ? "none" : all)"
     }
 
     /// Cached originals are named "<local identifier, / as _>-<filename>".

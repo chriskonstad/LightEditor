@@ -370,6 +370,7 @@ public final class FilesLibrary: PhotoLibrary, @unchecked Sendable {
             try await coordinate(.readingIntent(with: file, options: [])) { _ in }
         }
         progress(1)
+        Log.library.notice("Opening \(file.lastPathComponent, privacy: .public) from a folder: \(FileDiagnostics.location(file), privacy: .public), \(FileDiagnostics.storage(file), privacy: .public)")
         return EditingSession(asset: asset, filename: file.lastPathComponent, original: source(for: file), stored: await storedEdit(for: asset))
     }
 

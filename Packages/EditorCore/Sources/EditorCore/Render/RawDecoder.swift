@@ -155,7 +155,8 @@ public actor RawDecoder {
         // size and no controls, and it never renders. Say what's wrong with the file
         // instead of opening it as "RAW · RAW None" with Detail doing nothing (issue #10).
         guard raw.nativeSize.width > 0, raw.supportedDecoderVersions.contains(where: { $0 != .none }) else {
-            throw Self.unreadable(source.url, pixels: true)
+            let decoders = raw.supportedDecoderVersions.map(\.rawValue).joined(separator: ", ")
+            throw Self.unreadable(source.url, pixels: true, decoder: "Core Image RAW decoders [\(decoders)], native size \(Int(raw.nativeSize.width))×\(Int(raw.nativeSize.height))")
         }
         let info: SourceInfo
         if let known { info = known } else { info = makeInfo(raw: raw, source: source) }
@@ -286,7 +287,10 @@ public actor RawDecoder {
             let downscaleAfterDecode = scale <= 0.5 && raw.decoderVersion == .version9DNG && Self.isProRAW(raw)
             #endif
             raw.scaleFactor = downscaleAfterDecode ? 1 : Float(scale)
-            guard var output = raw.outputImage else { throw DecodeError.renderFailed }
+            guard var output = raw.outputImage else {
+                OriginalsCache.log.error("Core Image gave no image for \(source.url.lastPathComponent, privacy: .public): RAW \(raw.decoderVersion.rawValue, privacy: .public), native size \(Int(entry.nativeLongEdge), privacy: .public) px long edge, scale \(scale, privacy: .public); \(FileDiagnostics.details(source.url), privacy: .public)")
+                throw DecodeError.renderFailed
+            }
             if downscaleAfterDecode {
                 let e = output.extent
                 let target = CGRect(x: 0, y: 0, width: (e.width * scale).rounded(), height: (e.height * scale).rounded())
@@ -474,10 +478,14 @@ public actor RawDecoder {
     /// The error for a file that can't be read, logged with what's wrong with it.
     /// `pixels` is true when ImageIO read its properties but Core Image couldn't
     /// decode the image (TIFFs are decoded whole, so that can also be memory).
-    private static func unreadable(_ url: URL, pixels: Bool) -> DecodeError {
+    /// The error for a file that won't decode, logged with what a problem report needs
+    /// to tell why: what the decoder made of it (`decoder`), and the file's first bytes,
+    /// storage and kind of place (`FileDiagnostics`).
+    private static func unreadable(_ url: URL, pixels: Bool, decoder: String? = nil) -> DecodeError {
         var detail = OriginalsCache.describe(url)
         if pixels { detail += ", image data not decodable" }
-        OriginalsCache.log.error("Couldn't decode \(url.lastPathComponent, privacy: .public): \(detail, privacy: .public), available memory \(RenderBenchmark.availableMB) MB")
+        let decoderNote = decoder.map { "; \($0)" } ?? ""
+        OriginalsCache.log.error("Couldn't decode \(url.lastPathComponent, privacy: .public): \(detail, privacy: .public)\(decoderNote, privacy: .public); \(FileDiagnostics.details(url), privacy: .public); available memory \(RenderBenchmark.availableMB, privacy: .public) MB")
         return .unreadable(url, detail)
     }
 

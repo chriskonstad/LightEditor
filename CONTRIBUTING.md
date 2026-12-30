@@ -15,7 +15,7 @@ These come from [docs/DESIGN.md](docs/DESIGN.md) and [CLAUDE.md](CLAUDE.md), whi
 1. **Performance first.** Sliders never block. Never decode a RAW on the main thread. Work longer than about 100 ms goes through `JobCenter` so it shows in the job tray, and can be cancelled.
 2. **Apple APIs first,** open source and open models second, custom code only for the gaps.
 3. **Latest OS only.** The minimum is iOS, iPadOS and macOS 27. Don't add availability checks or fallbacks.
-4. **Everything on-device.** No servers of ours, analytics or telemetry. The app connects only to the user's own devices (remote editing) and to servers they add themselves (an Immich library), and only once they turn that on. No new third-party dependencies without discussing them first.
+4. **Everything on-device.** No servers of ours, analytics or telemetry. The app connects only to the user's own devices (remote editing), to servers they add themselves (an Immich library), and to services they sign in to with their own account or key, and only once they turn that on. Every feature works without them. No new third-party dependencies without discussing them first. Before proposing a new library or service, read [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) and answer its checklist in the issue.
 5. **The recipe is the source of truth.** Rendering is a pure function of the original and the recipe; views hold no hidden edit state. Recipes are versioned: never break decoding of old ones, add a migration.
 6. **Thin views.** Logic lives in `Packages/EditorCore` behind protocols, so it's testable without Photos access.
 

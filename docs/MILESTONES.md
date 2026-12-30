@@ -198,3 +198,6 @@ See "Files and folders" in DESIGN.md. Edit RAWs in any folder in Files, in place
   - Accept: browse albums and favorites in the same grid as the other libraries; open originals through `OriginalsCache` and the job tray; save and revert edits in the photo's Immich metadata (the same bytes as Photos and sidecars, covered by `StoredEditsTests`); export an edited copy stacked with the original. Clear messages for an old server, a missing key permission or an offline server. Tests against recorded 3.2 and 4.0 responses, and every item in the spike's review checklist.
   - Ship with the privacy policy updated: the app connects only to your own devices and to a server you add.
 
+## M7 — Optional cloud inpainting (idea; try first)
+
+- [ ] **M7.0 Spike: cloud inpainting.** Try Gemini's Nano Banana 3 and fal (Bria Eraser, FLUX.1 Fill) against LaMa + diffusion on our fixtures, as listed under "To try ourselves" in `docs/spikes/cloud-inpaint.md`, and get answers on Google's and fal's terms. Nothing is built until the maintainer decides where a cloud result lives (`docs/INTEGRATIONS.md`, Services).

@@ -9,6 +9,7 @@ Read these before working:
 - `docs/DESIGN.md`: architecture, decisions, and open questions.
 - `docs/MILESTONES.md`: ordered tasks with acceptance criteria. Work the first unchecked task unless told otherwise.
 - `docs/UI-SPEC.md`: screens, layout and interaction.
+- `docs/INTEGRATIONS.md`: before connecting to anything off the device (a library like Immich, or a service like cloud inpainting): the rules, the data model and what to flag.
 
 ## Current focus
 
@@ -23,7 +24,7 @@ Models aren't in git; `scripts/fetch-models.sh` rebuilds them.
 1. **Performance is critical.** Sliders never block, and every slow job is visible and cancellable. If an Apple API is too slow in a hot path, replace it, and record why in the Decisions log in `docs/DESIGN.md`.
 2. **Apple APIs first, open source and open models second, custom code only for the gaps.**
 3. **Latest APIs only.** The minimum OS is iOS, iPadOS and macOS 27. Never add availability checks or fallbacks for older OSes.
-4. **Everything runs on-device.** No servers of ours, no analytics, no telemetry. The app connects only to the user's own devices (remote editing) and to servers they add themselves (an Immich library, issue #11), and only once they turn that on.
+4. **Everything runs on-device.** No servers of ours, no analytics, no telemetry. The app connects only to the user's own devices (remote editing), to servers they add themselves (an Immich library, issue #11), and to services they sign in to with their own account or key (for example cloud inpainting, being researched), and only once they turn that on. Every feature works without them. `docs/INTEGRATIONS.md` has the rules.
 
 ## Stack
 

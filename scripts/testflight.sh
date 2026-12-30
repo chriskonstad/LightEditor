@@ -66,6 +66,19 @@ xcodebuild archive -quiet \
     CURRENT_PROJECT_VERSION="$build" \
     ASSETCATALOG_COMPILER_APPICON_NAME="$app_icon"
 
+if $upload; then
+    # Keep the dSYMs and the commit, since the next run deletes this archive:
+    # scripts/crashes.py symbolicates TestFlight crash logs with them. The newest 20 builds stay.
+    store=~/Library/Developer/LightEditor/dSYMs
+    mkdir -p "$store/$platform-$build"
+    cp -R "$archive/dSYMs/." "$store/$platform-$build/"
+    git rev-parse HEAD > "$store/$platform-$build/commit"
+    kept=("$store"/*(/Nom))  # newest first
+    if (( ${#kept} > 20 )); then
+        rm -rf "${kept[@]:20}"
+    fi
+fi
+
 destination=export
 $upload && destination=upload
 cat > build/release/ExportOptions.plist <<PLIST

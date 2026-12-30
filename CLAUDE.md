@@ -109,6 +109,7 @@ Test in a simulator's local Photos library or a folder library, never a real one
 
 Keep the issue tracker and GitHub releases in step with what's really shipped. People who report bugs read the issues, so an out-of-date comment is a broken promise. Check the facts first: `gh issue list` and `gh release list` for GitHub, and `scripts/asc.py` (see "Checking state" in the release skill) for what each platform has on sale or in review. iOS and the Mac often run different versions.
 
+- **TestFlight crash reports** (`just crashes`) count as addressed once a commit on main names the report's ID (`TestFlight crash AABRHKLnvZMxK8ImjnRF9BU`), so name it in the fix commit. Testers' names, emails and comments stay out of commits and issues.
 - **When a commit fixes or builds an issue**, name the issue in the commit message and the Decisions log entry (`issue #8`), and reply on the issue: what changed, in the user's words, the short commit hashes, and the version it ships in.
 - **Every release gets a tag and a GitHub release** (`scripts/tag-release.sh`; see the release skill). Link the release from the issues it fixes.
 - **When a version is submitted, replaces a queued one, or is approved**, update each open issue whose last comment names a version or a state that's no longer true. For example: "1.0.16 replaces 1.0.15", or "1.0.16 is now on the App Store for iPhone and iPad; the Mac is still in review".

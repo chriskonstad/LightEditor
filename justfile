@@ -254,6 +254,11 @@ testflight *flags:
 testflight-mac *flags:
     scripts/testflight.sh --mac "$@"
 
+# TestFlight crash reports not yet addressed, with where each crashed; `just crashes show <id>` for one in full.
+[group('release')]
+crashes *args:
+    scripts/crashes.py "$@"
+
 # Submit an uploaded build for App Store review: `just submit ios|macos <build> [version]`.
 [group('release')]
 submit platform build *version:

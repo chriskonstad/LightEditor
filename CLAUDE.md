@@ -140,7 +140,7 @@ Keep the issue tracker and GitHub releases in step with what's really shipped. P
 
 - Build CloudKit or recipe sync; remote editing replaces it.
 - Write anything into a user's folder except `.lightedit` sidecars, or modify their photos.
-- Store masks as bitmaps in the recipe. Masks are recipes (shapes, strokes, AI model + seeds), regenerated on each device.
+- Store masks as bitmaps in the recipe. Masks are recipes (shapes, strokes, AI model + seeds), regenerated on each device. The one image an edit may hold is a cloud service's fill, which can't be regenerated (`docs/INTEGRATIONS.md`).
 - Use Catalyst, deprecated APIs, or compatibility shims for old OS versions.
 - Add dependencies, network calls or telemetry without asking.
 - Commit secrets or private data: keys, tokens, values from the git-ignored `Config/` files, testers' emails, home-folder paths or crash logs. `scripts/check-secrets.py` stops them in the pre-commit and pre-push hooks (`git config core.hooksPath scripts/hooks`, once per clone); never skip it with `--no-verify`.

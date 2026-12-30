@@ -200,4 +200,4 @@ See "Files and folders" in DESIGN.md. Edit RAWs in any folder in Files, in place
 
 ## M7 — Optional cloud inpainting (idea; try first)
 
-- [ ] **M7.0 Spike: cloud inpainting.** Try Gemini's Nano Banana 3 and fal (Bria Eraser, FLUX.1 Fill) against LaMa + diffusion on our fixtures, as listed under "To try ourselves" in `docs/spikes/cloud-inpaint.md`, and get answers on Google's and fal's terms. Nothing is built until the maintainer decides where a cloud result lives (`docs/INTEGRATIONS.md`, Services).
+- [ ] **M7.0 Spike: cloud inpainting.** Run `Spikes/CloudInpaint/trial.py` with a Gemini key, then add Recraft, fal and Ideogram, against LaMa + diffusion on the fixtures. Get answers on Google's, fal's and Ideogram's terms, and on how big a stored patch can be in each library. The list is under "Still to try" in `docs/spikes/cloud-inpaint.md`. A result is stored in the edit (decided, `docs/INTEGRATIONS.md`).

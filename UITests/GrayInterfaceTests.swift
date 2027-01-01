@@ -33,13 +33,16 @@ final class GrayInterfaceTests: XCTestCase {
         // toggling Dark -> Gray updates Background live to Mid gray (18%) without losing scroll.
         if tapIfPresent("library.settings") {
             let picker = element("interfaceTheme")
-            XCTAssertTrue(picker.waitForExistence(timeout: 5), "no Interface picker in Settings")
-            for _ in 0..<2 where !picker.isHittable || picker.frame.maxY > app.frame.height * 0.65 {
+            // On a small screen the Editor section starts below the fold, where the list
+            // hasn't made its rows yet: scroll until the picker sits in the upper part.
+            XCTAssertTrue(element("settings.report").waitForExistence(timeout: 5), "Settings didn't open")
+            for _ in 0..<4 where !picker.exists || !picker.isHittable || picker.frame.maxY > app.frame.height * 0.65 {
                 let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
                 let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.38))
                 start.press(forDuration: 0.05, thenDragTo: end)
                 pause(0.5)
             }
+            XCTAssertTrue(picker.waitForExistence(timeout: 5), "no Interface picker in Settings")
             let darkSeg = picker.buttons["Dark"].firstMatch
             let graySeg = picker.buttons["Gray"].firstMatch
             XCTAssertTrue(darkSeg.exists && graySeg.exists, "expected Dark and Gray segments in Settings")

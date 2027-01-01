@@ -11,6 +11,28 @@ public enum PreviewZoom: Hashable, Sendable {
     case actual(scale: CGFloat)
 }
 
+extension PreviewZoom {
+    /// The long edge, in pixels, the uncropped photo needs to look sharp at this zoom,
+    /// where zooms are relative to the original (`original` pixels long): `shown` is
+    /// the graded image last drawn, made from a source `sourceLongEdge` pixels long.
+    /// nil before the canvas has a size.
+    ///
+    /// Fit comes from the fit itself, never from `PreviewRenderer.zoom`: while the zoom
+    /// changes, the renderer still holds the one being left. Leaving 100% took its
+    /// scale and asked for full resolution at Fit, so the first frame graded the whole
+    /// 61 MP photo, 6 GB on an iPhone, and iOS ended the app.
+    public func neededLongEdge(original: Double, shown: CGSize?, sourceLongEdge: Double, drawableSize: CGSize) -> Double? {
+        switch self {
+        case .actual(let scale):
+            return scale * original
+        case .fit:
+            guard drawableSize.width > 0, drawableSize.height > 0 else { return nil }
+            guard let shown, shown.width > 0, shown.height > 0 else { return max(drawableSize.width, drawableSize.height) }
+            return PreviewRenderer.fitScale(for: shown, drawableSize: drawableSize) * sourceLongEdge
+        }
+    }
+}
+
 /// Draws the graded image into an `MTKView`, in standard dynamic range.
 ///
 /// The preview shows what saving and exporting produce: 8-bit Display P3 HEIC and
@@ -46,6 +68,16 @@ public final class PreviewRenderer: NSObject, MTKViewDelegate {
 
     /// Called after each frame with its GPU time, for performance overlays and tests.
     public var onFrame: ((Duration) -> Void)?
+    /// What `image` is (its zoom and source), for the activity trail: a frame keeps
+    /// the label it was drawn with, since the canvas can move on while it draws.
+    public var imageLabel = ""
+    /// The label of the last frame presented, for `onFrame`.
+    public private(set) var lastFrameLabel = ""
+    /// Called once, with the frame's label, when a frame is still drawing after
+    /// `stallTime`. iOS can end the app in the middle of a heavy frame, before
+    /// `onFrame` ever reports it.
+    public var onStall: ((String) -> Void)?
+    public var stallTime = Duration.seconds(1)
     /// Frames presented so far, and the size of the last one in pixels.
     public private(set) var framesDrawn = 0
     /// The last frame drawn, as Core Image built it, for debug snapshots: window
@@ -56,6 +88,7 @@ public final class PreviewRenderer: NSObject, MTKViewDelegate {
     private weak var view: MTKView?
     private let commandQueue: MTLCommandQueue?
     private var inFlight = false
+    private var framesStarted = 0
     private var pending = false
     private let colorSpace = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)!
     private let renderQueue = DispatchQueue(label: "LightEditor.PreviewRenderer", qos: .userInteractive)
@@ -116,10 +149,15 @@ public final class PreviewRenderer: NSObject, MTKViewDelegate {
     public func displayScale(for imageSize: CGSize, drawableSize: CGSize) -> CGFloat {
         switch zoom {
         case .fit:
-            min(drawableSize.width / imageSize.width, drawableSize.height / imageSize.height)
+            Self.fitScale(for: imageSize, drawableSize: drawableSize)
         case .actual(let scale):
             scale
         }
+    }
+
+    /// The scale that fits `imageSize` in `drawableSize`, whatever `zoom` is now.
+    public nonisolated static func fitScale(for imageSize: CGSize, drawableSize: CGSize) -> CGFloat {
+        min(drawableSize.width / imageSize.width, drawableSize.height / imageSize.height)
     }
 
     /// One frame: `image` scaled into `rect` (drawable pixels, top-left origin)
@@ -194,6 +232,16 @@ public final class PreviewRenderer: NSObject, MTKViewDelegate {
         // and controls stay smooth.
         inFlight = true
         lastFrame = output
+        framesStarted += 1
+        let label = imageLabel
+        if onStall != nil {
+            let started = framesStarted
+            Task { [weak self, stallTime] in
+                try? await Task.sleep(for: stallTime)
+                guard let self, self.inFlight, self.framesStarted == started else { return }
+                self.onStall?(label)
+            }
+        }
         let frame = Frame(output: output, bounds: bounds, drawable: drawable, commandBuffer: commandBuffer,
                           pixelFormat: view.colorPixelFormat, colorSpace: colorSpace)
         renderQueue.async { [weak self] in
@@ -210,24 +258,25 @@ public final class PreviewRenderer: NSObject, MTKViewDelegate {
                 _ = try RenderContext.shared.startTask(toRender: frame.output, from: frame.bounds, to: destination, at: .zero)
             } catch {
                 Signposts.display.endInterval("DisplayFrame", state)
-                Task { @MainActor in self?.finishFrame(drawableSize: nil, elapsed: nil) }
+                Task { @MainActor in self?.finishFrame(drawableSize: nil, elapsed: nil, label: label) }
                 return
             }
             frame.commandBuffer.present(frame.drawable)
             frame.commandBuffer.addCompletedHandler { _ in
                 let elapsed = ContinuousClock.now - start
                 Signposts.display.endInterval("DisplayFrame", state)
-                Task { @MainActor in self?.finishFrame(drawableSize: frame.bounds.size, elapsed: elapsed) }
+                Task { @MainActor in self?.finishFrame(drawableSize: frame.bounds.size, elapsed: elapsed, label: label) }
             }
             frame.commandBuffer.commit()
         }
     }
 
-    private func finishFrame(drawableSize: CGSize?, elapsed: Duration?) {
+    private func finishFrame(drawableSize: CGSize?, elapsed: Duration?, label: String) {
         inFlight = false
         if let drawableSize, let elapsed {
             framesDrawn += 1
             lastDrawableSize = drawableSize
+            lastFrameLabel = label
             onFrame?(elapsed)
         }
         if pending {

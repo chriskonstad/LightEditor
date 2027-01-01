@@ -88,6 +88,21 @@ import Testing
         #expect(factor < 4, "\(kind) spots on screen read \(factor)× the screen")
     }
 
+    /// Back at Fit from 100%, the preview needs about a screen's worth of pixels. The
+    /// frame last drawn is the full-resolution one, and taking the scale from the zoom
+    /// being left asked for all 9504 px, so the first frame at Fit graded the whole
+    /// 61 MP photo: 6 GB on an iPhone 16 Pro with bloom, softness and clarity on.
+    @Test func fitNeedsAboutTheScreen() throws {
+        let drawable = CGSize(width: 1206, height: 2622)
+        let zoomedIn = Self.frame.size
+        let fit = try #require(PreviewZoom.fit.neededLongEdge(original: 9504, shown: zoomedIn, sourceLongEdge: 9504, drawableSize: drawable))
+        #expect(fit <= 2622, "Fit asks for \(fit) px")
+        #expect(abs(fit - 1206.0 / 6336 * 9504) < 1)
+        #expect(PreviewZoom.actual(scale: 1).neededLongEdge(original: 9504, shown: zoomedIn, sourceLongEdge: 9504, drawableSize: drawable) == 9504)
+        #expect(PreviewZoom.fit.neededLongEdge(original: 9504, shown: nil, sourceLongEdge: 2560, drawableSize: drawable) == 2622)
+        #expect(PreviewZoom.fit.neededLongEdge(original: 9504, shown: zoomedIn, sourceLongEdge: 9504, drawableSize: .zero) == nil)
+    }
+
     /// A spot's area holds every pixel its mask touches.
     @Test func spotAreaHoldsItsMask() throws {
         let extent = CGRect(x: 0, y: 0, width: 600, height: 400)

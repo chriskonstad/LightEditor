@@ -356,6 +356,7 @@ final class EditorModel: Identifiable {
         self.asset = asset
         self.id = asset.id
         renderer.onFrame = { [weak self] in self?.frameDrawn($0) }
+        renderer.onStall = { [weak self] in self?.noteStalledFrame($0) }
         refreshCanvasAspect()
         // Posted on the main queue by `MemoryMonitor`, on iPhone, iPad and Mac.
         memoryWarningObserver = NotificationCenter.default.addObserver(
@@ -913,7 +914,7 @@ final class EditorModel: Identifiable {
         case .actual(let scale): return scale
         case .fit:
             guard let source = renderer.image?.extent.size, source.width > 0, drawableSize.width > 0 else { return 0 }
-            let display = renderer.displayScale(for: source, drawableSize: drawableSize)
+            let display = PreviewRenderer.fitScale(for: source, drawableSize: drawableSize)
             return display * max(sourceLongEdge, 1) / nativeLongEdge
         }
     }
@@ -961,11 +962,11 @@ final class EditorModel: Identifiable {
 
     func zoomScale(forFitIn drawableSize: CGSize) -> Double {
         guard let source = renderer.image?.extent.size, source.width > 0, drawableSize.width > 0 else { return 0.05 }
-        let fit = min(drawableSize.width / source.width, drawableSize.height / source.height)
-        return fit * max(sourceLongEdge, 1) / nativeLongEdge
+        return PreviewRenderer.fitScale(for: source, drawableSize: drawableSize) * max(sourceLongEdge, 1) / nativeLongEdge
     }
 
     func render() {
+        defer { renderer.imageLabel = frameDescription }
         scheduleRedecodeIfNeeded()
         guard let decoded = base else {
             renderer.image = placeholder
@@ -1080,6 +1081,7 @@ final class EditorModel: Identifiable {
     /// The last frame took bloom and halation from the preview itself (see `render`).
     @ObservationIgnored private var renderedSmallGlow = false
     @ObservationIgnored private var lastSlowFrameNote: ContinuousClock.Instant?
+    @ObservationIgnored private var lastStalledFrameNote: ContinuousClock.Instant?
     private static let frameBudget = Duration.milliseconds(16)
 
     /// The preview decode changed (opening, or a RAW-stage edit): drop what was
@@ -1113,17 +1115,8 @@ final class EditorModel: Identifiable {
 
     /// The long edge, in pixels, the uncropped photo needs to look sharp at the current zoom.
     private var neededLongEdge: Double {
-        switch zoom {
-        case .actual(let scale):
-            return scale * nativeLongEdge
-        case .fit:
-            let drawable = renderer.lastDrawableSize
-            guard drawable.width > 0 else { return Double(longEdge) }
-            if let shown = renderer.image?.extent.size, shown.width > 0 {
-                return renderer.displayScale(for: shown, drawableSize: drawable) * sourceLongEdge
-            }
-            return max(drawable.width, drawable.height)
-        }
+        zoom.neededLongEdge(original: nativeLongEdge, shown: renderer.image?.extent.size, sourceLongEdge: sourceLongEdge,
+                            drawableSize: renderer.lastDrawableSize) ?? Double(longEdge)
     }
 
     /// The image to grade: the smallest one that's sharp at the current zoom.
@@ -1296,14 +1289,31 @@ final class EditorModel: Identifiable {
     private func noteIfSlow(_ time: Duration) {
         guard time >= .milliseconds(500), lastSlowFrameNote.map({ ContinuousClock.now - $0 >= .seconds(10) }) ?? true else { return }
         lastSlowFrameNote = .now
+        let ms = Int(time.components.seconds * 1000 + time.components.attoseconds / 1_000_000_000_000_000)
+        ActivityTrail.shared.record(.note, "Slow frame: \(ms) ms, \(renderer.lastFrameLabel)")
+    }
+
+    /// A frame still drawing after a second, noted before it ends: iOS can end the
+    /// app for its memory mid-frame, and then no slow-frame line follows. `label` is
+    /// what that frame draws, which the canvas may have moved on from.
+    private func noteStalledFrame(_ label: String) {
+        guard lastStalledFrameNote.map({ ContinuousClock.now - $0 >= .seconds(10) }) ?? true else { return }
+        lastStalledFrameNote = .now
+        ActivityTrail.shared.record(.note, "A frame is still drawing after 1 s: \(label)")
+    }
+
+    /// What the canvas draws, for the trail: the zoom, and tiles or the preview.
+    /// Set as the renderer's `imageLabel` with each render.
+    private var frameDescription: String {
         let zoomText: String
         switch zoom {
         case .fit: zoomText = "at fit"
         case .actual(let scale): zoomText = "zoomed to \(Int((scale * 100).rounded()))%"
         }
-        let source = visibleTiles.map { "tiles at \($0.cache.level < 1 ? "half" : "full") resolution" } ?? "\(Int(sourceLongEdge)) px preview"
-        let ms = Int(time.components.seconds * 1000 + time.components.attoseconds / 1_000_000_000_000_000)
-        ActivityTrail.shared.record(.note, "Slow frame: \(ms) ms, \(zoomText), \(source)")
+        let source = visibleTiles.map { tiles in
+            "tiles at \(tiles.cache.level < 1 ? "half" : "full") resolution (\(tiles.cache.cachedCount) ready, \(tiles.cache.pendingCount) decoding)"
+        } ?? "\(Int(sourceLongEdge)) px preview"
+        return "\(zoomText), \(source)\(isEditingMasks ? ", editing masks" : "")"
     }
 
     private func scheduleHistogram() {

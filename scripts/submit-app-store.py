@@ -257,6 +257,13 @@ def main():
     existing = find_version(version, platform)
     if existing:
         state = existing["attributes"]["appStoreState"]
+        if state == "READY_FOR_REVIEW" and attached_build(existing["id"]) == build:
+            # An earlier run put it in a review submission, but sending that failed
+            # (right after a withdrawal, Apple can answer "not ready to be submitted yet").
+            state = submit(existing["id"], platform)
+            print(f"Submitted {version} ({platform}) with build {build} for review: {state}.")
+            print("It releases automatically once Apple approves it.")
+            return
         if state not in EDITABLE:
             sys.exit(f"{version} for {platform} is {state}; nothing to submit.")
         print(f"Reusing the {version} version for {platform} ({state}).")

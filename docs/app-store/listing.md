@@ -421,3 +421,13 @@ Shared by iOS and the Mac.
 • Fixed: sharpening and grain looked stronger in the editor than in the export.
 ```
 
+## What's New (1.0.20)
+
+Shared by iOS and the Mac.
+
+```
+• Fixed: opening an edited photo with AI masks or Remove spots could make LightEditor quit. Decoding, masks, Remove and saving now stay within the memory the device allows, and AI models it isn't using are unloaded.
+• If LightEditor quits unexpectedly, it offers at the next launch to send a report as a GitHub issue or an email, saying how it quit and what it was doing. You see everything before it's sent, and Settings can turn the offer off.
+• Fixed: a JPEG saved under a RAW's name, like a copy shared from another photo app, opened as a RAW with no detail controls. It now opens as the JPEG it is and says how to get the RAW, and a RAW that can't be read says why.
+```
+

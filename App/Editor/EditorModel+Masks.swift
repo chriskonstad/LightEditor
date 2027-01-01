@@ -393,6 +393,13 @@ extension EditorModel {
         }
     }
 
+    /// Whether a new mask can start from `shape` here. Sky and object masks are left out
+    /// where their model runs out of memory (`ModelGuard`), unless a remote library's
+    /// device computes them.
+    func canCreate(_ shape: MaskShape) -> Bool {
+        app.remoteLibrary != nil || AIMaskStore.canCompute(shape)
+    }
+
     func aiStatus(_ shape: MaskShape) -> String? {
         guard shape.isAI else { return nil }
         let shape = AIMaskStore.canonical(shape)

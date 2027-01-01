@@ -16,6 +16,8 @@ struct LightEditorApp: App {
         CrashReportPrompt.shared.pending = LastSession.beginLaunch(LaunchRecord(appVersion: AppInfo.version, automated: CrashReportPrompt.isAutomated))
         CrashSignals.install()
         ActivityTrail.shared.record(.launch, "Launched \(AppInfo.version) on \(FeedbackMetadata.current(appVersion: AppInfo.version).filter { ["OS", "Device"].contains($0.name) }.map(\.value).joined(separator: ", ")), memory limit \(MemoryMonitor.format(MemoryMonitor.shared.limit))")
+        // A system model the last launch ended inside stays off on this device.
+        ModelGuard.shared.examineLastLaunch()
         MemoryMonitor.shared.start()
         SystemDiagnostics.shared.start()
         #if DEBUG

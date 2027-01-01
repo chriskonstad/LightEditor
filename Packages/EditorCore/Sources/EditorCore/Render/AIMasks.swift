@@ -9,11 +9,14 @@ import Vision
 public enum AIMaskError: Error, LocalizedError {
     case nothingFound(String)
     case unsupported
+    /// The system model the mask needs runs out of memory on this device (`ModelGuard`).
+    case unsafeHere(String)
 
     public var errorDescription: String? {
         switch self {
         case .nothingFound(let what): "No \(what.lowercased()) found in this photo."
         case .unsupported: "AI masks aren't available on this device."
+        case .unsafeHere(let what): "\(what) masks aren't available on this device: the system model they use runs out of memory on it."
         }
     }
 }
@@ -154,10 +157,23 @@ public final class AIMaskStore: AIMaskProvider, @unchecked Sendable {
         }
     }
 
+    /// Whether this device can compute `shape`: depth needs its model, and sky and object
+    /// masks need a GPU that runs iterative segmentation within memory (`ModelGuard`).
+    public static func canCompute(_ shape: MaskShape) -> Bool {
+        switch shape {
+        case .ai(kind: .sky), .object: ModelGuard.shared.isAllowed(.iterativeSegmentation)
+        case .depth: DepthEstimator.shared.isAvailable
+        default: true
+        }
+    }
+
     /// Runs Vision for one shape and caches the result. One at a time on a full
     /// phone (`MemoryGate`): each request loads a model of its own.
     public func compute(_ shape: MaskShape, base: CIImage) async throws {
         let key = Self.canonical(shape)
+        guard Self.canCompute(key) else {
+            throw key == .depthMap ? AIMaskError.unsupported : AIMaskError.unsafeHere(key.displayName)
+        }
         try await MemoryGate.shared.run("AI mask (\(key.displayName))", bytes: MemoryCost.aiMask) {
             try await computeNow(key, base: base)
         }
@@ -184,7 +200,6 @@ public final class AIMaskStore: AIMaskProvider, @unchecked Sendable {
         case .object(let seeds):
             mask = try await Self.objects(seeds, image: image)
         case .depth:
-            guard DepthEstimator.shared.isAvailable else { throw AIMaskError.unsupported }
             mask = try DepthEstimator.shared.distanceMap(for: image)
         default:
             return
@@ -275,8 +290,10 @@ public final class AIMaskStore: AIMaskProvider, @unchecked Sendable {
         if await request.assetStatus != .ready {
             try await request.downloadAssets()
         }
-        guard let observation = try await request.perform(on: image) else { return nil }
-        return CIImage(cgImage: try observation.cgImage)
+        let cgImage = try await ModelGuard.shared.run(.iterativeSegmentation) {
+            try await request.perform(on: image)?.cgImage
+        }
+        return cgImage.map { CIImage(cgImage: $0) }
     }
 
     /// One iterative segmentation per tap, combined.

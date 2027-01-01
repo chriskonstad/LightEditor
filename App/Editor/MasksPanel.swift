@@ -14,7 +14,7 @@ struct MasksPanel: View {
                 HStack {
                     PanelHeader(title: "Masks")
                     Menu {
-                        NewMaskMenuItems { model.addMask($0) }
+                        NewMaskMenuItems(canCreate: model.canCreate) { model.addMask($0) }
                     } label: {
                         Label("New", systemImage: "plus")
                             .font(.caption.weight(.semibold))
@@ -42,14 +42,17 @@ struct MasksPanel: View {
 
 /// The shapes a new mask can start from, AI first.
 struct NewMaskMenuItems: View {
+    let canCreate: (MaskShape) -> Bool
     let action: (MaskShape) -> Void
 
     var body: some View {
         Section("AI") {
-            ForEach([AIMaskKind.subject, .sky, .people, .background]) { kind in
+            ForEach([AIMaskKind.subject, .sky, .people, .background].filter { canCreate(.ai(kind: $0)) }) { kind in
                 Button(kind.displayName, systemImage: kind.systemImage) { action(.ai(kind: kind)) }
             }
-            Button("Object (tap to select)", systemImage: "hand.tap") { action(.object(seeds: [])) }
+            if canCreate(.object(seeds: [])) {
+                Button("Object (tap to select)", systemImage: "hand.tap") { action(.object(seeds: [])) }
+            }
         }
         Section("Draw") {
             ForEach(NewMaskGrid.drawShapes, id: \.displayName) { shape in
@@ -80,8 +83,8 @@ struct NewMaskGrid: View {
     }
 
     var body: some View {
-        let shapes: [MaskShape] = [.ai(kind: .subject), .ai(kind: .sky), .ai(kind: .people), .ai(kind: .background), .object(seeds: [])]
-            + Self.drawShapes + Self.rangeShapes
+        let shapes: [MaskShape] = ([.ai(kind: .subject), .ai(kind: .sky), .ai(kind: .people), .ai(kind: .background), .object(seeds: [])]
+            + Self.drawShapes + Self.rangeShapes).filter(model.canCreate)
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], spacing: 8) {
             ForEach(shapes, id: \.displayName) { shape in
                 Button { model.addMask(shape) } label: {
@@ -189,7 +192,7 @@ struct SelectedMaskEditor: View {
                 Menu {
                     ForEach(MaskComponent.Operation.allCases, id: \.self) { operation in
                         Menu(operation.displayName) {
-                            NewMaskMenuItems { model.addComponent($0, operation: operation) }
+                            NewMaskMenuItems(canCreate: model.canCreate) { model.addComponent($0, operation: operation) }
                         }
                     }
                 } label: {

@@ -14,8 +14,8 @@ maintainer's rule): that version is withdrawn from review, renumbered to this
 version, since App Store Connect allows one version in progress per platform, and
 submitted again with the new build. "What's New" covers every version since the one
 on sale for that platform, so what a replaced version brought isn't dropped from the
-notes; the Mac's leave out the touch-only bullets, those ending in "(iPhone)." or
-"(iPhone and iPad).". When nothing was skipped it's exactly the version's own block,
+notes; the Mac's leave out the touch-only bullets, those ending in "(iPhone).",
+"(iPad)." or "(iPhone and iPad).". When nothing was skipped it's exactly the version's own block,
 the text scripts/tag-release.sh puts in the GitHub release.
 
 With --keep-queued it lets an earlier version finish first: while one is still in
@@ -47,7 +47,7 @@ TRY_LATER, NEEDS_A_LOOK = 75, 76  # exit codes with --keep-queued
 UNSHIPPED = EDITABLE - {"DEVELOPER_REMOVED_FROM_SALE"}
 WHATS_NEW = re.compile(r"^## What's New \((first release|[\d.]+)\)[ \t]*$", re.M)
 WHATS_NEW_LIMIT = 4000  # characters App Store Connect accepts
-TOUCH_ONLY = ("(iPhone).", "(iPhone and iPad).")  # how a bullet the Mac doesn't have ends
+TOUCH_ONLY = ("(iPhone).", "(iPad).", "(iPhone and iPad).")  # how a bullet the Mac doesn't have ends
 
 
 def project_version() -> str:

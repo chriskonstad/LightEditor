@@ -391,7 +391,7 @@ Shared by iOS and the Mac.
 Shared by iOS and the Mac.
 
 ```
-• The built-in camera looks and film simulations are redone, and now sit much closer to the colors the cameras themselves produce. Photos you've already edited keep their look.
+• The built-in camera looks and film simulations are redone, much closer to the cameras' own colors. Edited photos keep their look.
 ```
 
 ## What's New (1.0.18)
@@ -409,14 +409,14 @@ Shared by iOS and the Mac.
 
 ```
 • Ten film-stock presets after popular color and black-and-white negative films. Effects gains Softness; Grain gains Roughness and Color.
-• Highlights brings back bright skies a camera's RAW held but showed as white (not iPhone RAWs). Dehaze and Vibrance are redone, and Light's sliders never reverse tones. Edited photos can look a little different.
-• Crop: Line straightens the photo from two points along a horizon or an edge. A photo you haven't cropped keeps its shape until you pick a ratio.
+• Highlights brings back bright skies a camera's RAW held (not iPhone RAWs). Dehaze and Vibrance are redone. Edited photos can look a little different.
+• Crop: Line straightens the photo from two points along a horizon or an edge.
 • The paste sheet lists every kind of edit and opens each to pick single tools, and Copy always works.
 • Photos open at once, with their neighbors loaded ahead. After a crash, you can leave out your last steps.
 • The photo gets more room. On iPad in landscape and the Mac, Crop and Retouch open in the inspector, and the filmstrip can be hidden.
 • On the Mac, inspector tabs have names and the sidebar folds away while you edit.
 • Fixed: Show Clipping and the histogram flagged vivid colors as clipped, and Auto could brighten a photo into clipping.
-• Fixed: brush feather and flow, tilted radial masks and retouch spots on landscape photos were off, and a mask's Temperature warmed only a third as far as it cooled.
+• Fixed: brush feather and flow, tilted radial masks, retouch spots on landscape photos, and a mask's Temperature were off.
 • Fixed: sharpening and grain looked stronger in the editor than in the export.
 ```
 
@@ -430,3 +430,13 @@ Shared by iOS and the Mac.
 • Fixed: a JPEG saved under a RAW's name, like a copy shared from another photo app, opened as a RAW with no detail controls. It now opens as the JPEG it is and says how to get the RAW, and a RAW that can't be read says why.
 ```
 
+
+## What's New (1.0.21)
+
+Shared by iOS and the Mac.
+
+```
+• Fixed: zooming back out after zooming in close could make LightEditor quit, and close-up edits with masks or Remove spots used far more memory than needed.
+• Fixed: finding the sky or selecting an object could make LightEditor quit on iPads with an A12 chip, like the 2018 and 2020 iPad Pro. Those two masks are off on these iPads for now; every other mask works as before (iPad).
+• Problem reports say more about what led to an unexpected quit.
+```

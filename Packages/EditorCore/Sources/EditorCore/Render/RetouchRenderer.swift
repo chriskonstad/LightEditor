@@ -20,6 +20,8 @@ public enum RetouchRenderer {
         let extent = image.extent
         let keys = spots.contains { $0.kind == .remove } ? chainKeys(spots) : []
         for (index, spot) in spots.enumerated() where !spot.strokes.isEmpty {
+            let area = area(spot, extent: extent)
+            guard !area.isEmpty else { continue }
             let mask = spotMask(spot, extent: extent)
             let filled: CIImage?
             switch spot.kind {
@@ -31,12 +33,32 @@ public enum RetouchRenderer {
                 filled = inpaints?.patch(for: keys[index], in: extent)
             }
             guard let filled else { continue }
-            output = filled.applyingFilter("CIBlendWithMask", parameters: [
+            output = filled.cropped(to: area).applyingFilter("CIBlendWithMask", parameters: [
                 kCIInputBackgroundImageKey: output,
-                kCIInputMaskImageKey: mask,
+                kCIInputMaskImageKey: mask.cropped(to: area),
             ]).cropped(to: extent)
         }
         return output
+    }
+
+    /// The part of `extent` a spot can change: its strokes with their radius, and a few
+    /// pixels for the smoothing of the 1024 px brush raster. Its mask is zero outside,
+    /// so the fill is only worked out inside. Otherwise Core Image computes each spot
+    /// over everything on screen, and a heal's blurs, nearly as wide as the brush,
+    /// feed the next spot's: zoomed in on a 61 MP photo, a few heal spots took 61 GB
+    /// on a Mac.
+    static func area(_ spot: RetouchSpot, extent: CGRect) -> CGRect {
+        let longEdge = Double(max(extent.width, extent.height))
+        let margin = 3 / Double(BrushRasterizer.longEdge)
+        var area = CGRect.null
+        for stroke in spot.strokes where !stroke.erase {
+            let reach = (stroke.radius + margin) * longEdge
+            for point in stroke.points {
+                let x = extent.minX + point.x * extent.width, y = extent.minY + (1 - point.y) * extent.height
+                area = area.union(CGRect(x: x - reach, y: y - reach, width: reach * 2, height: reach * 2))
+            }
+        }
+        return area.integral.intersection(extent)
     }
 
     /// Identifies a Remove result: the spot plus every spot before it, since the

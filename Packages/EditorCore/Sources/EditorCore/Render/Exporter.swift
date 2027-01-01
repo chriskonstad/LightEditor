@@ -345,10 +345,11 @@ public enum Exporter {
     }
 
     /// Whether a full-size render of the recipe blurs the 2560 px decode for clarity,
-    /// dehaze, bloom or halation, so callers that render many photos can decode it
-    /// ahead of time.
+    /// dehaze, bloom or halation, or a mask's clarity or dehaze, so callers that render
+    /// many photos can decode it ahead of time.
     public static func usesPresenceGuide(_ recipe: Recipe) -> Bool {
         recipe.scalar(.clarity) != nil || recipe.scalar(.dehaze) != nil || Glow.isActive(recipe)
+            || MaskRenderer.needsGuide(recipe.masks)
     }
 
     /// Makes sure every AI mask in the recipe is computed (they're cached per photo),

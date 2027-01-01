@@ -22,9 +22,17 @@ public enum MaskRenderer {
     /// the mask of the layer `inputs.maskOverlay` names, which the grade graph tints
     /// red once the photo is finished, so the film LUT, glow and vignette don't
     /// recolor or dim it.
-    public static func apply(_ layers: [MaskLayer], to image: CIImage, inputs: GradeInputs,
+    ///
+    /// `guide` is a smaller copy of `image`, graded the same way up to the masks (from
+    /// `GradeInputs.presenceGuide`). The layers run on it too, so each layer's clarity
+    /// and dehaze take their wide blurs and haze estimate from it, as the global ones
+    /// do. Without it, a zoomed-in view or a full-size save blurs at full resolution,
+    /// and dehaze shrinks the whole full-resolution frame to estimate the haze: a
+    /// zoomed-in 61 MP photo with two masked dehazes ended the app on an iPhone.
+    public static func apply(_ layers: [MaskLayer], to image: CIImage, guide: CIImage? = nil, inputs: GradeInputs,
                              before stop: UUID? = nil) -> (image: CIImage, overlay: CIImage?) {
         var output = image
+        var guideOutput = guide
         var overlay: CIImage?
         for layer in layers where layer.isEnabled {
             if layer.id == stop { break }
@@ -32,14 +40,32 @@ public enum MaskRenderer {
             if layer.id == inputs.maskOverlay { overlay = mask }
             let hasAdjustments = layer.adjustments.values.contains { $0 != 0 }
             guard hasAdjustments, layer.amount > 0 else { continue }
-            let adjusted = applyLocal(layer.adjustments, to: output)
-            let weighted = layer.amount >= 1 ? mask : scale(mask, by: layer.amount)
-            output = adjusted.applyingFilter("CIBlendWithMask", parameters: [
-                kCIInputBackgroundImageKey: output,
-                kCIInputMaskImageKey: weighted,
-            ]).cropped(to: image.extent)
+            output = blend(applyLocal(layer.adjustments, to: output, guide: guideOutput), over: output, mask: mask, amount: layer.amount)
+            // The guide takes the same layer, so the layers after this one find it in step.
+            if let small = guideOutput, let smallMask = maskImage(layer, extent: small.extent, current: small, ai: inputs.aiMasks) {
+                guideOutput = blend(applyLocal(layer.adjustments, to: small), over: small, mask: smallMask, amount: layer.amount)
+            }
         }
         return (output, overlay)
+    }
+
+    /// `adjusted` over `image` where `mask` is white, at `amount`.
+    private static func blend(_ adjusted: CIImage, over image: CIImage, mask: CIImage, amount: Double) -> CIImage {
+        let weighted = amount >= 1 ? mask : scale(mask, by: amount)
+        return adjusted.applyingFilter("CIBlendWithMask", parameters: [
+            kCIInputBackgroundImageKey: image,
+            kCIInputMaskImageKey: weighted,
+        ]).cropped(to: image.extent)
+    }
+
+    /// Whether any enabled layer before `stop` has clarity or dehaze, the adjustments
+    /// whose blurs come from a guide.
+    static func needsGuide(_ layers: [MaskLayer], before stop: UUID? = nil) -> Bool {
+        for layer in layers where layer.isEnabled {
+            if layer.id == stop { return false }
+            if layer.amount > 0, [ParamKey.clarity, .dehaze].contains(where: { (layer.adjustments[$0] ?? 0) != 0 }) { return true }
+        }
+        return false
     }
 
     /// The combined mask of a layer, or nil when it has no components.
@@ -115,7 +141,9 @@ public enum MaskRenderer {
     }
 
     /// The local look: the same tone, presence and color stages as the global grade.
-    static func applyLocal(_ adjustments: [ParamKey: Double], to image: CIImage) -> CIImage {
+    /// Clarity's and dehaze's blurs come from `guide` when it's at least 1.5× smaller
+    /// (see `apply`).
+    static func applyLocal(_ adjustments: [ParamKey: Double], to image: CIImage, guide: CIImage? = nil) -> CIImage {
         var recipe = Recipe()
         let stamp = HLCStamp(millis: 0, node: "mask")
         let neutral = 6500.0
@@ -126,9 +154,13 @@ public enum MaskRenderer {
             default: recipe.setScalar(key, value, at: stamp)
             }
         }
-        var output = GradeGraph.whiteBalance(image, recipe, PhotoDefaults(values: [.temperature: neutral, .tint: 0]))
-        output = GradeGraph.tone(output, recipe)
-        output = GradeGraph.presence(output, recipe)
+        let defaults = PhotoDefaults(values: [.temperature: neutral, .tint: 0])
+        func upToPresence(_ image: CIImage) -> CIImage {
+            GradeGraph.tone(GradeGraph.whiteBalance(image, recipe, defaults), recipe)
+        }
+        // The guide goes through the same stages up to presence.
+        let usesGuide = recipe.scalar(.clarity) != nil || recipe.scalar(.dehaze) != nil
+        var output = GradeGraph.presence(upToPresence(image), recipe, guide: usesGuide ? guide.map(upToPresence) : nil)
         output = GradeGraph.color(output, recipe)
         return output
     }

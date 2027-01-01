@@ -97,7 +97,7 @@ final class CrashReportPrompt {
         let events = [
             TrailEvent(date: at(0), kind: .launch, message: "Launched \(AppInfo.version) on iOS 27.0, iPhone17,1, memory limit 3.00 GB", memory: memory(180)),
             TrailEvent(date: at(1), kind: .foreground, message: "On screen", memory: memory(190)),
-            TrailEvent(date: at(40), kind: .note, message: "Opened a RAW photo: ILCE-7RM5, 9504×6336, RAW 9; 23 settings, 2 AI masks, 1 Remove spot (diffusion)", memory: memory(420)),
+            TrailEvent(date: at(40), kind: .note, message: "Opened a RAW photo: ILCE-7RM5, 9504×6336, RAW 9; 23 settings: Light (Exposure, Highlights), Masks, Remove; masks: Subject (Exposure), Sky (Dehaze); retouch: 1 Remove (diffusion)", memory: memory(420)),
             TrailEvent(date: at(40), kind: .jobStarted, message: "Decoding RAW 9", memory: memory(430), job: 4),
             TrailEvent(date: at(42), kind: .jobEnded, message: "Decoding RAW 9, finished after 1.6 s", memory: memory(910), job: 4),
             TrailEvent(date: at(42), kind: .jobStarted, message: "Finding sky", memory: memory(910), job: 5),

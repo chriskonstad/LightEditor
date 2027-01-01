@@ -129,6 +129,8 @@ Keep the issue tracker and GitHub releases in step with what's really shipped. P
 - Keep `XCTest` performance tests with device baselines for decode, grade and export.
 - Any background work longer than about 100 ms goes through `JobCenter`, so it shows up in the job tray.
 - Work that needs hundreds of MB (a decode, a full-size render, an ML model) reserves it through `MemoryGate` first, and any model or cache that can be rebuilt is freed by `MemoryMonitor.relieve`. iOS ends an app over its memory limit with no crash report ("Memory" in `docs/DESIGN.md`).
+- Every stage of the grade graph reads about what it draws. Wide blurs and whole-image measures (area averages, haze estimates) come from `GradeInputs.presenceGuide`, never the full-resolution frame: zoomed in, the preview grades the whole 61 MP frame and draws a screen of it, so a stage that reads the whole frame renders all of it every frame, outside any job. Add a case to `ZoomedInRegionTests` for a new wide stage.
+- Record in the activity trail (`ActivityTrail.shared.record`) what the app starts and what the person does: a new job, tool, mode or edit kind, and heavy work that isn't a job, each get a line, so a report after iOS ends the app shows what led there. Kinds and names only, never file names, places or what's in a photo.
 
 ## Conventions
 

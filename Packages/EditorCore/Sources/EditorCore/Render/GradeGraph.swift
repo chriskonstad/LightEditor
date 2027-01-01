@@ -152,7 +152,9 @@ public enum GradeGraph {
         let (graded, beforeHSL) = beforeMasks(recipe, base, inputs)
         var image = graded, overlay: CIImage?
         let masks = recipe.masks
-        if !masks.isEmpty { (image, overlay) = MaskRenderer.apply(masks, to: image, inputs: inputs) }
+        if !masks.isEmpty {
+            (image, overlay) = MaskRenderer.apply(masks, to: image, guide: maskGuide(recipe, base: base, inputs: inputs), inputs: inputs)
+        }
         image = lut(image, recipe, inputs.luts)
         // Showing an HSL band: its weights from the colors the mixer started from,
         // over the finished colors (a film LUT would tint the gray if it came first).
@@ -200,7 +202,22 @@ public enum GradeGraph {
         inputs.maskOverlay = nil
         inputs.hslSelection = nil
         let image = beforeMasks(recipe, base, inputs).image
-        return MaskRenderer.apply(recipe.masks, to: image, inputs: inputs, before: layer).image
+        let guide = maskGuide(recipe, base: base, inputs: inputs, before: layer)
+        return MaskRenderer.apply(recipe.masks, to: image, guide: guide, inputs: inputs, before: layer).image
+    }
+
+    /// The presence guide graded up to the masks, for the masks' own clarity and dehaze
+    /// (see `MaskRenderer.apply`). Nil when no layer before `stop` has them, or the
+    /// guide isn't at least 1.5× smaller than `base`.
+    private static func maskGuide(_ recipe: Recipe, base: CIImage, inputs: GradeInputs, before stop: UUID? = nil) -> CIImage? {
+        func long(_ image: CIImage) -> CGFloat { max(image.extent.width, image.extent.height) }
+        guard let guide = inputs.presenceGuide, long(guide) * 1.5 <= long(base),
+              MaskRenderer.needsGuide(recipe.masks, before: stop) else { return nil }
+        var guideInputs = inputs
+        guideInputs.presenceGuide = nil
+        guideInputs.glowGuide = nil
+        guideInputs.maskOverlay = nil
+        return beforeMasks(recipe, guide, guideInputs).image
     }
 
     /// The stages through Color Grading, and the image the HSL mixer started from.

@@ -234,7 +234,7 @@ public actor MemoryGate {
         let end = measure()
         let peak = max(reservation.peak, end.footprint)
         // How the estimate compared with what was seen, to tune `MemoryCost`. The
-        // sampler reads once a second, so a short spike can be missed.
+        // sampler reads four times a second, so a short spike can be missed.
         Self.log.debug("\(reservation.label, privacy: .public) reserved \(MemoryMonitor.format(reservation.bytes), privacy: .public), rose \(MemoryMonitor.format(max(peak - reservation.start.footprint, 0)), privacy: .public) at most in \(Self.seconds(ContinuousClock.now - reservation.started), privacy: .public) s")
         admitWaiting()
     }

@@ -227,7 +227,16 @@ final class EditorModel: Identifiable {
 
     // Retouch
     /// Retouch starts at Fit; pinch with two fingers to zoom in while painting.
-    var isRetouching = false { didSet { if isRetouching { fullScreen = false; isPickingTone = false }; if isRetouching != oldValue { fitIfBordered() }; render() } }
+    var isRetouching = false {
+        didSet {
+            if isRetouching { fullScreen = false; isPickingTone = false }
+            if isRetouching != oldValue {
+                ActivityTrail.shared.record(.note, isRetouching ? "Opened Retouch" : "Closed Retouch")
+                fitIfBordered()
+            }
+            render()
+        }
+    }
     var retouchKind: RetouchSpot.Kind = Inpainter.shared.isAvailable ? .remove : .heal
     var retouchBrushSize = 0.03
     /// The engine new Remove spots use: the last one picked, else LaMa + diffusion when this
@@ -257,7 +266,10 @@ final class EditorModel: Identifiable {
     var isCropping = false {
         didSet {
             if isCropping { fullScreen = false; isPickingTone = false }
-            if isCropping != oldValue { keepZoomIfSameFrame() }
+            if isCropping != oldValue {
+                ActivityTrail.shared.record(.note, isCropping ? "Opened Crop" : "Closed Crop")
+                keepZoomIfSameFrame()
+            }
             if !isCropping { editingCorners = false; choseFreeCrop = false; isDrawingLevelLine = false }
             refreshCanvasAspect()
             render()
@@ -272,12 +284,18 @@ final class EditorModel: Identifiable {
     var zoom: PreviewZoom = .fit {
         didSet {
             if case .fit = zoom { pan = .zero }
+            switch (oldValue, zoom) {
+            case (.fit, .actual(let scale)): ActivityTrail.shared.record(.note, "Zoomed in to \(Int((scale * 100).rounded()))%")
+            case (.actual, .fit): ActivityTrail.shared.record(.note, "Zoomed to fit")
+            default: break
+            }
             // Draw at the new zoom right away; sharper tiles swap in as they decode.
             render()
         }
     }
     var tab: Tab = .light {
         didSet {
+            if tab != oldValue { ActivityTrail.shared.record(.note, "Opened the \(tab.title) tab") }
             if tab != .light { isPickingTone = false }
             guard (oldValue == .masks) != (tab == .masks) else { return }
             fitIfBordered()
@@ -471,7 +489,7 @@ final class EditorModel: Identifiable {
             if !start.isIdentity {
                 CrashGuard.shared.beginEditing(assetID: asset.id)
             }
-            ActivityTrail.shared.record(.note, "\(openedNote); \(Self.editSummary(start))")
+            ActivityTrail.shared.record(.note, "\(openedNote); \(start.trailSummary)")
             // A restored draft brings its undo steps back too.
             if draftRecipe != nil, let draftHistory {
                 history = Self.steps(draftHistory.cumulative(stamp: app.clock.now()))
@@ -1061,6 +1079,7 @@ final class EditorModel: Identifiable {
     @ObservationIgnored private var renderedReduced = false
     /// The last frame took bloom and halation from the preview itself (see `render`).
     @ObservationIgnored private var renderedSmallGlow = false
+    @ObservationIgnored private var lastSlowFrameNote: ContinuousClock.Instant?
     private static let frameBudget = Duration.milliseconds(16)
 
     /// The preview decode changed (opening, or a RAW-stage edit): drop what was
@@ -1178,6 +1197,7 @@ final class EditorModel: Identifiable {
     private func loadTiles(level: Double) {
         guard tiles[level] == nil, !loadingTiles.contains(level), let session, let rawStage = baseRawStage else { return }
         loadingTiles.insert(level)
+        ActivityTrail.shared.record(.note, "Zoomed in past the preview: decoding detail at \(level < 1 ? "half" : "full") resolution")
         let source = session.original
         let longEdge = level < 1 ? Int(nativeLongEdge * level) : nil
         #if os(iOS)
@@ -1255,6 +1275,7 @@ final class EditorModel: Identifiable {
 
     private func frameDrawn(_ time: Duration) {
         if !renderedReduced { fullQualityFrameTime = time }
+        noteIfSlow(time)
         if viewport.drawableSize != renderer.lastDrawableSize {
             let previous = viewport.drawableSize
             viewport.drawableSize = renderer.lastDrawableSize
@@ -1267,6 +1288,22 @@ final class EditorModel: Identifiable {
                 render()
             }
         }
+    }
+
+    /// A frame that took half a second or more goes in the activity trail, at most
+    /// one every 10 s, with what the canvas was drawing: the heaviest frames are where
+    /// memory climbs fastest.
+    private func noteIfSlow(_ time: Duration) {
+        guard time >= .milliseconds(500), lastSlowFrameNote.map({ ContinuousClock.now - $0 >= .seconds(10) }) ?? true else { return }
+        lastSlowFrameNote = .now
+        let zoomText: String
+        switch zoom {
+        case .fit: zoomText = "at fit"
+        case .actual(let scale): zoomText = "zoomed to \(Int((scale * 100).rounded()))%"
+        }
+        let source = visibleTiles.map { "tiles at \($0.cache.level < 1 ? "half" : "full") resolution" } ?? "\(Int(sourceLongEdge)) px preview"
+        let ms = Int(time.components.seconds * 1000 + time.components.attoseconds / 1_000_000_000_000_000)
+        ActivityTrail.shared.record(.note, "Slow frame: \(ms) ms, \(zoomText), \(source)")
     }
 
     private func scheduleHistogram() {
@@ -1379,6 +1416,7 @@ final class EditorModel: Identifiable {
         history.removeSubrange((historyIndex + 1)...)
         history.append(Step(label: label, recipe: recipe))
         historyIndex = history.count - 1
+        ActivityTrail.shared.record(.note, "Edited: \(label)")
         saveDraft()
     }
 
@@ -2053,19 +2091,6 @@ final class EditorModel: Identifiable {
 
     /// "23 settings, 2 AI masks, 1 Remove spot (diffusion)", for the activity trail:
     /// what an edit asks of memory, without what it looks like.
-    static func editSummary(_ recipe: Recipe) -> String {
-        guard !recipe.isIdentity else { return "no edits" }
-        var parts = ["\(recipe.params.count) settings"]
-        let ai = recipe.masks.filter(\.usesAI).count
-        if ai > 0 { parts.append("\(ai) AI mask\(ai == 1 ? "" : "s")") }
-        let removes = recipe.retouches.filter { $0.kind == .remove }
-        if !removes.isEmpty {
-            let engines = Set(removes.map { "\($0.engine)" }).sorted().joined(separator: ", ")
-            parts.append("\(removes.count) Remove spot\(removes.count == 1 ? "" : "s") (\(engines))")
-        }
-        return parts.joined(separator: ", ")
-    }
-
     func close() {
         ActivityTrail.shared.record(.note, "Closed the photo")
         // The diffusion models are about 1 GB: the next photo may never need them.

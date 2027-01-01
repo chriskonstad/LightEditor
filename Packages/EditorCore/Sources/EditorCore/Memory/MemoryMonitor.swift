@@ -142,7 +142,7 @@ public final class MemoryMonitor: Sendable {
             let changed = level != state.level
             state.level = level
             // Into the trail when it moved by 64 MB or more, so a crash report shows
-            // how memory climbed without a line every second.
+            // how memory climbed without a line for every reading.
             let record = changed || abs(snapshot.footprint - state.lastRecorded) >= 64 << 20
             if record { state.lastRecorded = snapshot.footprint }
             return (changed, level, record)
@@ -155,8 +155,8 @@ public final class MemoryMonitor: Sendable {
         return snapshot
     }
 
-    /// Starts sampling every second and listening for the system's memory pressure
-    /// events. Call once at launch.
+    /// Starts sampling four times a second and listening for the system's memory
+    /// pressure events. Call once at launch.
     public func start() {
         state.withLock { state in
             guard state.pressureSource == nil else { return }
@@ -182,7 +182,9 @@ public final class MemoryMonitor: Sendable {
                 while !Task.isCancelled {
                     self?.sample()
                     await MemoryGate.shared.observe()
-                    try? await Task.sleep(for: .seconds(1))
+                    // A reading takes microseconds. Once a second missed a climb of 4.5 GB
+                    // that ended the app between two readings.
+                    try? await Task.sleep(for: .milliseconds(250))
                 }
             }
         }

@@ -25,6 +25,26 @@ import Testing
 
     // MARK: Trail
 
+    @Test func theTrailNamesWhatAnEditHolds() {
+        var recipe = Recipe()
+        #expect(recipe.trailSummary == "no edits")
+        recipe.setScalar(.exposure, 0.3, at: testClock.now())
+        recipe.setScalar(.clarity, 20, at: testClock.now())
+        for (index, adjustments) in [[ParamKey.exposure: -0.5, .dehaze: 20], [.localTemperature: 10], [:]].enumerated() {
+            let shape = MaskShape.linear(start: NormalizedPoint(x: 0.5, y: 0), end: NormalizedPoint(x: 0.5, y: 0.5))
+            recipe.setMask(MaskLayer(name: "Mask", order: Double(index + 1), components: [MaskComponent(shape: shape)],
+                                     adjustments: adjustments, isEnabled: index != 1), at: testClock.now())
+        }
+        let stroke = [BrushStroke(points: [NormalizedPoint(x: 0.5, y: 0.5)], radius: 0.02)]
+        for (index, (kind, engine)) in [(RetouchSpot.Kind.heal, RemoveEngine.standard), (.heal, .standard), (.remove, .diffusion), (.remove, .standard)].enumerated() {
+            recipe.setRetouch(RetouchSpot(order: Double(index + 1), kind: kind, strokes: stroke, engine: engine), at: testClock.now())
+        }
+        let summary = recipe.trailSummary
+        #expect(summary.hasPrefix("9 settings: "))
+        #expect(summary.contains("; masks: Linear gradient (Exposure, Dehaze), Linear gradient (Temperature, off), Linear gradient (no adjustments); "))
+        #expect(summary.hasSuffix("; retouch: 2 Remove (standard, diffusion), 2 Heal"))
+    }
+
     @Test func theTrailSurvivesAndMovesAsideAtTheNextLaunch() throws {
         let directory = temporaryDirectory()
         let trail = ActivityTrail(directory: directory)

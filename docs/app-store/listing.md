@@ -325,7 +325,7 @@ Shared by iOS and the Mac, so iPhone-only items say so.
 • Undo now sits next to Redo at the top of the editor (iPhone).
 • If the app quits while applying an edit, the photo reopens safely and you choose whether to restore the edit.
 • Fixed: with Button Shapes turned on in Accessibility, the editor's bars could overflow and push controls off screen (iPhone).
-• Fixed: a RAW from Files could open another photo with the same name, multi-page TIFFs opened small, a deleted edit could return from a draft, and some LUTs and presets could crash the app.
+• Fixed: a RAW from Files could open another photo with its name, a deleted edit could return, and some LUTs and presets could crash the app.
 ```
 
 ## What's New (1.0.11)
@@ -344,9 +344,9 @@ Shared by iOS and the Mac, so touch-only items say so.
 Shared by iOS and the Mac.
 
 ```
-• Color tone curves: Red, Green and Blue curves beside RGB, and a Luma curve that keeps hue and saturation.
-• Pick a tone from the photo with the crosshair by the tone curve, then drag to brighten or darken just that tone.
-• Imported Lightroom presets bring their color curves (import again to add them), and the whole curve fits on every screen.
+• Red, Green, Blue and Luma tone curves beside RGB.
+• Pick a tone from the photo with the crosshair by the tone curve, then drag to brighten or darken it.
+• Imported Lightroom presets bring their color curves.
 • Fixed: dragging a tone curve point could miss it or add a second one.
 ```
 
@@ -364,8 +364,7 @@ Shared by iOS and the Mac.
 
 ```
 • Masks and Retouch show your photo as cropped, and masks stay put when the crop changes.
-• The photo catches up with the Detail sliders sooner, and folders reload once when iCloud Drive or another app changes them.
-• Fixed: an edit that couldn't be saved looked saved, a failed save in a folder didn't say why, and an older app version in iCloud could overwrite a newer edit.
+• Fixed: an edit that couldn't be saved looked saved, and an older app version in iCloud could overwrite a newer edit.
 • Fixed: AI masks and Remove spots could stay unanalyzed, and a tall crop of a wide photo saved too small.
 ```
 
@@ -383,8 +382,8 @@ Shared by iOS and the Mac.
 Shared by iOS and the Mac.
 
 ```
-• Move, resize, stretch and turn Brush, Subject, Sky, People, Background and Object masks. Choose Move next to Paint and Erase, or turn on "Move and resize", then drag the box on the photo. "Reset position and size" puts it back.
-• Tone curve: drag anywhere on the line to add a point and move it in one go. Tapping the line still adds one too.
+• Move, resize and turn Brush and AI masks: choose Move next to Paint and Erase, then drag the box on the photo.
+• Tone curve: drag anywhere on the line to add a point and move it in one go.
 ```
 
 ## What's New (1.0.17)
@@ -400,8 +399,8 @@ Shared by iOS and the Mac.
 Shared by iOS and the Mac.
 
 ```
-• Bloom and Halation, in Effects. Bloom gives bright lights a soft glow in their own color, like a diffusion filter, and Threshold sets how bright a light must be to glow. Halation adds the red-orange halo film gets around lamps, neon and bright windows. Each has Amount and Size.
-• Film simulations sit closer to the real thing on photos from other makers' cameras: each uses a version fitted to the camera that took the photo.
+• Bloom and Halation, in Effects: a soft glow around bright lights, and the red-orange halo film gets around lamps and neon.
+• Film simulations sit closer to the real thing on photos from other makers' cameras.
 ```
 
 ## What's New (1.0.19)

@@ -16,6 +16,8 @@ public struct TrailEvent: Codable, Sendable, Equatable {
         case jobStarted, jobEnded
         /// Anything else worth knowing after a crash, such as which photo kind opened.
         case note
+        /// Memory use that should never happen (`MemoryAlarm`).
+        case alarm
     }
 
     public var date: Date
@@ -182,6 +184,7 @@ extension TrailEvent.Kind {
         case .jobStarted: "job started"
         case .jobEnded: "job ended"
         case .note: "note"
+        case .alarm: "memory alarm"
         }
     }
 }

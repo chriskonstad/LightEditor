@@ -173,13 +173,22 @@ reports() {
         | grep -E "Main Thread Checker:|Hang Risk" || true
 }
 
-# Prove both checkers report before trusting a clean run: the app breaks each rule
-# once on purpose (-DebugCheckerViolation).
+# Memory alarms from the app (`MemoryAlarm`: a frame far bigger than it shows, memory
+# climbing fast beyond what jobs reserved, a job past its reservation). Any fails the
+# run, whatever test raised it, so every UI test also checks memory.
+alarms() {
+    xcrun simctl spawn $1 log show --style compact --start "$2" \
+        --predicate 'process == "LightEditor" AND subsystem == "com.chriskonstad.lighteditor" AND category == "alarm"' 2>/dev/null \
+        | grep "ALARM" || true
+}
+
+# Prove both checkers and the memory alarms report before trusting a clean run: the
+# app breaks each rule once on purpose (-DebugCheckerViolation, -DebugMemoryAlarm).
 canary=${${booted[1]}##*|}
 xcrun simctl install $canary "$app"
 since=$(date "+%Y-%m-%d %H:%M:%S")
 SIMCTL_CHILD_DYLD_INSERT_LIBRARIES=/usr/lib/libMainThreadChecker.dylib:/usr/lib/libRPAC.dylib SIMCTL_CHILD_MTC_LOG_REPORTS_TO_OS_LOG=1 \
-    xcrun simctl launch $canary com.chriskonstad.lighteditor -FixtureLibrary $library -ResetState YES -DebugCheckerViolation YES >/dev/null
+    xcrun simctl launch $canary com.chriskonstad.lighteditor -FixtureLibrary $library -ResetState YES -DebugCheckerViolation YES -DebugMemoryAlarm YES >/dev/null
 # A freshly booted simulator under load can take a while; wait for both reports.
 found=""
 for _ in {1..12}; do
@@ -190,6 +199,10 @@ done
 xcrun simctl terminate $canary com.chriskonstad.lighteditor >/dev/null 2>&1 || true
 if ! grep -q "Main Thread Checker:" <<< "$found" || ! grep -q "Hang Risk" <<< "$found"; then
     echo "The checkers didn't report the deliberate violations, so a clean run would mean nothing." >&2
+    exit 1
+fi
+if ! alarms $canary "$since" | grep -q "test alarm"; then
+    echo "The deliberate memory alarm wasn't found in the simulator's log, so a clean run would mean nothing." >&2
     exit 1
 fi
 
@@ -224,6 +237,7 @@ run_shard() {
 # A simulator's checker reports are read before it shuts down (log show needs it booted).
 retire() {
     reports $1 "$since" >> $results/checker-reports.raw 2>/dev/null || true
+    alarms $1 "$since" >> $results/memory-alarms.raw 2>/dev/null || true
     sims_shutdown $1 >/dev/null 2>&1 || true
 }
 # The next shard for a simulator of this type: its own type's first, else any.
@@ -323,6 +337,12 @@ ours=$(grep -v "\[Internal\]" $results/checker-reports.txt | grep . || true)
 if [[ -n $ours ]]; then
     echo "Checker reports in our code (build/ui-results/checker-reports.txt):"
     sed -E 's/^.*(Main Thread Checker:|\[com\.apple\.runtime-issues:Hang Risk\])/\1/' <<< "$ours" | sort | uniq -c | sort -rn | head -10
+    rc=1
+fi
+grep . $results/memory-alarms.raw > $results/memory-alarms.txt 2>/dev/null || true
+if [[ -s $results/memory-alarms.txt ]]; then
+    echo "Memory alarms from the app (build/ui-results/memory-alarms.txt; the shard logs' times say which test):"
+    sed -E 's/^([0-9-]+ [0-9:.]+).*ALARM /\1 ALARM /' $results/memory-alarms.txt | head -10
     rc=1
 fi
 echo

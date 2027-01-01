@@ -25,6 +25,7 @@ import SwiftUI
 /// - `-WatermarkLogo <file>` imports a logo (an SVG goes through `SVGToPDF`, as
 ///   in the Finish tab) and makes it the photo's watermark;
 /// - `-DebugCheckerViolation YES` makes one UI call off the main thread, to test the checkers;
+/// - `-DebugMemoryAlarm YES` raises one memory alarm, to test that scripts/test-ui.sh collects them;
 /// - `-OpenURL <link or file>` opens a share link or a photo file as if handed to the app;
 /// - on iOS, the Darwin notification `memoryWarningNotification` simulates a memory warning;
 /// - `-ReopenEditor YES` then leaves the editor (saving), waits for the save and opens
@@ -103,6 +104,7 @@ enum DebugAutomation {
     static func start(app: AppModel) {
         let defaults = UserDefaults.standard
         if defaults.bool(forKey: "DebugCheckerViolation") { checkerViolation() }
+        if defaults.bool(forKey: "DebugMemoryAlarm") { MemoryAlarm.raise(.overdraw, "A test alarm (-DebugMemoryAlarm)") }
         if defaults.bool(forKey: "DemoJob") {
             app.jobs.run("Exporting 2 photos", detail: "1 of 2 · DSC04921.ARW", photos: 2) { reporter in
                 reporter.progress(0.45, detail: "1 of 2 · DSC04921.ARW", remaining: 1)

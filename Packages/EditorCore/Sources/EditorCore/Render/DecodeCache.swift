@@ -23,16 +23,24 @@ public struct DecodedImage: @unchecked Sendable {
     /// than grading the 2560 px decode and scaling it down. Renders on the
     /// calling thread; call it off the main thread.
     public func downscaled(toLongEdge longEdge: Int) throws -> DecodedImage {
-        let scale = min(1, Double(longEdge) / max(size.width, size.height))
-        guard scale < 1 else { return self }
-        let small = image.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: scale, kCIInputAspectRatioKey: 1])
-        let extent = small.extent.integral
-        guard let buffer = PixelBuffers.make(width: Int(extent.width), height: Int(extent.height)) else { throw DecodeError.renderFailed }
+        guard Double(longEdge) < max(size.width, size.height) else { return self }
+        let small = scaledImage(toLongEdge: longEdge)
+        guard let buffer = PixelBuffers.make(width: Int(small.extent.width), height: Int(small.extent.height)) else { throw DecodeError.renderFailed }
         let destination = CIRenderDestination(pixelBuffer: buffer)
         destination.colorSpace = RenderContext.linearP3
-        let origin = small.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
-        _ = try RenderContext.shared.startTask(toRender: origin, from: CGRect(origin: .zero, size: extent.size), to: destination, at: .zero).waitUntilCompleted()
+        _ = try RenderContext.shared.startTask(toRender: small, from: small.extent, to: destination, at: .zero).waitUntilCompleted()
         return DecodedImage(pixelBuffer: buffer, info: info)
+    }
+
+    /// `image` scaled down to `longEdge` in the graph, with no buffer of its own: the
+    /// same pixels `downscaled` stores, for the moment before it has.
+    public func scaledImage(toLongEdge longEdge: Int) -> CIImage {
+        let scale = min(1, Double(longEdge) / max(size.width, size.height))
+        guard scale < 1 else { return image }
+        let small = image.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: scale, kCIInputAspectRatioKey: 1])
+        let extent = small.extent.integral
+        return small.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
+            .cropped(to: CGRect(origin: .zero, size: extent.size))
     }
 
     private struct Header: Codable {

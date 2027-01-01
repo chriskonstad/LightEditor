@@ -81,6 +81,9 @@ struct PhotoCanvas: View {
                     .opacity(model.isFailed ? 0 : 1)
                     .accessibilityLabel("Photo")
                     .accessibilityIdentifier("photoCanvas")
+                    #if DEBUG
+                    .accessibilityValue(model.canvasDebugValue)
+                    #endif
 
                 // Single-tap (full screen), double-tap (zoom) and long-press (before/after)
                 // live directly over the photo and behind every interactive overlay so

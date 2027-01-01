@@ -32,6 +32,7 @@ import argparse
 import fnmatch
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -63,6 +64,9 @@ RULES = [
       "Packages/EditorCore/Tests/EditorCoreTests/Fixtures/Goldens/RAW/*"], "raw", None),
     ([CORE + "Render/Inpainting.swift", CORE + "Render/DiffusionInpainting.swift", CORE + "Render/DiffusionSampler.swift",
       CORE + "Render/DepthEstimator.swift", "scripts/convert_*.py", "scripts/fetch-models.sh"], "models", None),
+    # What the heavy paths allocate, measured on a real RAW, alone (MemoryBudgetTests).
+    ([CORE + "Render/**", CORE + "Memory/**", "Packages/EditorCore/Tests/EditorCoreTests/MemoryBudgetTests.swift",
+      "Packages/EditorCore/Tests/EditorCoreTests/PreviewReadTests.swift", "Packages/EditorCore/Tests/memory-baselines.json"], "budgets", None),
     # Peer links and the job queue: cross-thread state; see also the diff checks below.
     ([CORE + "Remote/**", CORE + "Jobs/**", CORE + "Memory/**"], "thread", None),
 
@@ -118,6 +122,10 @@ RULES = [
     (["App/Editor/EditorModel*.swift", "App/Shared/AppModel.swift", "App/Mac/DebugAutomation.swift", "App/Library/LibraryView.swift",
       "App/Editor/MasksPanel.swift", "App/Shared/JobTray.swift", "UITests/RecoveryTests.swift"],
      "ui", "RecoveryTests"),
+    # Zooming in and back out draws every frame from a source sized for the zoom.
+    (["App/Editor/EditorModel.swift", "App/Editor/PhotoCanvas.swift", CORE + "Render/PreviewRenderer.swift",
+      CORE + "Render/TileCache.swift", CORE + "Render/RawDecoder.swift"],
+     "ui", "EditorBehaviorTests/testZoomingOutDrawsAtScreenSize"),
     # Demos, not checks: a change to one is tried with its own script.
     (["UITests/FeatureTourTests.swift", "UITests/AppStoreScreenshotTests.swift"], "build", "ios"),
 
@@ -142,7 +150,7 @@ MAC_MARKERS = re.compile(r"os\(macOS\)|canImport\(AppKit\)|\bNS(View|Image|Color
 # The iPad has layouts of its own; a UI change mentioning them is tried there too.
 IPAD_MARKERS = re.compile(r"horizontalSizeClass|verticalSizeClass|userInterfaceIdiom|\.pad\b|isPad|\.regular\b|landscape|iPad")
 
-SLICES = ["core", "raw", "models", "thread", "memory", "scripts", "build", "ui", "mac-ui"]
+SLICES = ["core", "raw", "budgets", "models", "thread", "memory", "scripts", "build", "ui", "mac-ui"]
 
 
 def glob_match(path, pattern):
@@ -232,12 +240,20 @@ def plan(base, files, args):
 
 # --- running ---
 
-def run(name, command, env=None):
-    """Runs one stage, showing its output; returns (passed, seconds)."""
+def run(name, command, env=None, limit=None):
+    """Runs one stage, showing its output; returns (passed, seconds). A stage past
+    `limit` seconds is stopped and fails."""
     print(f"\n▶ {name}: {' '.join(command)}", flush=True)
     started = time.time()
-    result = subprocess.run(command, cwd=ROOT, env={**os.environ, **(env or {})})
-    return result.returncode == 0, time.time() - started
+    process = subprocess.Popen(command, cwd=ROOT, env={**os.environ, **(env or {})}, start_new_session=True)
+    try:
+        code = process.wait(timeout=limit)
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGTERM)
+        process.wait()
+        print(f"{name}: over its {limit} s limit, stopped", flush=True)
+        code = 1
+    return code == 0, time.time() - started
 
 
 def syntax_check(paths):
@@ -317,6 +333,7 @@ def main():
         what = {
             "core": "EditorCore unit tests",
             "raw": "EditorCore unit tests and the real-RAW tests",
+            "budgets": "memory budgets on a real 61 MP RAW, alone",
             "models": "AI model tests",
             "thread": "EditorCore under the Thread Sanitizer",
             "memory": "EditorCore under the Address and UB Sanitizers",
@@ -344,11 +361,11 @@ def main():
 
     results = []
 
-    def stage(slice_, name, command, env=None):
+    def stage(slice_, name, command, env=None, limit=None):
         if results and not all(ok for _, ok, _ in results) and not args.keep_going:
             results.append((name, None, 0))
             return
-        ok, seconds = run(name, command, env)
+        ok, seconds = run(name, command, env, limit)
         results.append((name, ok, seconds))
 
     fixtures = {"EDITORCORE_RAW_FIXTURES": os.path.join(ROOT, "Fixtures")}
@@ -358,6 +375,11 @@ def main():
             stage("raw", "unit and RAW tests", ["scripts/test-fast.sh", "--skip", "PerformanceTests"], fixtures)
         else:
             stage("core", "unit tests", ["scripts/test-fast.sh"])
+    if "budgets" in runs:
+        # ~20 s; a path that starts allocating far more usually crawls too (masks back at
+        # full resolution took minutes a frame), so it gets a limit.
+        stage("budgets", "memory budgets", ["scripts/test-fast.sh", "--filter", "MemoryBudget"],
+              {**fixtures, "EDITORCORE_MEMORY_BUDGETS": "1"}, limit=300)
     if "models" in runs:
         if not os.path.exists(os.path.join(ROOT, "Models")):
             subprocess.run(["just", "link-models"], cwd=ROOT) if shutil_which("just") else None

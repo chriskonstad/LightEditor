@@ -127,6 +127,44 @@ final class EditorBehaviorTests: XCTestCase {
         XCTAssertTrue(compare.waitForExistence(timeout: 3), "HUD overlay should return after second tap")
     }
 
+    /// Zooming out to Fit from 100% draws the preview at screen size. It once drew the
+    /// full-resolution frame scaled to fit, grading the whole 61 MP photo for a frame:
+    /// 6 GB on an iPhone 16 Pro, and iOS ended the app. Debug builds count, as the
+    /// canvas's value, the frames that read far more of their image than they show.
+    func testZoomingOutDrawsAtScreenSize() throws {
+        let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: UITestConfig.libraryPath), to: library)
+        app = UITestConfig.makeApp()
+        app.launchArguments = [
+            "-FixtureLibrary", library.path, "-ResetState", "YES", "-ApplePersistenceIgnoreState", "YES",
+            "-OpenAsset", "DSC04921.ARW",
+        ]
+        app.launch()
+        XCTAssertTrue(waitUntilEnabled("editor.export", timeout: 120) || waitUntilEnabled("toolbar.export", timeout: 5), "the editor never finished decoding")
+        let canvas = element("photoCanvas")
+        XCTAssertTrue(canvas.waitForExistence(timeout: 3))
+        XCTAssertEqual(canvas.value as? String, "fit, overdrawn frames: 0")
+        for _ in 0..<2 {
+            canvas.doubleTap()
+            XCTAssertTrue(waitForValue(canvas, prefix: "zoomed", timeout: 3), "double-tapping didn't zoom in")
+            // The full-resolution level opens and its first tiles decode.
+            pause(5)
+            canvas.doubleTap()
+            XCTAssertTrue(waitForValue(canvas, prefix: "fit", timeout: 3), "double-tapping didn't zoom back to Fit")
+            pause(3)
+        }
+        XCTAssertEqual(canvas.value as? String, "fit, overdrawn frames: 0", "a frame read far more of the photo than it showed")
+    }
+
+    private func waitForValue(_ element: XCUIElement, prefix: String, timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if (element.value as? String)?.hasPrefix(prefix) == true { return true }
+            pause(0.2)
+        }
+        return false
+    }
+
     /// Watermark font choices and frame placement are available when a border is active.
     func testWatermarkFontAndFramePlacement() throws {
         let library = FileManager.default.temporaryDirectory.appending(path: "tour-\(UUID().uuidString)")

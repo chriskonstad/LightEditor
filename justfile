@@ -60,6 +60,16 @@ test-ui *flags:
 record-perf:
     EDITORCORE_RAW_FIXTURES="$PWD/Fixtures" EDITORCORE_PERF_BUDGETS=1 EDITORCORE_PERF_RECORD=1 scripts/test-fast.sh --filter PerformanceBudget
 
+# Peak memory of opening, Fit, 100% and a full-size save on a real 61 MP RAW, against this Mac's baselines (~20 s, alone).
+[group('test')]
+test-memory:
+    EDITORCORE_RAW_FIXTURES="$PWD/Fixtures" EDITORCORE_MEMORY_BUDGETS=1 scripts/test-fast.sh --filter MemoryBudget
+
+# Record this Mac's memory baselines (Packages/EditorCore/Tests/memory-baselines.json), after a change meant to move them.
+[group('test')]
+record-memory:
+    EDITORCORE_RAW_FIXTURES="$PWD/Fixtures" EDITORCORE_MEMORY_BUDGETS=1 EDITORCORE_MEMORY_RECORD=1 scripts/test-fast.sh --filter MemoryBudget
+
 # EditorCore under the Thread, Address and UB Sanitizers; `--models` adds the AI-model tests.
 [group('test')]
 test-sanitizers *flags:

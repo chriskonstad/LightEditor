@@ -2,7 +2,8 @@
 # The pre-merge check: everything, side by side, with a summary at the end.
 #
 #   1. performance budgets, alone first, since they time the GPU and need a quiet machine
-#   2. then all at once:
+#   2. memory budgets, alone too, since they read the whole process's footprint
+#   3. then all at once:
 #      - EditorCore unit tests, the real-RAW tests on Fixtures/ and the AI-model tests
 #      - the same tests under the Thread Sanitizer, and under Address + UB Sanitizers
 #      - the iOS device build (the simulator and Mac builds happen in the UI stages)
@@ -74,6 +75,11 @@ stage "performance budgets" 120 300 env EDITORCORE_RAW_FIXTURES=$PWD/Fixtures ED
 wait
 report "performance budgets"
 
+echo "▶ memory budgets (alone)"
+stage "memory budgets" 120 300 env EDITORCORE_RAW_FIXTURES=$PWD/Fixtures EDITORCORE_MEMORY_BUDGETS=1 scripts/test-fast.sh --filter MemoryBudget
+wait
+report "memory budgets"
+
 echo "▶ everything else, in parallel"
 # The AI-model tests go quiet for minutes under this load, so the unit tests' own stall
 # detector gets longer; the watchdog around the stage still catches real hangs.
@@ -98,11 +104,12 @@ if (( ui )); then
     fi
 fi
 wait
-for name in ${names[2,-1]}; do report "$name"; done
+for name in ${names[3,-1]}; do report "$name"; done
 
 echo
 printf '%s\n' $results
 grep -h "^BUDGET " build/test-all/performance*.log 2>/dev/null | sed 's/^/      /'
+grep -h "^MEMORY " build/test-all/memory*.log 2>/dev/null | sed 's/^/      /'
 grep -h "PERF " build/test-all/Mac-UI-tests.log 2>/dev/null | sed 's/^ */      /'
 echo "Total $(( $(date +%s) - started )) s"
 exit $failed

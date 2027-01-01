@@ -103,6 +103,41 @@ import Testing
         #expect(PreviewZoom.fit.neededLongEdge(original: 9504, shown: zoomedIn, sourceLongEdge: 9504, drawableSize: .zero) == nil)
     }
 
+    /// The canvas flags frames over `overdrawLimit`: the editor's own size steps stay
+    /// well under it, and the full-resolution frame drawn at Fit is far over.
+    @Test func overdrawLimitSeparatesTheSizeStepsFromFullResolutionAtFit() {
+        let drawable = CGSize(width: 1206, height: 2622)
+        func atFit(_ size: CGSize) -> Double {
+            let scale = PreviewRenderer.fitScale(for: size, drawableSize: drawable)
+            return PreviewRenderer.overdraw(imageSize: size, in: CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale))
+        }
+        #expect(atFit(Self.frame.size) > 3 * PreviewRenderer.overdrawLimit)
+        #expect(atFit(Self.guide.extent.size) < 4)
+        // Full resolution from the zoom where the half level ends (52.5%).
+        let pastHalf = CGRect(x: 0, y: 0, width: Self.frame.width * 0.525, height: Self.frame.height * 0.525)
+        #expect(PreviewRenderer.overdraw(imageSize: Self.frame.size, in: pastHalf) < 4)
+    }
+
+    /// Only frames that read enough to matter count: the whole 2560 px decode graded
+    /// for an iPhone SE's canvas does (12×, 4.4 million pixels), the 1280 px copy drawn
+    /// while the keyboard squeezes the canvas doesn't (14×, 1.1 million).
+    @Test func smallSourcesAreNeverOverdrawn() {
+        func atFit(_ size: CGSize, _ drawable: CGSize) -> Double? {
+            let scale = PreviewRenderer.fitScale(for: size, drawableSize: drawable)
+            let shown = CGSize(width: size.width * scale, height: size.height * scale)
+            let rect = CGRect(x: (drawable.width - shown.width) / 2, y: (drawable.height - shown.height) / 2, width: shown.width, height: shown.height)
+            return PreviewRenderer.overdrawn(imageSize: size, in: rect, drawableSize: drawable)
+        }
+        let canvas = CGSize(width: 750, height: 900), squeezed = CGSize(width: 750, height: 228)
+        #expect(atFit(CGSize(width: 2560, height: 1707), canvas) != nil)
+        #expect(atFit(CGSize(width: 1280, height: 853), squeezed) == nil)
+        #expect(atFit(CGSize(width: 640, height: 427), squeezed) == nil)
+        #expect(atFit(Self.frame.size, CGSize(width: 1206, height: 2622)) != nil)
+        // Zoomed in, only what's on screen is read.
+        let zoomed = CGRect(x: -Self.frame.width / 2, y: -Self.frame.height / 2, width: Self.frame.width, height: Self.frame.height)
+        #expect(PreviewRenderer.overdrawn(imageSize: Self.frame.size, in: zoomed, drawableSize: CGSize(width: 1206, height: 2622)) == nil)
+    }
+
     /// A spot's area holds every pixel its mask touches.
     @Test func spotAreaHoldsItsMask() throws {
         let extent = CGRect(x: 0, y: 0, width: 600, height: 400)

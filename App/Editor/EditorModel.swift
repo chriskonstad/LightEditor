@@ -357,6 +357,8 @@ final class EditorModel: Identifiable {
         self.id = asset.id
         renderer.onFrame = { [weak self] in self?.frameDrawn($0) }
         renderer.onStall = { [weak self] in self?.noteStalledFrame($0) }
+        renderer.onOverdraw = { [weak self] in self?.noteOverdraw($0, $1) }
+        renderer.onResize = { [weak self] _ in self?.canvasResized() }
         refreshCanvasAspect()
         // Posted on the main queue by `MemoryMonitor`, on iPhone, iPad and Mac.
         memoryWarningObserver = NotificationCenter.default.addObserver(
@@ -1116,7 +1118,7 @@ final class EditorModel: Identifiable {
     /// The long edge, in pixels, the uncropped photo needs to look sharp at the current zoom.
     private var neededLongEdge: Double {
         zoom.neededLongEdge(original: nativeLongEdge, shown: renderer.image?.extent.size, sourceLongEdge: sourceLongEdge,
-                            drawableSize: renderer.lastDrawableSize) ?? Double(longEdge)
+                            drawableSize: renderer.drawableSize) ?? Double(longEdge)
     }
 
     /// The image to grade: the smallest one that's sharp at the current zoom.
@@ -1176,6 +1178,12 @@ final class EditorModel: Identifiable {
         let candidates = proxies + [decoded]
         let pick = candidates.first { Double(max($0.size.width, $0.size.height)) >= target * 0.97 } ?? decoded
         let pickLong = Double(max(pick.size.width, pick.size.height))
+        // The smaller copies come a moment after each decode. Until then, scale the
+        // decode down in the graph rather than grade all of it: on an iPhone SE's
+        // canvas, that first frame read 12× the pixels it showed.
+        if proxies.isEmpty, let size = Self.proxySizes.first(where: { Double($0) >= target * 0.97 }), Double(size) * 1.5 <= pickLong {
+            return (decoded.scaledImage(toLongEdge: size), nil, Double(size) < min(needed, baseLong) * 0.97)
+        }
         return (pick.image, nil, pickLong < min(needed, baseLong) * 0.97)
     }
 
@@ -1270,17 +1278,19 @@ final class EditorModel: Identifiable {
         if !renderedReduced { fullQualityFrameTime = time }
         noteIfSlow(time)
         if viewport.drawableSize != renderer.lastDrawableSize {
-            let previous = viewport.drawableSize
             viewport.drawableSize = renderer.lastDrawableSize
-            // Growing the canvas (rotating to landscape or entering full screen) can
-            // outgrow the smaller preview proxy that fit portrait; re-grade from the
-            // cached decode without re-decoding the RAW.
-            if base != nil,
-               renderer.lastDrawableSize.width > previous.width + 1 || renderer.lastDrawableSize.height > previous.height + 1,
-               sourceLongEdge < min(neededLongEdge, Double(longEdge)) * 0.97 {
-                render()
-            }
         }
+    }
+
+    /// The canvas is about to draw at a new size (laid out, rotated, squeezed by the
+    /// keyboard): re-grade from the cached decode if the source no longer suits it.
+    /// Growing can outgrow the smaller copy that fit before; a photo opened before the
+    /// canvas had a size was graded from the whole 2560 px decode (12× the pixels shown
+    /// on an iPhone SE).
+    private func canvasResized() {
+        guard base != nil else { return }
+        let needed = min(neededLongEdge, Double(longEdge))
+        if sourceLongEdge < needed * 0.97 || (zoom == .fit && sourceLongEdge > needed * 2.5) { render() }
     }
 
     /// A frame that took half a second or more goes in the activity trail, at most
@@ -1301,6 +1311,24 @@ final class EditorModel: Identifiable {
         lastStalledFrameNote = .now
         ActivityTrail.shared.record(.note, "A frame is still drawing after 1 s: \(label)")
     }
+
+    /// A frame that read far more of its image than it showed (`PreviewRenderer.overdrawLimit`):
+    /// the preview's source is much bigger than the zoom needs, which costs memory and
+    /// time on every frame.
+    private func noteOverdraw(_ overdraw: Double, _ label: String) {
+        #if DEBUG
+        overdrawnFrames += 1
+        #endif
+        MemoryAlarm.raise(.overdraw, "A frame read \(Int(overdraw.rounded()))× the pixels it showed: \(label)")
+    }
+
+    #if DEBUG
+    /// Frames that read far more of their image than they showed, for the UI tests.
+    private(set) var overdrawnFrames = 0
+    /// The canvas's accessibility value in Debug builds, for
+    /// `EditorBehaviorTests.testZoomingOutDrawsAtScreenSize`.
+    var canvasDebugValue: String { "\(zoom == .fit ? "fit" : "zoomed"), overdrawn frames: \(overdrawnFrames)" }
+    #endif
 
     /// What the canvas draws, for the trail: the zoom, and tiles or the preview.
     /// Set as the renderer's `imageLabel` with each render.
@@ -1339,11 +1367,11 @@ final class EditorModel: Identifiable {
     /// The edited photo from the smallest proxy, without on-screen overlays: the
     /// histogram is 256 px wide, so grading more pixels only costs time.
     private func histogramImage() -> CIImage? {
-        guard let small = proxies.first ?? base else { return nil }
+        guard let small = proxies.first?.image ?? base?.scaledImage(toLongEdge: Self.proxySizes[0]) else { return nil }
         var inputs = GradeInputs(defaults: defaults, luts: app.lutStore, aiMasks: aiStore)
         inputs.inpaints = inpaintStore
         inputs.applyFinishing = false  // The photo's tones, not its border's.
-        return GradeGraph.apply(displayRecipe, to: small.image, inputs: inputs)
+        return GradeGraph.apply(displayRecipe, to: small, inputs: inputs)
     }
 
     // MARK: Editing

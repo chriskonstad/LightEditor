@@ -111,9 +111,10 @@ public final class MemoryMonitor: Sendable {
         var sampler: Task<Void, Never>?
         var pressureSource: (any DispatchSourceMemoryPressure)?
         var warnings = 0
+        var climb: MemoryClimb
     }
 
-    private let state = Mutex(State())
+    private let state: Mutex<State>
     private static let log = Logger(subsystem: Log.subsystem, category: "memory")
 
     /// The process's memory limit, read at launch: iOS's per-app limit, or on the
@@ -123,7 +124,7 @@ public final class MemoryMonitor: Sendable {
     init() {
         let snapshot = MemorySnapshot.current()
         limit = snapshot.limit ?? Int(ProcessInfo.processInfo.physicalMemory)
-        state.withLock { $0.peak = snapshot }
+        state = Mutex(State(peak: snapshot, climb: MemoryClimb(memoryLimit: limit)))
     }
 
     /// The highest footprint this launch, with what was available then.
@@ -136,8 +137,10 @@ public final class MemoryMonitor: Sendable {
     @discardableResult
     public func sample() -> MemorySnapshot {
         let snapshot = MemorySnapshot.current()
-        let (changed, level, record) = state.withLock { state -> (Bool, MemoryLevel, Bool) in
+        let reserved = MemoryGate.shared.reservedBytes
+        let (changed, level, record, climb) = state.withLock { state -> (Bool, MemoryLevel, Bool, Int?) in
             if snapshot.footprint > state.peak.footprint { state.peak = snapshot }
+            let climb = state.climb.add(snapshot.footprint, reserved: reserved)
             let level = MemoryLevel(snapshot)
             let changed = level != state.level
             state.level = level
@@ -145,9 +148,12 @@ public final class MemoryMonitor: Sendable {
             // how memory climbed without a line for every reading.
             let record = changed || abs(snapshot.footprint - state.lastRecorded) >= 64 << 20
             if record { state.lastRecorded = snapshot.footprint }
-            return (changed, level, record)
+            return (changed, level, record, climb)
         }
         if record { ActivityTrail.shared.record(.memory, "Memory \(snapshot.summary)\(changed ? ", level \(level.name)" : "")", memory: snapshot) }
+        if let climb {
+            MemoryAlarm.raise(.climb, "Memory climbed \(Self.format(climb)) within a second, beyond the \(Self.format(reserved)) jobs reserved", memory: snapshot)
+        }
         if changed {
             Self.log.notice("Memory level \(level.name, privacy: .public): \(snapshot.summary, privacy: .public)")
             if level == .critical { relieve(.all, reason: "past 85% of the limit") }

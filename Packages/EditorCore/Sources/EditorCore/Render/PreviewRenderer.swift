@@ -78,12 +78,29 @@ public final class PreviewRenderer: NSObject, MTKViewDelegate {
     /// `onFrame` ever reports it.
     public var onStall: ((String) -> Void)?
     public var stallTime = Duration.seconds(1)
+    /// Called, with the frame's overdraw and label, for an overdrawn frame
+    /// (`overdrawn(imageSize:in:drawableSize:)`).
+    public var onOverdraw: ((Double, String) -> Void)?
+    /// The editor grades a source sized for the zoom, so a frame reads at most about
+    /// 4 image pixels for each screen pixel (one size step down); zooming out to Fit
+    /// once drew the full-resolution frame, 27 on an iPhone, and iOS ended the app.
+    public nonisolated static let overdrawLimit = 8.0
+    /// A frame that reads fewer image pixels than this is never overdrawn, whatever it
+    /// shows: the 1280 px copy drawn small for a moment while the keyboard or a banner
+    /// squeezes the canvas reads about a million, which costs nothing.
+    public nonisolated static let overdrawFloor = 2_000_000.0
     /// Frames presented so far, and the size of the last one in pixels.
     public private(set) var framesDrawn = 0
     /// The last frame drawn, as Core Image built it, for debug snapshots: window
     /// snapshots leave Metal content out.
     public private(set) var lastFrame: CIImage?
     public private(set) var lastDrawableSize: CGSize = .zero
+    /// The canvas's size in pixels for the frame being drawn: ahead of
+    /// `lastDrawableSize` (the last frame finished) while a resize is drawing.
+    public private(set) var drawableSize: CGSize = .zero
+    /// Called when a frame is about to be drawn at a new size, before its image is
+    /// read, so the editor can pick a source that suits it for that very frame.
+    public var onResize: ((CGSize) -> Void)?
 
     private weak var view: MTKView?
     private let commandQueue: MTLCommandQueue?
@@ -144,6 +161,23 @@ public final class PreviewRenderer: NSObject, MTKViewDelegate {
             y: (drawableSize.height - size.height) / 2 + pan.y,
             width: size.width, height: size.height
         )
+    }
+
+    /// Image pixels a frame reads for each screen pixel when `imageSize` is drawn into
+    /// `rect`: 1 at 100%, 4 at half size, under 1 when the image is enlarged.
+    public nonisolated static func overdraw(imageSize: CGSize, in rect: CGRect) -> Double {
+        guard imageSize.width > 0, rect.width > 0 else { return 0 }
+        let scale = Double(rect.width / imageSize.width)
+        return 1 / (scale * scale)
+    }
+
+    /// The overdraw of a frame that reads more than `overdrawLimit` image pixels for
+    /// each pixel it shows and more than `overdrawFloor` in all; nil for any other.
+    public nonisolated static func overdrawn(imageSize: CGSize, in rect: CGRect, drawableSize: CGSize) -> Double? {
+        let overdraw = overdraw(imageSize: imageSize, in: rect)
+        let shown = rect.intersection(CGRect(origin: .zero, size: drawableSize))
+        guard overdraw > overdrawLimit, !shown.isNull, Double(shown.width * shown.height) * overdraw > overdrawFloor else { return nil }
+        return overdraw
     }
 
     public func displayScale(for imageSize: CGSize, drawableSize: CGSize) -> CGFloat {
@@ -223,8 +257,13 @@ public final class PreviewRenderer: NSObject, MTKViewDelegate {
         guard let commandQueue, let drawable = view.currentDrawable, let commandBuffer = commandQueue.makeCommandBuffer() else { return }
 
         let drawableSize = view.drawableSize
+        if drawableSize != self.drawableSize {
+            self.drawableSize = drawableSize
+            onResize?(drawableSize)
+        }
         let bounds = CGRect(origin: .zero, size: drawableSize)
-        let output = Self.frame(image: image, before: before, split: split, in: imageRect(in: drawableSize),
+        let rect = imageRect(in: drawableSize)
+        let output = Self.frame(image: image, before: before, split: split, in: rect,
                                 drawableSize: drawableSize, background: background)
 
         // Core Image plans and encodes the frame on the CPU, which can take a few
@@ -234,6 +273,9 @@ public final class PreviewRenderer: NSObject, MTKViewDelegate {
         lastFrame = output
         framesStarted += 1
         let label = imageLabel
+        if let image, onOverdraw != nil, let overdraw = Self.overdrawn(imageSize: image.extent.size, in: rect, drawableSize: drawableSize) {
+            onOverdraw?(overdraw, label)
+        }
         if onStall != nil {
             let started = framesStarted
             Task { [weak self, stallTime] in

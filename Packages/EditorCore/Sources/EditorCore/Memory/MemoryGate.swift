@@ -1,5 +1,6 @@
 import Foundation
 import os
+import Synchronization
 
 /// Thrown when a job can't get the memory it needs, so it fails with a reason
 /// instead of iOS ending the app partway through it.
@@ -48,6 +49,13 @@ public enum MemoryCost {
     }
     /// Stable Diffusion's UNet, VAE and LaMa's first pass (DiffusionInpainter: ~1 GB of models).
     public static let diffusion = 1_400 << 20
+
+    /// Whether a job that reserved `reserved` and rose `rose` overran it by enough to
+    /// raise an alarm: half again and 256 MB more. The gate keeps jobs inside the limit
+    /// only as far as their estimates hold.
+    public static func isOverrun(reserved: Int, rose: Int) -> Bool {
+        rose > reserved + reserved / 2 && rose - reserved > 256 << 20
+    }
 }
 
 /// Lets the big jobs (full-size renders, RAW decodes, AI masks, Remove fills) start
@@ -89,7 +97,10 @@ public actor MemoryGate {
         let resume: CheckedContinuation<Void, any Error>
     }
 
-    private var reservations: [UUID: Reservation] = [:]
+    private var reservations: [UUID: Reservation] = [:] { didSet { reserved.withLock { $0 = reservations.values.reduce(0) { $0 + $1.bytes } } } }
+    private nonisolated let reserved = Mutex(0)
+    /// What the jobs running now reserved in all, for `MemoryClimb`.
+    public nonisolated var reservedBytes: Int { reserved.withLock { $0 } }
     private var waiting: [Waiter] = []
     private let budgetFraction: Double
     private let limit: Int
@@ -233,9 +244,13 @@ public actor MemoryGate {
         guard let reservation = reservations.removeValue(forKey: id) else { return }
         let end = measure()
         let peak = max(reservation.peak, end.footprint)
+        let rose = max(peak - reservation.start.footprint, 0)
         // How the estimate compared with what was seen, to tune `MemoryCost`. The
         // sampler reads four times a second, so a short spike can be missed.
-        Self.log.debug("\(reservation.label, privacy: .public) reserved \(MemoryMonitor.format(reservation.bytes), privacy: .public), rose \(MemoryMonitor.format(max(peak - reservation.start.footprint, 0)), privacy: .public) at most in \(Self.seconds(ContinuousClock.now - reservation.started), privacy: .public) s")
+        Self.log.debug("\(reservation.label, privacy: .public) reserved \(MemoryMonitor.format(reservation.bytes), privacy: .public), rose \(MemoryMonitor.format(rose), privacy: .public) at most in \(Self.seconds(ContinuousClock.now - reservation.started), privacy: .public) s")
+        if MemoryCost.isOverrun(reserved: reservation.bytes, rose: rose) {
+            MemoryAlarm.raise(.overReservation, "\(reservation.label) reserved \(MemoryMonitor.format(reservation.bytes)) and rose \(MemoryMonitor.format(rose))", memory: end)
+        }
         admitWaiting()
     }
 
